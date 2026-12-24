@@ -4,7 +4,7 @@ import type { Body } from '../universe/types';
 
 /** Light paths around a black hole, integrated per pixel. Units: Schwarzschild radius. */
 const HOLE = /* glsl */ `
-uniform mat3 uRot; uniform samplerCube uSky; uniform float uDisk, uIn, uOut, uJet, uSpan; uniform vec3 uSeed; uniform float uHeat, uInside;
+uniform mat3 uRot; uniform samplerCube uSky; uniform float uDisk, uIn, uOut, uJet, uSpan; uniform vec3 uSeed; uniform float uHeat, uInside, uSkyOn;
 vec3 sky(vec3 d) { return textureLod(uSky, transpose(uRot) * d, 0.0).rgb; }
 
 // Rays need different numbers of steps, so neighbouring pixels reach the gas in different turns of the
@@ -118,6 +118,7 @@ void main() {
   float w = smoothstep(uSpan, uSpan * 0.55, imp);
   if (camD < uSpan) w = max(w, smoothstep(uSpan, uSpan * 0.6, camD) * (b0 < 0.0 ? 1.0 : smoothstep(camD, camD * 0.5, imp)));
   w = max(w, smoothstep(uSpan * 0.95, uSpan * 0.8, camD));
+  w *= uSkyOn;
   if (fell) { gl_FragColor = vec4(col, 1.0); return; }
   vec3 bent = normalize(v);
   vec3 d = normalize(mix(rd, bent, w));
@@ -128,7 +129,7 @@ void main() {
 export function holeMaterial(b: Body, steps: number): THREE.ShaderMaterial {
   const h = b.hole!, span = h.jet ? 90 : h.disk ? 42 : 34;
   const m = boxMaterial(HOLE, {
-    uRot: { value: new THREE.Matrix3() }, uSky: { value: null }, uDisk: { value: h.disk ? 1 : 0 }, uIn: { value: h.diskIn }, uOut: { value: h.diskOut },
+    uRot: { value: new THREE.Matrix3() }, uSky: { value: null }, uSkyOn: { value: 0 }, uDisk: { value: h.disk ? 1 : 0 }, uIn: { value: h.diskIn }, uOut: { value: h.diskOut },
     uJet: { value: h.jet ? 1 : 0 }, uSpan: { value: span }, uSeed: { value: new THREE.Vector3((b.seed % 91) / 7, (b.seed % 73) / 9, (b.seed % 67) / 5) },
     uInside: { value: 0 }, uHeat: { value: h.jet ? 1.7 : b.radius > 1e6 ? 0.95 : 1.15 },
   }, { STEPS: steps, GASR: '6.5', NOISE: '8.0', STEPK: (steps > 180 ? 0.09 : steps > 120 ? 0.12 : 0.17).toFixed(3) });
