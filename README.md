@@ -4,6 +4,8 @@ A browser game about free flight between planets, stars and galaxies.
 
 ## Play
 
+**[🕹PLAY NOW🕹](https://captainjns.github.io/deep-space/)**
+
 Open `dist/index.html` with a double click. It is one offline file: no server, no downloads. Chrome, Edge, Firefox or Safari with WebGL2, a mouse and headphones.
 
 The mouse looks around the ship; hold **W** to fly where you look, **S** to brake.
