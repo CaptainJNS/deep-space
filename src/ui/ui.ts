@@ -59,7 +59,7 @@ export class Ui {
   // ---- In flight ----
   showOverlay(o: Overlay) {
     const keep = this.panel.querySelector('[data-scroll]')?.scrollTop ?? 0;
-    const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'map' ? this.mapUi.render() : null;
+    const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'debug' ? this.g.debug?.render() : o === 'map' ? this.mapUi.render() : null;
     this.panel.replaceChildren(...(el ? [el] : []));
     const s = this.panel.querySelector('[data-scroll]'); if (s) s.scrollTop = keep;
     this.toasts.classList.toggle('low', o === 'map');

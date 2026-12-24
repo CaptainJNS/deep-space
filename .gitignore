@@ -2,3 +2,5 @@ node_modules
 .vite
 PLAN.*
 .DS_Store
+.env.local
+dist-local

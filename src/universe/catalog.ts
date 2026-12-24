@@ -163,7 +163,7 @@ export class Catalog {
   }
 
   /** Galaxy the search should run in when the ship is between galaxies. */
-  private homeGalaxy(l: Loc, t: number): { g: Galaxy; p: V3 } {
+  homeGalaxy(l: Loc, t: number): { g: Galaxy; p: V3 } {
     if (l.gal >= 0) return { g: getGalaxy(l.gal)!, p: galaxyLy(this, l, t) };
     const u = universeLy(this, l, t);
     let g = galaxies()[0], best = Infinity;

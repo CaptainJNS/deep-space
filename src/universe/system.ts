@@ -338,6 +338,9 @@ function addMorePlanets(bodies: Body[], id: string, star: StarRec, main: Body, n
 }
 const designation2 = (n: string) => `C/${n}`;
 
+/** Whether a system holds something hidden. Much cheaper than building the system. */
+export const hasDiscovery = (star: StarRec) => star.real === undefined && star.sid !== 'c' && new Rng(hash(star.seed, 61)).chance(DISCOVERY_RATE);
+
 function addDiscovery(bodies: Body[], id: string, star: StarRec, main: Body) {
   const r = new Rng(hash(star.seed, 61));
   if (!r.chance(DISCOVERY_RATE)) return;

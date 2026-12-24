@@ -2,6 +2,8 @@
 
 A browser game about free flight between planets, stars and galaxies.
 
+*Made with Claude Opus 5.6*
+
 ## Play
 
 **[🕹PLAY NOW🕹](https://captainjns.github.io/deep-space/)**
@@ -36,6 +38,18 @@ npm run build    # type check, translation check, then dist/index.html
 | `src/worker` | background generation of terrain, star fields and galaxy textures |
 
 The simulation (`universe`, `space`, `flight`, `autopilot`, `portals`, `save`) does not import Three.js or audio code, so it runs in the tests without a browser.
+
+## Debug mode
+
+Exists only in local builds; the published game does not contain its code at all.
+
+1. Copy `.env.example` to `.env.local` and remove the `#` before `VITE_DEBUG=1`. The file is ignored by git.
+2. Run `npm run dev`, or `npm run build:local` and open `dist-local/index.html`.
+3. Press **B** in flight.
+
+The first jump puts the progress aside and stops saving. "Return to my progress" brings everything back; closing the tab does the same. The game is also available in the console as `deepSpace`.
+
+`npm run build` never includes any of this, even with `.env.local` present: `scripts/check-public.mjs` fails the build if it finds a trace. The code is in `src/debug`; everything that refers to it is behind the `__DEBUG__` constant from `vite.config.ts`.
 
 ## Common changes
 

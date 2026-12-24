@@ -115,6 +115,7 @@ textarea { height: 92px; resize: vertical; font: 12px/1.4 ui-monospace, "SF Mono
 .side.wide h3:first-child { margin-top: 0; }
 @media (max-width: 760px) { .side.wide { display: block; } }
 .side p { color: var(--soft); font-size: 14px; }
+.side .line { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .opt > div { min-width: 0; } .opt b { font-weight: 500; } .opt small { display: block; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
 .stop { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
