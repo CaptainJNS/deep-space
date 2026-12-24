@@ -55,7 +55,7 @@ The first jump puts the progress aside and stops saving. "Return to my progress"
 
 - **How often discoveries occur:** `DISCOVERY_RATE` in `src/universe/system.ts`.
 - **Travel times:** `src/flight/tuning.ts`.
-- **Music of an object:** its entry in `THEMES`, `src/audio/themes.ts`: chords, one-bar patterns, instruments, tempo.
+- **Music of an object:** its themes in `SCORE`, `src/audio/themes.ts`: melody, chords, one-bar patterns, instruments, tempo. The tests check that the melody fits the chords and stays below C6. Afterwards even out the loudness: the comment at `GAIN` tells how.
 - **A new ship:** add a model to `src/render/ships.ts` and its name to both languages.
 - **A new language:** copy `src/i18n/lang/en.ts`, translate the values. The build fails if a string is missing.
 - **World generation:** changing it moves objects in existing saves. Raise `GENERATOR_VERSION` in `src/core/rng.ts`; a snapshot test guards against doing this by accident, and `tests/world-1.0.json` keeps the places of version 1.0.

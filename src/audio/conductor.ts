@@ -1,24 +1,26 @@
 import { clamp, mix, smooth } from '../core/math';
 import { boom, Falling, filter, gain, hit, Orchestra, Pad, pluck } from './instruments';
-import { motifOf, vary, VARIATIONS, type Motif, type MotifNote } from './motif';
+import { notesOf, PEAK, pitchOf, shiftsOf, signatureOf, TOP, vary, type MotifNote, type Signature } from './motif';
 import { CALM_SPACE, type Kind, type Situation } from './situation';
-import { chordOf, THEMES, type Chord, type Drum, type PadName, type Rhythm, type Theme } from './themes';
+import { chordOf, THEMES, type Chord, type Drum, type PadName, type Rhythm, type Theme, type Voice } from './themes';
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
-const PADS: PadName[] = ['organ', 'strings', 'brass', 'cold', 'choir', 'glass', 'sub'];
+const PADS: PadName[] = ['organ', 'strings', 'brass', 'cold', 'choir', 'glass', 'sub', 'dark', 'drone'];
 /** Loudness of a pad at weight 1. */
-const PAD_GAIN: Record<PadName, number> = { organ: 0.17, strings: 0.17, brass: 0.22, cold: 0.24, choir: 0.62, glass: 0.10, sub: 0.17 };
+const PAD_GAIN: Record<PadName, number> = { organ: 0.17, strings: 0.17, brass: 0.22, cold: 0.24, choir: 0.62, glass: 0.10, sub: 0.17, dark: 0.55, drone: 0.17 };
 const WARP_ARP = [[0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 4, 1, 3, 5, 2, 4], [0, 3, 1, 4, 2, 5, 3, 1]];
 /** A theme lives in sections; numbers are the weights of its layers. */
 const SECTIONS = [
   { name: 'intro', pads: 0.85, lead: 0.9, arp: 0.35, drums: 0.15, bass: 0.4, bright: 0.8 },
-  { name: 'build', pads: 0.95, lead: 0.8, arp: 0.85, drums: 0.7, bass: 0.9, bright: 1 },
+  { name: 'build', pads: 0.95, lead: 0.9, arp: 0.85, drums: 0.7, bass: 0.9, bright: 1 },
   { name: 'peak', pads: 1.12, lead: 1.1, arp: 1, drums: 1, bass: 1, bright: 1.35 },
   { name: 'decline', pads: 0.8, lead: 0.6, arp: 0.4, drums: 0.25, bass: 0.35, bright: 0.75 },
 ] as const;
 type Layer = 'pads' | 'lead' | 'arp' | 'drums' | 'bass' | 'bright';
 /** Major and minor triads: stepping stones between keys. */
 const TRIADS: Chord[] = Array.from({ length: 24 }, (_, i) => ({ root: i % 12, pcs: (i < 12 ? [0, 4, 7] : [0, 3, 7]).map((x) => (i + x) % 12) }));
+/** Figures never climb above A5: what would is played an octave lower. */
+const fold = (n: number, top = TOP) => { while (n > top) n -= 12; return n; };
 const common = (a: number[], b: number[]) => a.filter((x) => b.includes(x)).length;
 
 const need = (a: Chord, b: Chord) => common(a.pcs, b.pcs) >= 2;
@@ -35,11 +37,18 @@ export function bridge(from: Chord, to: Chord): Chord[] {
   return [];
 }
 
-export interface Trace { at: number; bar: number; what: string; note: number }
+/** `part` tells what the note is for: the melody, its second voice, the figure, the flight. */
+export interface Trace { at: number; bar: number; what: string; note: number; part: Part }
+export type Part = 'lead' | 'second' | 'counter' | 'answer' | 'arp' | 'bass' | 'drum' | 'chord' | 'pad' | 'warp' | 'colour';
+/** A line that sounds during one pass of the chords. */
+interface Line { notes: MotifNote[]; stretch: number; lead: Voice; oct: number; level: number; pan: number; part: 'lead' | 'counter' | 'answer' }
 
 /**
  * Plays the score. Sustained layers never stop: only their level and timbre move. Everything takes
  * an explicit time, so the same code runs live and in an offline render.
+ *
+ * The form: a melody of four bars and four chords make one pass; two or three passes make a section, four sections a round.
+ * After one or two rounds next to the same object its next theme takes over.
  */
 export class Conductor {
   readonly out: GainNode;
@@ -47,28 +56,33 @@ export class Conductor {
   trace: ((e: Trace) => void) | null = null;
   // What is being looked at and since when
   private kind: Kind = 'void'; private seed = 0; private candidate = 'void:0'; private since = 0;
-  /** The theme that colours the pads, and the one whose notes are played: it takes over on a bar line. */
-  private theme: Theme = THEMES.void; private cur: Theme = THEMES.void; private pending = false;
-  private motif: Motif = motifOf(1); private other: Motif = motifOf(2);
+  private sign: Signature; private take: number; private otherId = ''; private other: Theme = THEMES.void[0];
+  /** The theme that colours the pads, and the one whose notes are played: it takes over on a bar line. `empty` is how space sounds at the moment. */
+  private theme: Theme; private cur: Theme; private empty: Theme; private pending = false;
   // Smoothed state
   private energy = 0.2; private warp = 0; private danger = 0; private calm = 0; private worm = 0; private near = 1; private disk = 0; private share = 0; private z = 0.1; private q = 0.5; private bright = 0.3;
-  private pad: Record<PadName, number> = { organ: 0, strings: 0, brass: 0, cold: 0.3, choir: 0, glass: 0, sub: 0.2 };
+  private pad: Record<PadName, number> = { organ: 0, strings: 0.2, brass: 0, cold: 0, choir: 0, glass: 0, sub: 0.2, dark: 0, drone: 0 };
   private layer: Record<Layer, number> = { pads: 0.9, lead: 0.8, arp: 0.4, drums: 0.2, bass: 0.3, bright: 1 };
   private fx = { wind: 0, fall: 0, echo: 0, sway: 0, swayBars: 2 };
-  private s: Situation = CALM_SPACE;
+  private s: Situation = CALM_SPACE; private settle = false;
   // Score
   private bpm = 62; private step = 0; private next = -1; private last = -1; private bar = 0;
-  private section = 0; private barInSection = 0; private barsLeft = 1;
-  private prog: string[] = THEMES.void.progs[0].split(' '); private chordIdx = -1; private key = 2; private bridge: Chord[] = [];
-  private chord: Chord = { root: 2, pcs: [2, 5, 9] }; private voices = [50, 57, 62, 65, 69];
-  private rhythm: Rhythm = {}; private recent: string[] = []; private variation = 0; private warpArp = 0;
-  private phrase: { notes: MotifNote[]; stretch: number; pos: number; mine: boolean } | null = null; private rest = 0;
+  private section = 0; private rounds = 0; private takeSince = 0; private leaving = false;
+  /** Passes of the chords in this section and the place inside a pass, in bars. */
+  private passes = 1; private pass = 0; private pos = 0; private hold = 1;
+  private prog: string[] = []; private shift = 0; /** Chords on the way to another key, sixteenths for each of them and left for the present one. */
+  private bridge: Chord[] = []; private gap = 8; private wait = 0; private restart = false;
+  private chord: Chord = { root: 2, pcs: [2, 5, 9] }; private voices = [50, 57, 62, 65, 69]; private hummed = -1;
+  private rhythm: Rhythm = {}; private recent: string[] = []; private variation = 0; private lately: number[] = []; private warpArp = 0;
+  private lines: Line[] = [];
   // Sound
   private band: Orchestra; private pads: Record<PadName, Pad>; private fall: Falling;
   private notes: GainNode; private lead: GainNode; private leadEcho: GainNode; private arp: GainNode; private drums: GainNode; private bass: GainNode; private soft: GainNode; private pulse: GainNode;
   private air: GainNode; private airTone: BiquadFilterNode; private wind: GainNode; private windTone: BiquadFilterNode[] = [];
 
   constructor(private ctx: BaseAudioContext, dry: AudioNode, wet: AudioNode, echo: AudioNode, private rnd: () => number = Math.random) {
+    this.sign = signatureOf(THEMES.void, Math.floor(rnd() * 1e9)); this.take = this.sign.take; this.shift = this.sign.shifts[this.take];
+    this.theme = this.cur = this.empty = THEMES.void[this.take]; this.bpm = this.cur.bpm;
     this.out = gain(ctx, 1, dry);
     this.out.connect(gain(ctx, 0.55, wet));
     this.pulse = gain(ctx, 1, this.out);
@@ -81,16 +95,21 @@ export class Conductor {
     this.soft = gain(ctx, 1, this.notes); this.soft.connect(gain(ctx, 0.5, echo)); this.soft.connect(gain(ctx, 0.8, wet));
     const band = this.band = new Orchestra(ctx, rnd, this.drums);
     const organ = ctx.createPeriodicWave(new Float32Array([0, 1, 0.62, 0.42, 0.34, 0.08, 0.2, 0.02, 0.22, 0, 0.05, 0, 0.09, 0, 0, 0, 0.07]), new Float32Array(17));
-    // The choir sings through three formants.
-    const mouth = gain(ctx, 1); for (const [f, q, l] of [[560, 4, 1], [1020, 7, 0.55], [2600, 9, 0.20]]) { const b = filter(ctx, 'bandpass', f, q, gain(ctx, l, this.out)); mouth.connect(b); }
+    // Small speakers are silent below 60 Hz: the overtones let the ear complete the bass.
+    const deep = ctx.createPeriodicWave(new Float32Array([0, 1, 0.3, 0.16, 0.06]), new Float32Array(5)), hum = ctx.createPeriodicWave(new Float32Array([0, 1, 0.85, 0.55, 0.36, 0.22, 0.12, 0.05]), new Float32Array(8));
+    // Choirs sing through formants: a bright "ah" and a low, closed "oh".
+    const mouth = (...formants: [number, number, number][]) => { const m = gain(ctx, 1); for (const [f, q, l] of formants) { const b = filter(ctx, 'bandpass', f, q, gain(ctx, l, this.out)); m.connect(b); } return m; };
     this.pads = {
       organ: new Pad(ctx, 5, (o, l) => { o.setPeriodicWave(organ); return { det: l ? 4 : -4, level: 0.5 }; }, 2, 900, this.out),
       strings: new Pad(ctx, 5, (o, l) => { o.type = 'sawtooth'; return { det: l ? 8 : -8, level: 0.42 }; }, 2, 900, this.out),
       brass: new Pad(ctx, 2, (o, l) => { o.type = 'sawtooth'; return { det: l ? 5 : -5, level: 0.5 }; }, 2, 180, this.out),
       cold: new Pad(ctx, 4, (o, l) => { o.type = l ? 'triangle' : 'sawtooth'; return { det: l ? 6 : -11, level: l ? 0.5 : 0.22 }; }, 2, 1200, this.pulse),
-      choir: new Pad(ctx, 4, (o, l) => { o.type = 'sawtooth'; return { det: l ? 12 : -10, level: 0.45 }; }, 2, 3000, mouth),
-      glass: new Pad(ctx, 4, (o, l) => { o.type = 'sine'; return { det: l ? 1204 : 0, level: l ? 0.3 : 0.7 }; }, 2, 6000, this.out),
-      sub: new Pad(ctx, 1, (o) => { o.type = 'sine'; return { det: 0, level: 1 }; }, 1, 200, this.out),
+      choir: new Pad(ctx, 4, (o, l) => { o.type = 'sawtooth'; return { det: l ? 12 : -10, level: 0.45 }; }, 2, 3000, mouth([560, 4, 1], [1020, 7, 0.55], [2600, 9, 0.20])),
+      glass: new Pad(ctx, 4, (o, l) => { o.type = 'sine'; return { det: l ? 1204 : 0, level: l ? 0.12 : 0.88 }; }, 2, 4000, this.out),
+      sub: new Pad(ctx, 1, (o) => { o.setPeriodicWave(deep); return { det: 0, level: 1 }; }, 1, 260, this.out),
+      dark: new Pad(ctx, 4, (o, l) => { o.type = 'sawtooth'; return { det: l ? 11 : -9, level: 0.45 }; }, 2, 900, mouth([310, 3, 1], [620, 5, 0.5])),
+      // Two halves a few cents apart: one beat in about six seconds.
+      drone: new Pad(ctx, 1, (o, l) => { o.setPeriodicWave(hum); return { det: l ? 7 : -1, level: 0.5 }; }, 2, 230, this.out),
     };
     this.fall = new Falling(ctx, this.out);
     const loop = (to: AudioNode, offset: number) => { const n = ctx.createBufferSource(); n.buffer = band.noise; n.loop = true; n.connect(to); n.start(0, offset); };
@@ -99,9 +118,12 @@ export class Conductor {
     this.wind = gain(ctx, 0, this.out); this.windTone = [filter(ctx, 'bandpass', 300, 16, this.wind), filter(ctx, 'bandpass', 520, 20, gain(ctx, 0.7, this.wind))]; this.windTone.forEach((f, i) => loop(f, 0.7 + i));
     // Slow breathing of the pads and the singers
     const lfo = (f: number, depth: number, ...to: AudioParam[]) => { const o = ctx.createOscillator(), g = gain(ctx, depth); o.frequency.value = f; o.connect(g); to.forEach((p) => g.connect(p)); o.start(); };
-    lfo(0.07, 220, this.pads.cold.tone.frequency, this.pads.strings.tone.frequency); lfo(0.043, 60, this.airTone.frequency);
-    this.chooseSection(true); this.setVoices(0, 0.01);
+    lfo(0.07, 220, this.pads.cold.tone.frequency, this.pads.strings.tone.frequency); lfo(0.043, 60, this.airTone.frequency); lfo(0.051, 50, this.pads.drone.tone.frequency);
+    this.openSection(0, true); this.chord = chordOf(this.prog[0], this.key); this.setVoices(0, 0.01);
   }
+  /** Openness of the organ pipes: dark themes play them half closed. */
+  private get tone() { return clamp(2 * this.bright, 0.35, 1); }
+  private get key() { return mod(this.cur.key + this.shift, 12); }
 
   /** Call often. Schedules everything up to `now + ahead`. */
   update(now: number, s: Situation = CALM_SPACE, ahead = 0.2) {
@@ -112,42 +134,50 @@ export class Conductor {
     const id = `${s.kind}:${s.seed}`;
     if (id !== this.candidate) { this.candidate = id; this.since = now; }
     if (id !== `${this.kind}:${this.seed}` && now - this.since >= (s.warp > 0.5 ? 5 : 2)) {
-      this.kind = s.kind; this.seed = s.seed; this.theme = THEMES[s.kind]; this.motif = motifOf(s.kind === 'void' ? Math.floor(this.rnd() * 1e9) : s.seed);
+      this.meet(s.kind, s.seed);
       this.pending = true; this.notes.gain.setTargetAtTime(0, now, 0.45);
     }
-    if (s.second !== 'void') this.other = motifOf(s.secondSeed);
+    if (s.second !== 'void' && this.otherId !== `${s.second}:${s.secondSeed}`) { const all = THEMES[s.second]; this.otherId = `${s.second}:${s.secondSeed}`; this.other = all[signatureOf(all, s.secondSeed).take]; }
 
-    const T = this.theme, V = THEMES.void, empty = this.kind === 'void', seen = id === `${this.kind}:${this.seed}`, orbit = clamp(s.orbit / 45);
-    const ease = (cur: number, to: number, tc: number) => cur + (to - cur) * (1 - Math.exp(-dt / tc));
+    const T = this.theme, V = this.empty, empty = this.kind === 'void', seen = id === `${this.kind}:${this.seed}`, orbit = clamp(s.orbit / 45);
+    const ease = (cur: number, to: number, tc: number) => (this.settle ? to : cur + (to - cur) * (1 - Math.exp(-dt / tc)));
     this.warp = ease(this.warp, s.warp, 2.4); this.danger = ease(this.danger, s.danger, 1.2); this.worm = ease(this.worm, s.wormhole, 0.9); this.calm = ease(this.calm, orbit, 7); this.disk = ease(this.disk, s.disk, 1.5);
     this.near = ease(this.near, empty ? 1 : seen ? s.near : this.near, 1.8); this.share = ease(this.share, seen ? s.share : 0, 2.5);
     // From afar only a hint of the theme is mixed into empty space.
-    const hint = empty ? 1 : 0.3 + 0.7 * smooth(0.05, 0.7, this.near), S = SECTIONS[this.section], S2 = THEMES[s.second];
+    const hint = empty ? 1 : 0.3 + 0.7 * smooth(0.05, 0.7, this.near), S = SECTIONS[this.section], S2 = this.other, G = T.gain, GV = V.gain;
     const e = clamp(0.2 + 0.34 * this.near * (empty ? 0 : 0.55 + 0.45 * s.size) + 0.14 * s.speed + 0.42 * s.warp + 0.35 * s.danger + 0.4 * s.wormhole + 0.4 * s.disk) * (1 - 0.45 * orbit);
     this.energy = ease(this.energy, e, e > this.energy ? 3 : 6);
     this.z = ease(this.z, clamp(mix(V.z, T.z, hint) + 0.14 * s.warp + 0.2 * s.danger), 3);
     this.q = ease(this.q, clamp(mix(V.q, T.q, hint) + 0.5 * s.warp + 0.4 * s.wormhole), 3);
     this.bright = ease(this.bright, clamp(mix(V.bright, T.bright, hint) * S.bright + 0.25 * s.warp + 0.2 * s.danger + 0.2 * s.disk - 0.1 * orbit), 2.5);
     for (const l of ['pads', 'lead', 'arp', 'drums', 'bass', 'bright'] as Layer[]) this.layer[l] = ease(this.layer[l], S[l], 2);
-    this.fx.wind = ease(this.fx.wind, mix(V.wind!, T.wind ?? 0, hint), 2.5); this.fx.fall = ease(this.fx.fall, (T.fall ?? 0) * hint * (1 + this.disk), 2.5); this.fx.echo = ease(this.fx.echo, T.echo ?? 0, 2); this.fx.sway = ease(this.fx.sway, T.sway?.[0] ?? 0, 3); this.fx.swayBars = T.sway?.[1] ?? 2;
+    this.fx.wind = ease(this.fx.wind, mix((V.wind ?? 0) * GV, (T.wind ?? 0) * G, hint), 2.5); this.fx.fall = ease(this.fx.fall, (T.fall ?? 0) * G * hint * (1 + this.disk), 2.5); this.fx.echo = ease(this.fx.echo, T.echo ?? 0, 2); this.fx.sway = ease(this.fx.sway, T.sway?.[0] ?? 0, 3); this.fx.swayBars = T.sway?.[1] ?? 2;
     const { energy: E, warp: W, danger: D, calm: K, bright: B } = this, tc = 0.4;
     // Position inside the bar makes the pads swell and sink with the music.
     const phase = ((this.bar % this.fx.swayBars) + this.step / 16) / this.fx.swayBars, sway = 1 - this.fx.sway * (0.5 + 0.5 * Math.cos(phase * Math.PI * 2));
-    const extra: Partial<Record<PadName, number>> = { cold: 0.35 * W + 0.4 * this.worm + 0.15 * this.q, strings: 0.35 * W * this.z + 0.18 * K, choir: 0.15 * K * this.z, brass: 0.5 * D + 0.35 * this.disk, sub: 0.35 * W + 0.4 * D + 0.7 * this.disk, organ: 0.2 * D * this.z };
+    const extra: Partial<Record<PadName, number>> = { cold: 0.25 * W + 0.3 * this.worm, strings: 0.25 * W * this.z + 0.1 * K, choir: 0.08 * K * this.z, brass: 0.3 * D + 0.25 * this.disk, sub: 0.2 * W + 0.2 * D + 0.35 * this.disk, organ: 0.15 * D * this.z, drone: 0.2 * D + 0.25 * this.disk };
     for (const p of PADS) {
-      const own = mix(V.pads[p] ?? 0, T.pads[p] ?? 0, hint), to = own * (1 - 0.25 * this.share) + (S2.pads[p] ?? 0) * 0.38 * this.share + (extra[p] ?? 0);
+      const own = mix((V.pads[p] ?? 0) * GV, (T.pads[p] ?? 0) * G, hint), to = own * (1 - 0.25 * this.share) + (S2.pads[p] ?? 0) * S2.gain * 0.38 * this.share + (extra[p] ?? 0);
       this.pad[p] = ease(this.pad[p], to, 2.2);
-      const swing = p === 'sub' ? 1 - (1 - sway) * 0.4 : sway;
+      const swing = p === 'sub' || p === 'drone' ? 1 - (1 - sway) * 0.4 : sway;
       this.pads[p].level(PAD_GAIN[p] * this.pad[p] * this.layer.pads * swing * (0.62 + 0.55 * E), now, tc);
     }
     this.pads.organ.bright(320 + 2900 * B * (0.5 + 0.7 * E) * sway, now, tc); this.pads.strings.bright(420 + 3000 * B * (0.45 + 0.7 * E), now, tc);
     this.pads.brass.bright(110 + 900 * B * (0.4 + 0.8 * E) * (0.4 + 0.6 * sway) + 260 * D, now, tc); this.pads.cold.bright(420 + 2300 * B * (0.35 + E) + 700 * W, now, tc);
-    this.pads.choir.bright(1300 + 3200 * B, now, tc);
-    this.air.gain.setTargetAtTime(0.006 + 0.014 * this.q + 0.05 * W + 0.05 * this.worm, now, tc); this.airTone.frequency.setTargetAtTime(420 + 1500 * W + 900 * this.worm + 300 * this.q, now, 1);
+    this.pads.choir.bright(1300 + 3200 * B, now, tc); this.pads.dark.bright(500 + 900 * B, now, tc);
+    this.air.gain.setTargetAtTime(0.004 + 0.008 * this.q + 0.04 * W + 0.04 * this.worm, now, tc); this.airTone.frequency.setTargetAtTime(420 + 1100 * W + 700 * this.worm + 200 * this.q, now, 1);
     this.wind.gain.setTargetAtTime(1.5 * this.fx.wind * (0.65 + 0.35 * Math.sin(now * 0.37) * Math.sin(now * 0.23 + 1)), now, 0.6);
-    this.fall.out.gain.setTargetAtTime(0.20 * this.fx.fall, now, tc); this.fall.update(now, dt);
+    this.fall.level(0.20 * this.fx.fall, now, tc); this.fall.update(now, dt);
     this.leadEcho.gain.setTargetAtTime(0.18 + 0.8 * this.fx.echo, now, tc);
+    this.settle = false;
     this.schedule(now, ahead);
+  }
+  /** For recordings and tests: the theme of this object as if it had been playing for a while, at the start of a section. */
+  rehearse(s: Situation, section = 2, take?: number) {
+    this.meet(s.kind, s.seed);
+    if (take !== undefined) { this.take = take; this.theme = THEMES[s.kind][take]; if (s.kind === 'void') this.empty = this.theme; }
+    this.candidate = `${s.kind}:${s.seed}`; this.since = 0; this.cur = this.theme; this.bpm = this.cur.bpm; this.shift = this.sign.shifts[this.take]; this.recent = [];
+    this.openSection(section, true); this.bridge = []; this.wait = 0; this.chord = chordOf(this.prog[0], this.key); this.setVoices(0, 0.01); this.settle = true;
   }
 
   private schedule(now: number, ahead: number) {
@@ -157,7 +187,8 @@ export class Conductor {
     while (this.next < now + ahead) {
       const flash = this.s.flash;
       // Halves of a bar are bar lines too when a theme is waiting.
-      if (this.pending && (this.step === 0 || this.step === 8)) {
+      if (this.pending && this.step % 8 === 0) {
+        if (this.step) this.bar++;
         this.step = 0;
         if (this.theme.sync && flash) { this.bpm = 120 / flash.period; this.next += mod(flash.at - this.next, flash.period); }
         this.adopt(this.next);
@@ -178,138 +209,192 @@ export class Conductor {
       this.bpm += (target - this.bpm) * 0.045; // the tempo glides
       this.next += 15 / this.bpm;
     }
-    if (this.step === 15) { this.bar++; this.barInSection++; }
+    // The chords that led here are over: the first pass begins with a new bar.
+    if (this.restart) { this.restart = false; this.step = 0; this.bar++; this.pos = 0; this.pass = 0; return; }
+    if (this.step === 15) { this.bar++; if (!this.bridging && ++this.pos >= 4 * this.hold) { this.pos = 0; this.pass++; } }
     this.step = (this.step + 1) % 16;
   }
 
   // ---- Form ----
+  private get bridging() { return this.bridge.length > 0 || this.wait > 0; }
+  /** Another object leads: its seed decides which theme opens and in which key. */
+  private meet(kind: Kind, seed: number) {
+    const all = THEMES[kind], before = this.empty;
+    // Empty space sounds different at every return.
+    this.kind = kind; this.seed = seed; this.sign = signatureOf(all, kind === 'void' ? Math.floor(this.rnd() * 1e9) : seed); this.take = this.sign.take;
+    if (kind === 'void') { if (all[this.take] === before) this.take = (this.take + 1) % all.length; this.empty = all[this.take]; }
+    this.theme = all[this.take]; this.leaving = false;
+  }
   /** The new theme takes over the notes. The harmony gets there through chords with common tones. */
   private adopt(at: number) {
-    this.pending = false; this.cur = this.theme; this.section = 0; this.phrase = null; this.rest = 0;
-    // The first intro is half as long: the player has already come close.
-    this.barInSection = Math.floor(this.cur.bars / 2);
-    this.chooseSection(true);
+    this.pending = false; this.leaving = false; this.cur = this.theme; this.rounds = 0; this.takeSince = at; this.shift = this.sign.shifts[this.take];
+    this.openSection(0, true);
     this.notes.gain.setTargetAtTime(1, at, 0.35);
   }
-  private chooseSection(home: boolean) {
-    const T = this.cur, options: { id: string; p: number; r: number; v: number }[] = [], last = this.recent[this.recent.length - 1]?.split('.');
-    T.progs.forEach((_, p) => T.rhythms.forEach((_r, r) => { for (let v = 0; v < VARIATIONS; v++) options.push({ id: `${p}.${r}.${v}`, p, r, v }); }));
-    // Nothing that was played lately, and both harmony and rhythm move on.
-    const fresh = options.filter((o) => !this.recent.includes(o.id) && (!last || (String(o.p) !== last[0] && String(o.r) !== last[1])));
-    // The first section after meeting an object is always the same one.
-    const pick = home ? options[this.motif.key % T.progs.length * T.rhythms.length * VARIATIONS + (this.seed % T.rhythms.length) * VARIATIONS] : fresh[Math.floor(this.rnd() * fresh.length)] ?? options[0];
-    this.recent.push(pick.id); if (this.recent.length > 8) this.recent.shift();
-    this.rhythm = T.rhythms[pick.r]; this.variation = pick.v; this.prog = T.progs[pick.p].split(' '); this.warpArp = Math.floor(this.rnd() * WARP_ARP.length);
-    const away = !home && (this.section === 1 || this.section === 3) && this.rnd() < 0.45;
-    const key = away ? (this.motif.key + (this.rnd() < 0.5 ? 5 : 7)) % 12 : this.motif.key;
-    this.chordIdx = -1; this.barsLeft = 0; this.key = key; this.bridge = bridge(this.chord, chordOf(this.prog[0], key));
+  private nextSection(at: number) {
+    const all = THEMES[this.kind], empty = this.kind === 'void', age = at - this.takeSince;
+    if (this.section === 3) {
+      if (this.leaving) { this.take = (this.take + 1) % all.length; this.theme = all[this.take]; if (empty) this.empty = this.theme; this.adopt(at); return; }
+      this.rounds++;
+    }
+    // Empty space changes its theme every two or three minutes, an object after one or two rounds.
+    const to = empty && this.section < 2 && age > 105 ? 3 : (this.section + 1) % SECTIONS.length;
+    if (to === 3) this.leaving = all.length > 1 && (empty ? age > 95 : this.rounds > 0 || this.rnd() < 0.5);
+    this.openSection(to, false);
+  }
+  private openSection(section: number, home: boolean) {
+    const T = this.cur, P = T.progs.length, R = T.rhythms.length, last = this.recent[this.recent.length - 1]?.split('.').map(Number), opening = this.rounds === 0, from = this.shift;
+    this.section = section;
+    let p = 0, r = 0, v = 1 + (this.sign.turn % 5);
+    // The first meeting is always the same: the harmony of the melody in the intro and all of the theme at the first peak.
+    if (home) r = section === 0 ? 1 + (this.sign.turn % (R - 1)) : 0;
+    else if (section !== 2 || !opening) {
+      const pairs: string[] = [], fresh: [number, number, number][] = [];
+      for (const id of this.recent.slice(-3)) pairs.push(id.slice(0, id.lastIndexOf('.')));
+      // Nothing that was played lately, and both harmony and rhythm move on.
+      for (let a = 0; a < P; a++) for (let b = 0; b < R; b++) for (let c = 1; c <= 5; c++) {
+        if ((last && (a === last[0] || b === last[1])) || pairs.includes(`${a}.${b}`) || this.recent.includes(`${a}.${b}.${c}`) || (opening && section === 1 && (a === 0 || b === 0))) continue;
+        fresh.push([a, b, c]);
+      }
+      [p, r, v] = fresh[Math.floor(this.rnd() * fresh.length)] ?? [(this.recent.length + 1) % P, (this.recent.length + 1) % R, v];
+    }
+    this.recent.push(`${p}.${r}.${v}`); if (this.recent.length > 8) this.recent.shift();
+    this.rhythm = T.rhythms[r]; this.variation = v; this.prog = T.progs[p].split(' '); this.warpArp = Math.floor(this.rnd() * WARP_ARP.length);
+    // One pass lasts 9 to 15 seconds. The first intro is short: the player has already come close.
+    const n = Math.round(clamp(27 / ((960 * T.stretch) / T.bpm), 2, 3));
+    this.passes = section === 0 && home ? (T.counter ? 2 : 1) : section === 3 ? n - 1 : n;
+    // Later rounds may visit a neighbouring key; the next intro returns home.
+    if (section === 0) this.shift = this.sign.shifts[this.take];
+    else if (section === 1 && !opening && this.kind !== 'void' && this.rnd() < 0.4) { const near = shiftsOf(T).filter((x) => x !== this.shift && Math.abs(x - this.shift) <= 3); this.shift = near[Math.floor(this.rnd() * near.length)] ?? this.shift; }
+    this.pos = 0; this.pass = 0; this.hold = T.stretch;
+    this.bridge = home || this.shift !== from ? bridge(this.chord, chordOf(this.prog[0], this.key)) : []; this.wait = 0;
+    this.gap = this.bridge.length > 2 && !T.sync ? 4 : 8;
   }
   private harmony(at: number) {
     const T = this.cur;
-    if (this.bridge.length) { this.chord = this.bridge.shift()!; this.note('bridge', this.chord.root, at); this.setVoices(at, 0.22); return; }
-    if (this.step !== 0 && this.chordIdx >= 0) return;
-    if (--this.barsLeft > 0) return;
-    this.chordIdx = (this.chordIdx + 1) % this.prog.length; this.barsLeft = T.hold + (this.calm > 0.5 ? 1 : 0);
-    this.chord = chordOf(this.prog[this.chordIdx], this.key); this.note('chord', this.chord.root, at); this.setVoices(at, 0.2 + 0.1 * T.hold + 0.25 * this.calm);
-    const heavy = (T.hits ?? 0) * smooth(0.35, 0.8, this.near) * (1 - 0.5 * this.calm);
-    if (heavy > 0.05) { this.drum('taiko', at, 1.0 * heavy, 0); this.drum('crack', at, 0.45 * heavy, 0); boom(this.ctx, at, 72, 30, 2.6, 0.34 * heavy, this.drums); }
+    if (this.bridging) {
+      if (this.wait === 0) { this.chord = this.bridge.shift()!; this.note('bridge', this.chord.root, at, 'chord'); this.setVoices(at, 0.22); this.wait = this.gap; }
+      if (--this.wait === 0 && !this.bridge.length) this.restart = true;
+      return;
+    }
+    if (this.step !== 0) return;
+    if (this.pos === 0) this.plan();
+    if (this.pos % this.hold !== 0) return;
+    this.chord = chordOf(this.prog[this.pos / this.hold], this.key); this.note('chord', this.chord.root, at, 'chord'); this.setVoices(at, 0.2 + 0.1 * T.stretch + 0.25 * this.calm);
+    const close = T.gain * smooth(0.35, 0.8, this.near) * (1 - 0.5 * this.calm) * Math.max(0.35, this.layer.drums), heavy = this.pos % (T.every ?? 1) === 0 ? (T.hits ?? 0) * close : 0;
+    if (heavy > 0.03) { this.drum('taiko', at, heavy, 0); if (T.hits! > 0.35) this.drum('crack', at, 0.4 * heavy, 0); boom(this.ctx, at, 72, 36, 2.4, 0.3 * heavy, this.drums); }
+  }
+  /** Decides what the melody does during the next pass of the chords. */
+  private plan() {
+    const { cur: T, section: S, pass: n, rnd } = this, main = notesOf(T.melody), first = n === 0, counter = T.counter;
+    const own = (v: number): Line => ({ notes: vary(main, v), stretch: T.stretch, lead: T.lead, oct: T.leadOct, level: T.leadLevel * T.voice, pan: 0, part: 'lead' });
+    const reply = (v = 0): Line => { const [lead, oct, level] = counter!.leads[S === 0 ? 0 : S === 3 ? 1 : 2]; return { notes: vary(notesOf(counter!.melody), v), stretch: T.stretch, lead, oct, level: level * T.voice, pan: S === 2 ? -0.3 : 0.25, part: 'counter' }; };
+    // A variation that differs from the melody and was not heard lately
+    const fresh = () => {
+      const same = JSON.stringify(vary(main, 0)), all = [0, 1, 2, 3, 4].map((i) => 1 + ((this.variation - 1 + i) % 5)).filter((v) => JSON.stringify(vary(main, v)) !== same);
+      const v = all.find((x) => !this.lately.includes(x)) ?? all[0] ?? 0; this.lately.push(v); if (this.lately.length > 2) this.lately.shift(); return v;
+    };
+    const quiet = !(first && S % 2 === 0) && rnd() < (T.space ?? 0) + 0.3 * this.calm;
+    this.lines = [];
+    if (!quiet) switch (S) {
+      case 0: if (first) this.lines = [own(0)]; else if (counter) this.lines = [reply()]; else if (rnd() < 0.5) this.lines = [own(6)]; break;
+      case 1: if (first || rnd() < 0.55) this.lines = [own(fresh())]; else if (this.passes === 3 && n === 2) this.lines = [own(6)]; break;
+      // At the peak the second motif only answers now and then.
+      case 2: if (first) this.lines = [own(0)]; else if (counter && rnd() < 0.35) this.lines = [own(6), reply(7)]; else this.lines = [own(fresh())]; break;
+      default: this.lines = first ? (counter ? [own(6), reply(7)] : [own(6)]) : counter ? [reply()] : [];
+    }
+    // The neighbour answers where the melody is silent.
+    if (this.share > 0.25 && S !== 2 && !this.lines.some((l) => l.part === 'counter' || l.notes[l.notes.length - 1].at >= 32) && rnd() < 0.7) {
+      const V = this.other; this.lines.push({ notes: notesOf(V.melody).filter((x) => x.at < 32).map((x) => ({ ...x, at: x.at + 32, fit: x.len >= 3 })), stretch: T.stretch, lead: V.lead, oct: V.leadOct, level: (0.5 * this.share * V.leadLevel * V.voice * V.gain) / T.gain, pan: 0.5, part: 'answer' });
+    }
+    // In orbit the chords breathe twice as long while nobody sings.
+    this.hold = T.stretch * (this.calm > 0.5 && !this.lines.length ? 2 : 1);
   }
 
   // ---- Notes ----
-  private note(what: string, note: number, at: number) { this.trace?.({ at, bar: this.bar, what, note }); }
-  private drum(d: Drum, at: number, level: number, pan: number) { this.note(d, 0, at); this.band.drum(d, at, level, pan, this.drums); }
+  private note(what: string, note: number, at: number, part: Part) { this.trace?.({ at, bar: this.bar, what, note, part }); }
+  private drum(d: Drum, at: number, level: number, pan: number, to: AudioNode = this.drums) { this.note(d, 0, at, 'drum'); this.band.drum(d, at, level, pan, to); }
   /** Turns a degree of the scale into a pitch that does not rub against the chord. */
-  private pitch(deg: number, oct: number, key: number, T: Theme, long: boolean) {
-    const n = T.scale.length; let p = 55 + mod(key - 7, 12) + 12 * oct + T.scale[mod(deg, n)] + 12 * Math.floor(deg / n);
-    if (long && !this.chord.pcs.includes(mod(p, 12))) { if (this.chord.pcs.includes(mod(p - 1, 12))) p--; else if (this.chord.pcs.includes(mod(p + 1, 12))) p++; }
-    while (p > 91) p -= 12;
-    return p;
+  private pitch(n: MotifNote, l: Line) {
+    const has = (x: number) => this.chord.pcs.includes(mod(x, 12)); let p = pitchOf(this.cur, l.oct, this.shift, n.deg);
+    if (n.fit) p += [0, -1, 1, -2, 2, -3, 3].find((d) => has(p + d)) ?? 0;
+    else if (n.len * l.stretch >= 4 && !has(p)) { if (has(p - 1)) p--; else if (has(p + 1)) p++; }
+    return fold(p, l.part === 'lead' && !n.fit ? PEAK : TOP);
   }
   /** One sixteenth note. */
   private playStep(at: number) {
-    const { ctx, step, energy: E, calm: K, warp: W, danger: D, rnd, cur: T, band, near, layer } = this, len = 15 / this.bpm;
-    const empty = T === THEMES.void, sharp = this.cur !== this.theme;
-    if (step === 0 && !sharp && this.barInSection >= T.bars && !this.bridge.length) {
-      this.barInSection = 0; this.section = (this.section + 1) % SECTIONS.length; this.chooseSection(false);
-    }
-    if (step === 0 || (step === 8 && this.bridge.length) || (step === 8 && this.chordIdx < 0)) this.harmony(at);
+    // The last bar of a theme that is about to leave: its colours change first, the notes fade.
+    if (this.leaving && this.step === 0 && this.section === 3 && !this.bridging && this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1) { const all = THEMES[this.kind]; this.theme = all[(this.take + 1) % all.length]; this.notes.gain.setTargetAtTime(0, at, 0.7); }
+    if (this.step === 0 && !this.pending && !this.bridging && this.pos === 0 && this.pass >= this.passes) this.nextSection(at);
+    const bridging = this.bridging; this.harmony(at);
+    const { ctx, step, energy: E, calm: K, warp: W, danger: D, rnd, cur: T, band, near, layer, section } = this, len = 15 / this.bpm, G = T.gain;
+    const empty = this.kind === 'void', sharp = this.cur !== this.theme;
     // How much of the theme is heard at this distance: first the melody, then the figures, then the drums.
     const far = (from: number, to: number, what: Theme['sig']) => (empty ? 1 : T.sig === what ? smooth(0.05, 0.4, near) : smooth(from, to, near));
     const sig = (w: Theme['sig'], v: number) => (T.sig === w ? Math.max(v, 0.9) : v);
-    const dyn = 0.6 + 0.6 * E, aL = far(0.25, 0.6, 'arp') * sig('arp', layer.arp) * (1 - 0.35 * K) * dyn, dL = far(0.4, 0.75, 'drums') * sig('drums', layer.drums) * (1 - (T.sig === 'drums' ? 0.5 : 0.85) * K) * dyn, lL = far(0.1, 0.4, 'lead') * sig('lead', layer.lead) * (1 - 0.15 * K) * dyn;
+    const dyn = 0.6 + 0.6 * E, aL = far(0.25, 0.6, 'arp') * sig('arp', layer.arp) * (1 - 0.35 * K) * (1 - 0.5 * W) * dyn, dL = far(0.4, 0.75, 'drums') * sig('drums', layer.drums) * (1 - (T.sig === 'drums' ? 0.5 : 0.85) * K) * dyn, lL = far(0.1, 0.4, 'lead') * sig('lead', layer.lead) * (1 - 0.15 * K) * dyn;
     const tones = [...this.voices].sort((a, b) => a - b), human = T.sync ? 0 : rnd() * 0.007, accent = step % 8 === 0 ? 1 : step % 4 === 0 ? 0.88 : 0.72;
 
     // Figure
     const a = this.rhythm.arp;
     if (a && T.arp && a[step] !== '.' && aL > 0.03 && rnd() < 0.965) {
-      const i = Number(a[step]), n = tones[i % 5] + 12 * Math.floor(i / 5) + 12 * (T.arpOct ?? 0);
+      const i = Number(a[step]), n = fold(tones[i % 5] + 12 * Math.floor(i / 5) + 12 * (T.arpOct ?? 0));
       let gap = 1; while (gap < 16 && a[(step + gap) % 16] === '.') gap++;
-      this.note(T.arp, n, at); band.play(T.arp, n, at + human, { dur: gap * len * 0.95, level: aL * (T.arpLevel ?? 1) * accent * (0.85 + rnd() * 0.3), pan: Math.sin(i * 1.7 + 0.4) * 0.55 }, this.arp);
+      this.note(T.arp, n, at, 'arp'); band.play(T.arp, n, at + human, { dur: gap * len * 0.95, level: aL * G * (T.arpLevel ?? 1) * accent * (0.85 + rnd() * 0.3), pan: Math.sin(i * 1.7 + 0.4) * 0.55, tone: this.tone }, this.arp);
     }
-    // Bass
-    const b = this.rhythm.bass?.[step], root = 24 + this.chord.root + (this.chord.root < 4 ? 12 : 0), bL = far(0.3, 0.65, 'arp') * layer.bass * (1 - 0.6 * K) * dyn;
+    // Bass; now and then it leans on a semitone next to the root
+    const b = bridging ? undefined : this.rhythm.bass?.[step], root = 24 + this.chord.root + (this.chord.root < 4 ? 12 : 0), bL = far(0.3, 0.65, 'arp') * layer.bass * (1 - 0.6 * K) * dyn;
     if (b && b !== '.' && bL > 0.03) {
-      const v = b === 'x' ? 1 : b === 'o' ? 0.7 : 0.4, cold = T.q > 0.5; this.note('bass', root, at);
-      pluck(ctx, root + (cold ? 0 : 12), at + human, { type: cold ? 'sawtooth' : 'triangle', dur: cold ? len * 1.6 : 1.3, level: (cold ? 0.17 : 0.13) * v * bL, cut: cold ? 180 + 500 * E : 320, sweep: 2.6, q: cold ? 3 : 0.8, attack: 0.01 }, this.bass);
+      const v = b === 'x' ? 1 : b === '-' ? 0.4 : 0.7, cold = T.q > 0.5, n = root + (b === '^' ? 1 : b === 'v' ? -1 : 0); this.note('bass', n, at, 'bass');
+      pluck(ctx, n + (cold ? 0 : 12), at + human, { type: cold ? 'sawtooth' : 'triangle', dur: cold ? len * 1.6 : 1.3, level: (cold ? 0.17 : 0.13) * v * bL * G * (T.bassLevel ?? 1), cut: cold ? 180 + 500 * E : 320, sweep: 2.6, q: cold ? 3 : 0.8, attack: 0.01 }, this.bass);
       if (cold && step % 4 === 0) this.duck(at, 0.3);
     }
-    // Percussion with small accidents, so that no bar is a copy
-    if (dL > 0.03 && this.rhythm.drums) for (const d in this.rhythm.drums) {
+    // Percussion with small accidents, so that no bar is a copy; the intro and the decline keep only the main strokes
+    if (dL > 0.03 && this.rhythm.drums && !bridging) for (const d in this.rhythm.drums) {
       const c = this.rhythm.drums[d as Drum]![step], beat = T.sync && step % 8 === 0;
-      if (c === '.') { if (!T.sync && layer.drums > 0.6 && rnd() < 0.012) this.drum(d as Drum, at, 0.22 * dL, rnd() - 0.5); continue; }
-      if (!beat && rnd() < 0.05) continue;
-      this.drum(d as Drum, at + human, (c === 'x' ? 1 : c === 'o' ? 0.62 : 0.34) * dL * (0.88 + rnd() * 0.24), d === 'kick' || d === 'taiko' || beat ? 0 : (d.length % 3 - 1) * 0.35 + (rnd() - 0.5) * 0.3);
+      if (c === '.') { if (!T.sync && layer.drums > 0.6 && rnd() < 0.012) this.drum(d as Drum, at, 0.22 * dL * G, rnd() - 0.5); continue; }
+      if (!beat && (rnd() < 0.05 || (!T.sync && section % 3 === 0 && c !== 'x'))) continue;
+      this.drum(d as Drum, at + human, (c === 'x' ? 1 : c === 'o' ? 0.62 : 0.34) * dL * G * (0.88 + rnd() * 0.24), d === 'kick' || d === 'taiko' || beat ? 0 : (d.length % 3 - 1) * 0.35 + (rnd() - 0.5) * 0.3);
     }
-    this.melody(at + human, len, lL);
+    if (!bridging) this.sing(at + human, len, lL * G);
 
     // Colours of the theme
-    const hint = empty ? 1 : smooth(0.1, 0.5, near);
-    if (T.swell && step === 0 && this.barInSection % 2 === 1 && !sharp) { this.note('swell', tones[0], at); band.swell([tones[0] - 12, tones[1], tones[2]], at, len * 16, 0.17 * T.swell * hint, this.soft); }
-    else if (step === 0 && this.section === 1 && this.barInSection === T.bars - 1 && T.z > 0.5 && !sharp) band.swell([tones[0], tones[2]], at, len * 16, 0.10 * hint * layer.pads, this.soft);
-    if (T.grain) for (let i = 0; i < 3; i++) if (rnd() < 0.62 * T.grain) band.grain(tones[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 4), at + rnd() * len * 2, 0.12 + rnd() * 0.5, (0.010 + 0.022 * rnd()) * hint * T.grain, rnd() * 1.8 - 0.9, this.soft);
-    if (T.shimmer && rnd() < 0.5 * T.shimmer) for (let i = 0; i < 2; i++) band.grain(tones[Math.floor(rnd() * 5)] + 36, at + rnd() * len, 0.05 + rnd() * 0.12, 0.018 * hint * (0.4 + rnd()), rnd() * 1.8 - 0.9, this.soft);
-    const glitch = clamp((T.glitch ?? 0) * hint + 0.4 * W + 0.5 * this.worm);
-    if (rnd() < 0.16 * glitch) hit(ctx, band.noise, at + (rnd() < 0.3 ? len / 2 : 0), { dur: 0.02 + rnd() * 0.05, level: 0.05 * glitch * (0.5 + E), type: 'bandpass', f: 1800 + rnd() * 6500, q: 5, attack: 0.002, pan: rnd() * 1.6 - 0.8 }, this.arp, rnd() * 2);
+    const hint = (empty ? 1 : smooth(0.1, 0.5, near)) * G, last = this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1;
+    if (hint < 0.02) { /* too far to hear any of this, and a ramp must not end at zero */ }
+    else if (T.swell && step === 0 && this.pos % 2 === 1 && !sharp && !bridging) { this.note('swell', tones[0], at, 'colour'); band.swell([tones[0] - 12, tones[1], tones[2]], at, len * 16, 0.17 * T.swell * hint, this.soft); }
+    else if (step === 0 && section === 1 && last && T.z > 0.5 && !sharp) band.swell([tones[0], tones[2]], at, len * 16, 0.10 * hint * layer.pads, this.soft);
+    // Distant strokes: when the chords begin again and, rarely, in between
+    if (T.far && !bridging && this.pos % 2 === 0 && (step === 0 ? this.pos === 0 : step === 10 && rnd() < 0.22)) this.drum('far', at, T.far * hint * (step ? 0.6 : 1), step ? rnd() - 0.5 : 0, this.soft);
+    const spark = (n: number, dt: number, dur: number, level: number) => { const p = fold(n, PEAK); this.note('grain', p, at, 'colour'); band.grain(p, at + dt, dur, level * hint, rnd() * 1.8 - 0.9, this.soft); };
+    if (T.grain) for (let i = 0; i < 3; i++) if (rnd() < 0.62 * T.grain) spark(tones[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 3), rnd() * len * 2, 0.12 + rnd() * 0.5, (0.010 + 0.022 * rnd()) * T.grain);
+    if (T.shimmer && rnd() < 0.5 * T.shimmer) for (let i = 0; i < 2; i++) spark(tones[Math.floor(rnd() * 5)] + 24, rnd() * len, 0.08 + rnd() * 0.16, 0.014 * (0.4 + rnd()));
+    const glitch = clamp((T.glitch ?? 0) * hint + 0.3 * W + 0.4 * this.worm);
+    if (rnd() < 0.16 * glitch) hit(ctx, band.noise, at + (rnd() < 0.3 ? len / 2 : 0), { dur: 0.02 + rnd() * 0.05, level: 0.05 * glitch * (0.5 + E), type: 'bandpass', f: 900 + rnd() * 2600, q: 5, attack: 0.003, pan: rnd() * 1.6 - 0.8 }, this.arp, rnd() * 2);
 
     // What the flight adds on top of any theme: arpeggio and pulsing bass of warp, drums of danger, the storm of a disk
     const w = clamp(W * 1.1 - 0.08 + 0.5 * this.worm + 0.18 * (empty ? this.s.speed : 0));
     if (w > 0.05) {
-      const i = WARP_ARP[this.warpArp][step % 8], n = tones[i % 5] + 12 * (1 + Math.floor(i / 5));
-      if (!(w < 0.45 && step % 2) && rnd() < 0.94) band.play('saw', n, at, { dur: 0.2, level: 0.62 * w * accent, pan: Math.sin(step * 0.8) * 0.6 }, this.arp);
-      if (step % 2 === 0) { pluck(ctx, root, at, { type: 'sawtooth', dur: len * 1.5, level: 0.16 * w * (step % 4 ? 0.75 : 1), cut: 150 + 420 * E, sweep: 3, q: 3, attack: 0.008 }, this.bass); if (step % 4 === 0) this.duck(at, 0.4 * w); }
+      const i = WARP_ARP[this.warpArp][step % 8], n = fold(tones[i % 5] + 12 * (1 + Math.floor(i / 5)), 79);
+      if (!(w < 0.45 && step % 2) && rnd() < 0.94) { this.note('warp', n, at, 'warp'); band.play('saw', n, at, { dur: 0.2, level: 0.42 * w * accent, pan: Math.sin(step * 0.8) * 0.6 }, this.arp); }
+      if (step % 2 === 0) { pluck(ctx, root, at, { type: 'sawtooth', dur: len * 1.5, level: 0.11 * w * (step % 4 ? 0.75 : 1), cut: 150 + 420 * E, sweep: 3, q: 3, attack: 0.008 }, this.bass); if (step % 4 === 0) this.duck(at, 0.4 * w); }
     }
-    if (D > 0.3 && step % 8 === 0) boom(ctx, at, 70, 33, 2, 0.25 * D * (step ? 0.6 : 1), this.out);
-    if (this.disk > 0.05 && [0, 3, 6, 8, 11, 14].includes(step) && rnd() < 0.35 + 0.6 * this.disk) boom(ctx, at, 88, 34, 1.4, (0.12 + 0.26 * this.disk) * (step % 8 ? 0.6 : 1), this.out);
+    if (D > 0.3 && step % 8 === 0) boom(ctx, at, 70, 33, 2, 0.2 * D * (step ? 0.6 : 1), this.out);
+    if (this.disk > 0.05 && [0, 3, 6, 8, 11, 14].includes(step) && rnd() < 0.35 + 0.6 * this.disk) boom(ctx, at, 88, 34, 1.4, (0.08 + 0.16 * this.disk) * (step % 8 ? 0.6 : 1), this.out);
   }
   private duck(at: number, depth: number) { const g = this.pulse.gain; g.setTargetAtTime(1 - depth, at, 0.012); g.setTargetAtTime(1, at + 0.07, 0.11); }
-  /** The motif of the object, its variations and answers of a second object nearby. */
-  private melody(at: number, len: number, level: number) {
-    const { cur: T, rnd } = this;
-    if (!this.phrase) {
-      if (this.step % 8 !== 0 || this.bridge.length || this.cur !== this.theme) return;
-      if (this.rest > 0) {
-        this.rest--;
-        // The neighbour answers in the pause.
-        if (this.rest === 0 && this.share > 0.25 && this.step === 0 && rnd() < 0.7) this.phrase = { notes: vary(this.other.notes, 5), stretch: 1, pos: 0, mine: false };
-        if (!this.phrase) return;
-      } else {
-        const v = this.section === 0 ? 0 : this.section === 3 ? 5 : rnd() < 0.4 ? 0 : (this.variation + Math.floor(rnd() * 3)) % VARIATIONS;
-        this.phrase = { notes: vary(this.motif.notes, v), stretch: T.stretch, pos: 0, mine: true };
+  /** The melody of the object, its second motif and the answers of a second object nearby. */
+  private sing(at: number, len: number, level: number) {
+    const T = this.cur, pos = this.pos * 16 + this.step;
+    for (const l of this.lines) for (const n of l.notes) if (n.at * l.stretch === pos && level > 0.02) {
+      const note = this.pitch(n, l), dur = n.len * l.stretch * len;
+      this.note(l.lead, note, at, l.part);
+      this.band.play(l.lead, note, at, { dur: dur * 0.94, level: level * l.level * (0.9 + this.rnd() * 0.2), pan: l.pan, tone: this.tone }, this.lead);
+      // At the peak a second voice follows on the nearest chord tone below.
+      const duet = T.duet ?? (T.z > 0.5 ? 0.45 : 0);
+      if (l.part === 'lead' && this.section === 2 && duet && n.len * l.stretch >= 4) {
+        let low = note - 3; while (low > note - 9 && !this.chord.pcs.includes(mod(low, 12))) low--;
+        this.note('second', low, at, 'second'); this.band.play(T.duetLead ?? T.lead, low, at + 0.01, { dur: dur * 0.9, level: level * T.leadLevel * T.voice * duet, pan: -0.35, tone: this.tone }, this.lead);
       }
-    }
-    const p = this.phrase, V = p.mine ? T : THEMES[this.s.second], lv = p.mine ? level : 0.5 * this.share * level;
-    for (const n of p.notes) if (n.at * p.stretch === p.pos && lv > 0.03) {
-      const note = this.pitch(n.deg, V.leadOct, this.key, T, n.len * p.stretch >= 4);
-      this.note(V.lead, note, at);
-      this.band.play(V.lead, note, at, { dur: n.len * p.stretch * len * 0.94, level: lv * V.leadLevel * (0.9 + rnd() * 0.2), pan: p.mine ? 0 : 0.5 }, this.lead);
-      // At the peak a second voice doubles the melody below.
-      if (p.mine && this.section === 2 && T.z > 0.5 && T.stretch < 4) this.band.play(T.lead, this.pitch(n.deg - 2, T.leadOct, this.key, T, true), at + 0.01, { dur: n.len * p.stretch * len * 0.9, level: lv * T.leadLevel * 0.45, pan: -0.35 }, this.lead);
-    }
-    const end = Math.max(...p.notes.map((n) => n.at + Math.min(n.len, 8))) * p.stretch;
-    if (++p.pos >= Math.ceil(end / 8) * 8) {
-      this.phrase = null;
-      // Rests are counted in halves of a bar.
-      this.rest = p.mine ? Math.round([4, 3, 1, 5][this.section] * (T === THEMES.void ? 3 : T.echo ? 1.6 : 1) * (0.7 + rnd() * 0.7)) : 2;
     }
   }
   /** Each voice moves to the nearest free chord tone. */
@@ -325,12 +410,16 @@ export class Conductor {
       used.add(best);
       return best;
     });
-    const low = 24 + root + (root < 4 ? 12 : 0), v = this.voices, P = this.pads;
-    P.organ.chord(v, at, glide * 0.6); P.strings.chord(v.map((x) => x + 12), at, glide);
-    P.cold.chord([v[1], v[2], v[3] + 12, v[4] + 12], at, glide * 0.8); P.choir.chord([v[0], v[1], v[2], v[4]], at, glide * 0.7); P.glass.chord([v[1] + 24, v[2] + 24, v[3] + 24, v[4] + 24], at, glide);
-    P.brass.chord([low + 12, low + 19], at, glide * 0.5); P.sub.chord([low], at, glide * 0.5);
+    const low = 24 + root + (root < 4 ? 12 : 0), fifth = pcs.includes(mod(root + 6, 12)) && !pcs.includes(mod(root + 7, 12)) ? 18 : 19, v = this.voices, P = this.pads;
+    const set = (p: PadName, notes: number[], g: number) => { for (const n of notes) this.note(p, n, at, 'pad'); P[p].chord(notes, at, g); };
+    // The tops of the high pads stay in the middle register, below the melody.
+    set('organ', v, glide * 0.6); set('strings', v.map((x) => fold(x + 12, 79)), glide);
+    set('cold', [v[1], v[2], fold(v[3] + 12, 79), v[4]], glide * 0.8); set('choir', [v[0], v[1], v[2], v[4]], glide * 0.7); set('glass', [v[1], v[2], v[3], v[4]].map((x) => fold(x + 12, 79)), glide);
+    set('brass', [low + 12, low + fifth], glide * 0.5); set('sub', [low], glide * 0.5); set('dark', [low + 12, low + fifth, v[0], v[1]], glide * 0.8);
+    // The hum stays on the tonic while the chords move above it.
+    const tonic = 24 + this.key; if (tonic !== this.hummed) { this.hummed = tonic; set('drone', [tonic], glide * 2); }
     this.windTone.forEach((f, i) => f.frequency.setTargetAtTime(440 * 2 ** ((v[i + 1] - 69) / 12), at, 1.2 + i));
   }
   /** For tests and diagnostics. */
-  get info() { return { kind: this.kind, z: this.z, q: this.q, energy: this.energy, bpm: this.bpm, key: this.key, chord: this.chord.pcs, step: this.step, bar: this.bar, section: SECTIONS[this.section].name, combo: this.recent[this.recent.length - 1], near: this.near }; }
+  get info() { return { kind: this.kind, take: this.take, z: this.z, q: this.q, energy: this.energy, bpm: this.bpm, key: this.key, shift: this.shift, chord: this.chord.pcs, step: this.step, bar: this.bar, section: SECTIONS[this.section].name, combo: this.recent[this.recent.length - 1], near: this.near, bridging: this.bridging }; }
 }

@@ -1,37 +1,67 @@
 import { Rng } from '../core/rng';
+import type { Theme } from './themes';
 
-/** One note of a motif: sixteenth within two bars, degree of the scale, length in sixteenths. */
-export interface MotifNote { at: number; deg: number; len: number }
-export interface Motif { notes: MotifNote[]; key: number }
+/** One note: sixteenth within four bars, degree of the scale, length in sixteenths. `fit`: takes the nearest tone of the chord. */
+export interface MotifNote { at: number; deg: number; len: number; fit?: boolean }
 
-/** The signature of an object: the same number always gives the same melody and home key. */
-export function motifOf(seed: number): Motif {
-  const r = new Rng((seed ^ 0x5eed) >>> 0), count = r.int(4, 7), cells = [2, 2, 3, 4, 4, 6];
-  const notes: MotifNote[] = [];
-  let at = r.f() < 0.3 ? 2 : 0, deg = r.pick([0, 2, 4, 4, 7]);
-  const dir = r.f() < 0.5 ? 1 : -1;
-  for (let i = 0; i < count && at < 28; i++) {
-    const last = i === count - 1, len = last ? 32 - at : r.pick(cells);
-    if (last) deg = r.pick([0, 2, 4]) + (deg > 5 ? 7 : 0);
-    notes.push({ at, deg, len: Math.min(len, 10) });
-    at += len;
-    const leap = r.f() < 0.35 ? r.pick([3, 4, 5]) : r.pick([1, 1, 2]);
-    deg += leap * (r.f() < 0.65 ? dir : -dir);
-    if (deg > 9) deg -= 5; if (deg < -3) deg += 5;
-  }
-  return { notes, key: r.int(0, 11) };
+/** A5 and C6: the ceiling of all figures and of a single highest note of a melody. */
+export const TOP = 81, PEAK = 84;
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+/** Reads "degree:length" bars, see Theme.melody. */
+export function notesOf(melody: string[]): MotifNote[] {
+  const out: MotifNote[] = [];
+  melody.forEach((bar, i) => {
+    let at = i * 16;
+    for (const t of bar.trim().split(/\s+/)) { const [d, l] = t.split(':'), len = Number(l); if (d !== 'r') out.push({ at, deg: Number(d), len }); at += len; }
+  });
+  return out;
 }
+/** Pitch of a degree when the theme is moved by `shift` semitones. */
+export const pitchOf = (T: Theme, oct: number, shift: number, deg: number) => 55 + mod(T.key - 7, 12) + shift + 12 * oct + T.scale[mod(deg, T.scale.length)] + 12 * Math.floor(deg / T.scale.length);
 export const VARIATIONS = 7;
-/** The beginning always stays, so the melody remains recognizable. */
+/** Variations of a melody of four bars. All but the answer keep the first bar, so the melody remains recognizable. Notes never overlap. */
 export function vary(m: MotifNote[], v: number): MotifNote[] {
-  const half = Math.ceil(m.length / 2);
+  const next = (i: number) => m[i + 1]?.at ?? 64, bar = (n: MotifNote) => Math.floor(n.at / 16);
   switch (v) {
-    case 1: return m.map((n, i) => (i < half ? n : { ...n, deg: n.deg + 7 }));
-    case 2: return m.map((n, i) => (i < half ? n : { ...n, deg: 2 * m[half - 1].deg - n.deg }));
-    case 3: return m.map((n) => ({ ...n, deg: n.deg + 2 }));
-    case 4: return m.flatMap((n, i) => (i === half && n.len >= 4 ? [{ ...n, len: 2 }, { at: n.at + 2, deg: n.deg + 1, len: n.len - 2 }] : [n]));
-    case 5: return m.slice(0, half);
-    case 6: return [...m.slice(0, half), { at: Math.min(m[half].at + 4, 24), deg: m[0].deg, len: 8 }];
-    default: return m;
+    // A passing note leads from a long note to the next one.
+    case 1: return m.flatMap((n, i) => {
+      const to = m[i + 1];
+      if (!to || n.len < 8 || bar(n) === 0 || n.at + n.len !== to.at) return [n];
+      return [{ ...n, len: n.len - 2 }, { at: n.at + n.len - 2, deg: n.deg + (to.deg > n.deg + 1 ? 1 : -1), len: 2 }];
+    });
+    // The second and the fourth bar come late.
+    case 2: return m.map((n) => (bar(n) % 2 === 1 && n.at % 16 === 0 && n.len >= 4 ? { ...n, at: n.at + 2, len: n.len - 2 } : n));
+    // Only the long notes of the later bars, held until the next one.
+    case 3: { const k = m.filter((n) => bar(n) === 0 || n.len >= 4); return k.map((n, i) => (bar(n) === 0 ? n : { ...n, len: Math.min(16, (k[i + 1]?.at ?? 64) - n.at) })); }
+    // Another ending: the last note steps down.
+    case 4: { const n = m[m.length - 1], half = Math.floor(n.len / 4) * 2; return half < 4 ? m : [...m.slice(0, -1), { ...n, len: half }, { at: n.at + half, deg: n.deg - 2, len: n.len - half, fit: true }]; }
+    // The third bar repeats the figure of the first one on another chord.
+    case 5: { const one = m.filter((n) => bar(n) === 0).map((n) => ({ ...n, at: n.at + 32, deg: n.deg - 1, fit: true })); return [...m.filter((n) => bar(n) < 2).map((n) => (n.at + n.len > 32 ? { ...n, len: 32 - n.at } : n)), ...one, ...m.filter((n) => bar(n) === 3)]; }
+    // The question alone: two bars, then silence.
+    case 6: return m.filter((n) => bar(n) < 2);
+    // The answer alone. It is only used in reply to something else.
+    case 7: return m.filter((n) => bar(n) >= 2);
+    default: return m.map((n, i) => (n.at + n.len > next(i) ? { ...n, len: next(i) - n.at } : n));
   }
+}
+
+const known = new Map<Theme, number[]>();
+/** Keys in which the melody and all its variations stay below the ceiling: at most three semitones away from home. */
+export function shiftsOf(T: Theme): number[] {
+  let keys = known.get(T);
+  if (!keys) {
+    const lines = Array.from({ length: VARIATIONS + 1 }, (_, v) => vary(notesOf(T.melody), v));
+    keys = [-3, -2, -1, 0, 1, 2, 3].filter((s) => lines.every((l) => { const p = l.map((n) => pitchOf(T, T.leadOct, s, n.deg)); return Math.max(...p) <= PEAK && p.filter((x) => x > TOP).length <= 1; }));
+    known.set(T, keys);
+  }
+  return keys;
+}
+
+/** What makes one object differ from another of its kind: the theme that opens, the key of every theme, the order of rhythms and variations. */
+export interface Signature { take: number; shifts: number[]; turn: number }
+/** The same number always gives the same signature. */
+export function signatureOf(themes: Theme[], seed: number): Signature {
+  const r = new Rng((seed ^ 0x5eed) >>> 0), take = r.int(0, themes.length - 1);
+  return { take, shifts: themes.map((t) => { const s = shiftsOf(t); return s[r.int(0, s.length - 1)]; }), turn: r.int(0, 1e6) };
 }
