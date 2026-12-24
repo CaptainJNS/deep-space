@@ -1,7 +1,7 @@
-import { clamp, len } from '../core/math';
+import { clamp, len, type V3 } from '../core/math';
 import { limitFactor, warpTime } from '../flight/tuning';
 import { OrbitState } from '../flight/states';
-import { fmtDist, fmtSpeed, fmtTime, objName, t, typeLabel, type Key } from '../i18n/i18n';
+import { fmtDist, fmtSpeed, fmtTime, label, t, typeLabel, type Key } from '../i18n/i18n';
 import { surfaceDist, type Game } from '../game';
 import type { Obj } from '../universe/types';
 import { h, setText, show } from './dom';
@@ -72,10 +72,10 @@ export class Hud {
     this.limitAge += dt;
 
     let n = 0;
-    const put = (o: Obj, cls: string, info: string | null, clampEdge: boolean) => {
-      const rel = sim.relTo(o), d = len(rel), p = r.project(rel), m = this.mark(n);
-      let x = p.x * W, y = p.y * H, edge = false, rad = clamp((o.radius / Math.max(d, 1)) / (r.camera.fov * Math.PI / 180) * H * 1.08, 13, H * 0.42);
-      if (o.body?.belt || d < o.radius) rad = 18;
+    /** Puts a marker at a direction, on the edge of the screen if it is out of view. */
+    const pin = (rel: V3, id: string, cls: string, rad: number, name: () => string, info: () => string, clampEdge: boolean) => {
+      const p = r.project(rel), m = this.mark(n);
+      let x = p.x * W, y = p.y * H, edge = false;
       const pad = 34;
       if (!p.front || x < pad || x > W - pad || y < pad || y > H - pad) {
         if (!clampEdge) return;
@@ -86,15 +86,18 @@ export class Hud {
       }
       n++;
       show(m.root, true);
-      const c = `mark ${cls}${edge ? ' edge' : ''}${edge && x > W * 0.6 ? ' left' : ''}${sim.visited.has(o.id) ? ' visited' : ''}`;
+      const c = `mark ${cls}${edge ? ' edge' : ''}${edge && x > W * 0.6 ? ' left' : ''}${sim.visited.has(id) ? ' visited' : ''}`;
       if (m.root.className !== c) m.root.className = c;
       m.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; m.root.style.setProperty('--r', `${rad}px`);
-      if (slow || m.id !== o.id + cls) {
-        m.id = o.id + cls;
-        setText(m.name, objName(o.name)); setText(m.info, info ?? fmtDist(surfaceDist(o, d)));
-      }
+      if (slow || m.id !== id + cls) { m.id = id + cls; setText(m.name, name()); setText(m.info, info()); }
+    };
+    const put = (o: Obj, cls: string, info: string | null, clampEdge: boolean) => {
+      const rel = sim.relTo(o), d = len(rel), rad = o.body?.belt || d < o.radius ? 18 : clamp((o.radius / Math.max(d, 1)) / (r.camera.fov * Math.PI / 180) * H * 1.08, 13, H * 0.42);
+      pin(rel, o.id, cls, rad, () => label(o), () => info ?? fmtDist(surfaceDist(o, d)), clampEdge);
     };
     if (!tunnel) {
+      // Where the onboard computer has noticed something
+      const seen = sim.director.notice(); if (seen && len(seen.rel) > 0) pin(seen.rel, 'notice', 'event', 16, () => t(`event.${seen.kind}`), () => '', true);
       const target = sim.targetObj(), shown = new Set<string>();
       if (target) {
         shown.add(target.id);
@@ -109,7 +112,7 @@ export class Hud {
       if (sys && st.id !== 'warp') {
         const near = sim.loc.body ? sys.byKey.get(sim.loc.body) : undefined, family = near?.parent ?? near?.key;
         for (const b of sys.bodies) {
-          if (n > 22 || b.belt || !sim.cat.isVisible(b) || shown.has(b.id)) continue;
+          if (n > 22 || b.belt || b.nova || !sim.cat.isVisible(b) || shown.has(b.id)) continue;
           if (b.parent && b.parent !== family) continue;
           const o = sim.cat.bodyObj(sys, b), d = len(sim.relTo(o));
           if (b.radius / d > 0.22) continue;

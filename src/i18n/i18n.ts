@@ -39,8 +39,12 @@ export function objName(n: Name): string {
 export const typeLabel = (o: { type: string; id: string; body?: Body }): string => {
   if (isSuperHole(o)) return t('type.superHole');
   if (o.type === 'blackHole' && o.body?.hole) return t(o.body.hole.disk ? 'type.blackHoleDisk' : 'type.blackHoleBare');
-  return t(('type.' + o.type) as Key);
+  const name = t(('type.' + o.type) as Key);
+  // The state of a structure is seen only from nearby, so only its own body knows it.
+  return o.body?.mega ? `${name}, ${t(`mega.${o.body.mega.state}`)}` : name;
 };
+/** Name for labels: structures have no names of their own. */
+export const label = (o: { type: string; id: string; name: Name; body?: Body }) => (o.body?.mega ? typeLabel(o) : objName(o.name));
 
 // ---- Numbers and units ----
 export function num(x: number, digits = 3): string {

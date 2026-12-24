@@ -47,6 +47,7 @@ export class Autopilot {
   update(input: FlightInput) {
     if (!this.active) return;
     const { sim, route } = this;
+    route.mend(sim.cat);
     if (hasMovement(input) && !sim.halt) {
       this.stop();
       if (sim.state instanceof OrbitState) sim.state.leave(sim);

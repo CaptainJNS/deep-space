@@ -68,7 +68,7 @@ export class Post {
   }
 }
 export const TUNNEL_FRAG = /* glsl */ `
-uniform mat4 uInvView; uniform vec2 uTan; uniform float uP; uniform samplerCube uFar; uniform float uFarOn; uniform vec3 uAxis;
+uniform mat4 uInvView; uniform vec2 uTan; uniform float uP, uSeen; uniform vec3 uAxis;
 void main() {
   vec3 rd = normalize(mat3(uInvView) * vec3((vUv * 2.0 - 1.0) * uTan, -1.0));
   vec3 z = uAxis, x = normalize(cross(z, abs(z.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), y = cross(z, x);
@@ -86,9 +86,8 @@ void main() {
   col = pow(col, vec3(1.7)) * exp(-d * 0.05) * (0.12 + 0.30 * smoothstep(-1.0, 1.5, l.z / c + 1.0));
   // The far side opens up toward the end.
   float open = 0.035 + 0.55 * pow(smoothstep(0.35, 1.0, uP), 3.0) + 4.0 * pow(smoothstep(0.93, 1.0, uP), 2.0);
-  float m = l.z > 0.0 ? smoothstep(open * 1.12, open * 0.92, r) : 0.0;
-  vec3 far = textureLod(uFar, normalize(mix(rd, z, 0.0)), 0.0).rgb * uFarOn;
-  col = mix(col, far * 1.2 + vec3(0.01), m) + vec3(0.7, 0.85, 1.0) * exp(-abs(r - open) / (0.012 + open * 0.05)) * step(0.0, l.z) * 0.35;
-  col += vec3(0.8, 0.9, 1.0) * exp(-uP * 40.0) * 2.0;
-  gl_FragColor = vec4(col, 1.0);
+  // What is behind the walls is already drawn; m is how much of it is seen. At the very end the walls dissolve on all sides.
+  float last = smoothstep(0.88, 1.0, uP), m = max((l.z > 0.0 ? smoothstep(open * 1.12, open * 0.92, r) : 0.0) * uSeen, last);
+  vec3 rim = vec3(0.7, 0.85, 1.0) * exp(-abs(r - open) / (0.012 + open * 0.05)) * step(0.0, l.z) * 0.35 + vec3(0.8, 0.9, 1.0) * exp(-uP * 40.0) * 2.0;
+  gl_FragColor = vec4(col * (1.0 - m) + rim * (1.0 - last), 1.0 - m);
 }`;

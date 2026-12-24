@@ -2,6 +2,7 @@ import { add, mul, qAxis, qConj, qMul, qRot, TAU, type Quat, type V3 } from '../
 import { hash, hashStr, Rng } from '../core/rng';
 import { KM_PER_AU, KM_PER_LY, ORBIT_COMPRESSION, R_EARTH, R_SUN, SYSTEM_FRAME_LY, YEAR_S } from '../space/units';
 import { REAL_PLANETS, REAL_STARS, SOL_BODIES, type RealBody } from './real';
+import { megaParams, megaSpin } from './mega';
 import { starName } from './stars';
 import type { Body, HoleParams, MegaType, ObjType, Orbit, PlanetParams, PlanetType, Ring, StarParams, StarRec, System } from './types';
 
@@ -24,7 +25,7 @@ export function starBoundary(type: ObjType, radius: number, temp: number, disk: 
   return radius * (1.5 + 0.28 * Math.min(temp, 25000) / 5000);
 }
 
-function makeStarBody(sysId: string, key: string, name: string, type: ObjType, temp: number, lum: number, radKm: number, seed: number, disk: boolean, orbit: Orbit | null): Body {
+export function makeStarBody(sysId: string, key: string, name: string, type: ObjType, temp: number, lum: number, radKm: number, seed: number, disk: boolean, orbit: Orbit | null): Body {
   const clearance = starBoundary(type, radKm, temp, disk);
   const hole = type === 'blackHole' || type === 'quasar';
   // The ship may enter the disk of a black hole; planets still keep the distance they had before that.
@@ -105,17 +106,31 @@ function planetParams(kind: PlanetType, r: Rng, tempK: number, radius: number, l
   return p;
 }
 
-function planetBody(sysId: string, key: string, name: string, parent: string | null, kind: PlanetType, type: ObjType, radius: number, orbit: Orbit, r: Rng, tempK: number, opt: { look?: string; ring?: Ring; tilt?: number; day?: number } = {}): Body {
+export function planetBoundary(radius: number, p: PlanetParams) {
+  const boundary = radius * Math.max(isGiant(p.kind) ? 1.045 : 1.028, 1 + (p.atm?.h ?? 0) * 1.45);
+  return { boundary, clearance: boundary };
+}
+
+function planetBody(sysId: string, key: string, name: string, parent: string | null, kind: PlanetType, type: ObjType, radius: number, orbit: Orbit | null, r: Rng, tempK: number, opt: { look?: string; ring?: Ring; tilt?: number; day?: number } = {}): Body {
   const planet = planetParams(kind, r, tempK, radius, opt.look);
-  const giant = isGiant(kind);
-  const boundary = radius * Math.max(giant ? 1.045 : 1.028, 1 + (planet.atm?.h ?? 0) * 1.45);
+  const { boundary, clearance } = planetBoundary(radius, planet);
   const tilt = opt.tilt !== undefined ? (opt.tilt * Math.PI) / 180 : Math.abs(r.gauss()) * 0.35;
   const day = opt.day ?? r.log(0.4, 6);
   return {
-    id: `${sysId}#${key}`, key, type, name, parent, radius, boundary, clearance: boundary,
+    id: `${sysId}#${key}`, key, type, name, parent, radius, boundary, clearance,
     arrive: opt.ring ? opt.ring.outer * 1.45 : radius * 2.7, mode: 'blocked', hidden: false, orbit,
     axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([0, 0, 1], tilt)), spin: TAU / (day * DAY), seed: planet.seed, planet, ring: opt.ring,
   };
+}
+
+/** A planet without a star. Most are frozen; in some the heart is still warm. */
+export function rogueBody(sysId: string, s: StarRec): Body {
+  const r = new Rng(hash(s.seed, 53)), kind = r.weighted<PlanetType>([['ice', 46], ['rocky', 18], ['lava', 20], ['gasGiant', 9], ['iceGiant', 7]]), giant = isGiant(kind), radius = kind === 'lava' ? r.range(3200, 8800) : kindRadius(r, kind);
+  const b = planetBody(sysId, '0', s.name!, null, kind, 'rogue', radius, null, r, 40, { ring: r.chance(giant ? 0.4 : 0.06) ? makeRing(r, radius, giant) : undefined }), p = b.planet!;
+  // Half of the frozen ones keep a thin air, and polar light plays in it.
+  if (kind === 'ice') { p.atm = r.chance(0.5) ? { h: 0.02, color: [0.42, 0.66, 0.95], dens: 0.3 } : null; p.clouds = 0; }
+  if (kind === 'lava') { p.tint = [0.10, 0.085, 0.09]; p.tint2 = [0.04, 0.034, 0.04]; p.atm = null; }
+  return { ...b, ...planetBoundary(radius, p), hidden: true };
 }
 
 const orbitKm = (au: number) => (au * KM_PER_AU) / ORBIT_COMPRESSION;
@@ -163,23 +178,23 @@ function addMoons(bodies: Body[], r: Rng, sysId: string, planet: Body, giant: bo
 }
 
 function megaBody(sysId: string, type: MegaType, r: Rng, star: Body, host: Body | null): Body {
-  const seed = r.seed();
-  let radius: number, orbit: Orbit | null = null, parent: string | null = null, spin = 0, arrive: number;
+  const seed = r.seed(), mega = megaParams(seed);
+  let radius: number, orbit: Orbit | null = null, parent: string | null = null, arrive: number;
   const near = () => {
     parent = host?.key ?? null;
     const base = host ?? star, a = host ? Math.max(host.radius * r.range(5, 8), host.ring ? host.ring.outer * 2 : 0) : star.clearance * 3.2 + 2e5;
     orbit = mkOrbit(r, a, TAU * Math.sqrt((a * a * a) / (G_KM * (base.planet ? planetMass(base.radius, isGiant(base.planet.kind)) : 2e30))), 0, r.range(0.4, 1.1));
   };
   switch (type) {
-    case 'station': radius = r.range(900, 1900); near(); spin = TAU / (2 * DAY); arrive = radius * 3; break;
-    case 'gate': radius = r.range(3500, 9000); near(); spin = TAU / (3 * DAY); arrive = radius * 3.2; break;
-    case 'ringworld': radius = star.clearance * r.range(4, 5); spin = TAU / (9 * DAY); arrive = radius * 1.75; break;
+    case 'station': radius = r.range(900, 1900); near(); arrive = radius * 3; break;
+    case 'gate': radius = r.range(3500, 9000); near(); arrive = radius * 3.2; break;
+    case 'ringworld': radius = star.clearance * r.range(4, 5); arrive = radius * 1.75; break;
     case 'engine': radius = star.clearance * 3; arrive = radius * 2.6; break;
-    default: radius = star.clearance * r.range(3.4, 4.2); spin = TAU / (30 * DAY); arrive = radius * 2.3;
+    default: radius = star.clearance * r.range(3.4, 4.2); arrive = radius * 2.3;
   }
   return {
     id: `${sysId}#m0`, key: 'm0', type, name: `@type.${type}`, parent, radius, boundary: radius * 1.03, clearance: radius * 1.03, arrive, mode: 'blocked', hidden: true, orbit,
-    axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([1, 0, 0], r.range(0.2, 0.9))), spin, seed,
+    axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([1, 0, 0], r.range(0.2, 0.9))), spin: megaSpin(mega), seed, mega,
   };
 }
 
@@ -339,11 +354,11 @@ function addMorePlanets(bodies: Body[], id: string, star: StarRec, main: Body, n
 const designation2 = (n: string) => `C/${n}`;
 
 /** Whether a system holds something hidden. Much cheaper than building the system. */
-export const hasDiscovery = (star: StarRec) => star.real === undefined && star.sid !== 'c' && new Rng(hash(star.seed, 61)).chance(DISCOVERY_RATE);
+export const hasDiscovery = (star: StarRec) => star.real === undefined && star.nova === undefined && star.sid !== 'c' && new Rng(hash(star.seed, 61)).chance(DISCOVERY_RATE);
 
 function addDiscovery(bodies: Body[], id: string, star: StarRec, main: Body) {
   const r = new Rng(hash(star.seed, 61));
-  if (!r.chance(DISCOVERY_RATE)) return;
+  if (star.nova !== undefined || !r.chance(DISCOVERY_RATE)) return;
   const planets = bodies.filter((b) => b.planet && !b.parent);
   const host = planets.length ? r.pick(planets) : null;
   if (r.chance(WORMHOLE_SHARE)) {
@@ -389,11 +404,11 @@ export function orbitPos(o: Orbit, t: number): V3 {
   const cn = Math.cos(o.node), sn = Math.sin(o.node);
   return [x1 * cn + z2 * sn, y2, -x1 * sn + z2 * cn];
 }
-const posCache = new WeakMap<System, { t: number; n: number; pos: Map<string, V3> }>();
+const posCache = new WeakMap<System, { t: number; n: number; of: Body[]; pos: Map<string, V3> }>();
 /** Positions of all bodies relative to the primary star, km. */
 export function bodyPositions(sys: System, t: number): Map<string, V3> {
   const c = posCache.get(sys);
-  if (c && c.t === t && c.n === sys.bodies.length) return c.pos;
+  if (c && c.t === t && c.of === sys.bodies && c.n === sys.bodies.length) return c.pos;
   const pos = new Map<string, V3>();
   const place = (b: Body): V3 => {
     const done = pos.get(b.key);
@@ -402,12 +417,13 @@ export function bodyPositions(sys: System, t: number): Map<string, V3> {
     const parent = b.parent ? sys.byKey.get(b.parent) : undefined;
     // Planets share the plane of the system; moons of giants follow the equator, like the rings.
     if (b.orbit) p = !parent ? qRot(sys.tilt, p) : parent.planet && isGiant(parent.planet.kind) ? qRot(parent.axis, p) : p;
-    if (parent) p = add(p, place(parent));
+    if (b.move) p = b.move(t, p, (k) => { const o = sys.byKey.get(k); return o && o !== b ? place(o) : [0, 0, 0]; });
+    else if (parent) p = add(p, place(parent));
     pos.set(b.key, p);
     return p;
   };
   sys.bodies.forEach(place);
-  posCache.set(sys, { t, n: sys.bodies.length, pos });
+  posCache.set(sys, { t, n: sys.bodies.length, of: sys.bodies, pos });
   return pos;
 }
 /** Orientation of a body: axis tilt and rotation. */

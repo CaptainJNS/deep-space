@@ -14,6 +14,7 @@ it('every object type can be found, reached by warp and visited', () => {
   for (const st of starsNear(getGalaxy(0)!, [-20000, 0, 3000], 70, [0, 1, 2])) {
     for (const b of s.cat.systemOf(0, st).bodies) if (b.hidden && !ids.has(b.type)) ids.set(b.type, b.id);
   }
+  ids.set('rogue', `0/${s.cat.rogues(0, [-20000, 0, 3000], 30)[0].sid}#0`);
   for (const t of ALL_TYPES) {
     const hidden = ids.get(t);
     if (hidden) { expect(s.cat.lookup(hidden), `${t} must be hidden`).toBeNull(); s.cat.known.add(hidden); }

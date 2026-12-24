@@ -43,6 +43,10 @@ h1, h2, h3, p { margin: 0; }
 .mark.target > div { left: calc(var(--r) + 9px); }
 .mark.edge > i { width: 0; height: 0; left: -7px; top: -7px; border: 7px solid transparent; border-left-color: currentColor; border-right-width: 0; border-radius: 0; transform: rotate(var(--a)); }
 .mark.edge.left > div { left: auto; right: 14px; text-align: right; }
+.mark.event { color: var(--alarm); font-size: 14px; }
+.mark.event:not(.edge) > i { left: -10px; top: -10px; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 4px; transform: rotate(45deg); animation: notice 1.6s ease-in-out infinite; }
+.mark.event:not(.edge) > div { left: 14px; top: -30px; }
+@keyframes notice { 50% { opacity: .35; } }
 .alert { position: absolute; left: 50%; top: 4.5vh; transform: translateX(-50%); display: flex; gap: 12px; align-items: baseline; white-space: nowrap; color: var(--amber); padding: 5px 22px; font-size: 14px; background: linear-gradient(90deg, transparent, rgba(20, 10, 2, .2) 20% 80%, transparent); text-shadow: 0 0 3px #000, 0 0 8px rgba(0, 0, 0, .9), 0 1px 14px rgba(0, 0, 0, .8); }
 .alert b { font-weight: 500; font-size: 15px; }
 .alert.intercept, .alert.lockout { color: var(--alarm); }

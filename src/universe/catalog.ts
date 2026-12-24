@@ -3,9 +3,12 @@ import { Lru } from '../core/lru';
 import { hash, Rng } from '../core/rng';
 import { galaxyLy, relKm, universeLy, type Loc } from '../space/frames';
 import { KM_PER_LY, R_SUN } from '../space/units';
+import { breathe, cometPath, evolve, heirKey, isDisaster, NOVA, novaLum, relic, stageAt, type EventRec } from './fate';
+import { TIME_SCALE } from '../core/time';
 import { density, fromDisc, galaxies, getGalaxy } from './galaxies';
+import { findRogue, generateRogue, roguesNear } from './rogues';
 import { clusterStars, coreStar, dsosNear, EXOTIC_LAYER, findDso, findStar, LAYERS, realStarList, starName, starsNear } from './stars';
-import { generateSystem, wormholeBody } from './system';
+import { bodyPositions, generateSystem, wormholeBody } from './system';
 import { MEGA_TYPES, PLANET_TYPES, type Body, type Dso, type Galaxy, type Obj, type ObjType, type StarRec, type System } from './types';
 
 /** What a player can search for: real types plus a few combined ones. */
@@ -14,7 +17,7 @@ export type Query = ObjType | 'ringed' | 'any' | 'superHole';
 /** Black holes at galaxy centres are a kind of their own for the player. */
 export const isSuperHole = (o: { type: string; star?: StarRec; id: string }) => o.type === 'blackHole' && /\/c#0$/.test(o.id);
 
-const BLOCKED_TYPES = new Set<ObjType>([...MEGA_TYPES, 'wormhole']);
+const BLOCKED_TYPES = new Set<ObjType>([...MEGA_TYPES, 'wormhole', 'rogue']);
 export const isMega = (t: ObjType) => (MEGA_TYPES as readonly string[]).includes(t);
 
 /**
@@ -29,22 +32,75 @@ export class Catalog {
   /** Opened wormholes: entrance body id → exit body id. */
   readonly links = new Map<string, string>();
 
+  /** World time the systems are shown at. Set by the simulation. */
+  now = 0;
+  /** Everything that has happened around the player, oldest first. */
+  readonly events: EventRec[] = [];
+  private changes = new Map<string, EventRec[]>();
+  /** Whether the player has been at an object; set by the simulation. */
+  beenAt: (id: string) => boolean = () => false;
+
+  // ---- What has changed since the world was made ----
+  record(r: EventRec) { this.events.push(r); this.note(r); const s = this.systems.get(r.sys); if (s) this.attach(s); }
+  private note(r: EventRec) { const l = this.changes.get(r.sys); if (l) l.push(r); else this.changes.set(r.sys, [r]); }
+  /** Replaces the whole history: a new game or a loaded one. */
+  setEvents(list: EventRec[]) { this.events.length = 0; this.changes.clear(); this.forget(); for (const r of list) { this.events.push(r); this.note(r); } }
+  /** World time has been moved by a loaded place; what has happened stays as long ago as it was. */
+  shiftEvents(dt: number) { this.setEvents(this.events.map((r) => ({ ...r, at: r.at + dt }))); }
+  /** Events of one system, those that happened by themselves long ago included. */
+  recsOf(id: string): EventRec[] { return this.held(id)?.fate?.recs ?? this.changes.get(id) ?? []; }
+  /** A system as it was left, without bringing it up to date. */
+  held(id: string) { return this.systems.get(id); }
+  private attach(s: System) {
+    const old = s.star.nova ?? s.fate?.star.nova, recs = [...(old !== undefined ? [{ sys: s.id, kind: 'nova' as const, at: old - NOVA.flash * TIME_SCALE, seed: (s.fate?.star ?? s.star).seed, play: 0, date: 0 }] : []), ...(this.changes.get(s.id) ?? [])];
+    if (!recs.length) return;
+    s.fate = { recs, base: s.fate?.base ?? s.bodies, star: s.fate?.star ?? s.star, stage: '' };
+    evolve(s, this.now); breathe(s, this.now);
+  }
+  private fresh(s: System): System { if (s.fate) { if (stageAt(s.fate, this.now) !== s.fate.stage) evolve(s, this.now); breathe(s, this.now); } return s; }
+  /** A star as it is now: an exploded one is a pulsar or a black hole. One that exploded by itself keeps its secret until visited. */
+  starNow(gal: number, s: StarRec): StarRec {
+    const id = `${gal}/${s.sid}`, r = this.changes.get(id)?.find((x) => x.kind === 'nova');
+    const seed = r && this.now >= r.at + NOVA.flash * TIME_SCALE ? r.seed : s.nova !== undefined && this.beenAt(id + '#0') ? s.seed : -1;
+    return seed < 0 ? s : { ...relic(s, seed), name: starName(gal, s) };
+  }
+  /** Stars of a galaxy that shine differently from what the seed says, for the sky. */
+  novae(gal: number): { sid: string; lum: number; temp: number }[] {
+    const out: { sid: string; lum: number; temp: number }[] = [];
+    for (const [id, l] of this.changes) if (id.startsWith(`${gal}/`)) for (const r of l) { const s = this.now - r.at - NOVA.flash * TIME_SCALE; if (r.kind === 'nova' && s >= 0) out.push({ sid: id.slice(id.indexOf('/') + 1), lum: novaLum(s), temp: 14000 }); }
+    return out;
+  }
+  /** The primary body of this system is no longer what the seed says, and the player knows it. */
+  changed(id: string) { const sys = id.split('#')[0]; return !!this.changes.get(sys)?.some((r) => r.kind === 'nova') || (/\/6\./.test(sys) && this.beenAt(sys + '#0')); }
+  /** What remains in the place of an object that is gone. */
+  heir(id: string): string | null {
+    if (this.resolve(id)) return id;
+    const at = id.indexOf('#'), s = at > 0 ? this.system(id.slice(0, at)) : null;
+    return s ? `${s.id}#${heirKey(s, id.slice(at + 1))}` : null;
+  }
+  /** Direction from the ship to a comet that is about to come. */
+  cometStart(r: EventRec, t: number, from: Loc): V3 {
+    const s = this.system(r.sys); if (!s) return [0, 0, 1];
+    const pos = bodyPositions(s, t), me = from.body ? add(pos.get(from.body) ?? [0, 0, 0], from.p) : from.p;
+    return sub(cometPath(s, { ...r, at: t }, t, (k) => pos.get(k) ?? [0, 0, 0]), me);
+  }
+
   system(id: string): System | null {
     const hit = this.systems.get(id);
-    if (hit) return hit;
+    if (hit) return this.fresh(hit);
     const m = /^(\d{1,3})\/(.+)$/.exec(id);
     if (!m) return null;
-    const star = findStar(+m[1], m[2]);
+    const star = findStar(+m[1], m[2]) ?? findRogue(+m[1], m[2]);
     return star ? this.store(+m[1], star) : null;
   }
   private store(gal: number, star: StarRec): System {
-    const s = generateSystem(gal, star);
+    const s = star.type === 'rogue' ? generateRogue(gal, star) : generateSystem(gal, star);
     for (const [from, to] of this.links) if (to.startsWith(s.id + '#')) this.addExit(s, from, to);
-    this.systems.set(s.id, s);
+    this.systems.set(s.id, s); this.attach(s);
     return s;
   }
   systemOf(gal: number, star: StarRec): System {
-    return this.systems.get(`${gal}/${star.sid}`) ?? this.store(gal, star);
+    const s = this.systems.get(`${gal}/${star.sid}`); return s ? this.fresh(s) : this.store(gal, star);
   }
 
   /** Drops generated systems, so that exits of forgotten wormholes disappear. */
@@ -55,9 +111,11 @@ export class Catalog {
     const key = to.split('#')[1];
     if (s.byKey.has(key)) return;
     const b = wormholeBody(s.id, key, new Rng(hash(s.star.seed, 71, parseInt(key.slice(1), 36))), s.bodies[0], null, from);
-    s.bodies.push(b);
+    s.bodies.push(b); if (s.fate && s.fate.base !== s.bodies) s.fate.base.push(b);
     s.byKey.set(key, b);
   }
+  /** Puts the far mouth of a wormhole into its system before anyone has passed through. It stays hidden until then. */
+  prepareExit(from: string, to: string) { const s = this.system(to.split('#')[0]); if (s) this.addExit(s, from, to); }
   /** Registers a connection permanently. Both ends become ordinary known objects. */
   link(from: string, to: string) {
     this.links.set(from, to);
@@ -112,7 +170,7 @@ export class Catalog {
   isVisible(b: Body) { return !b.hidden || this.known.has(b.id); }
   bodyObj(sys: System, b: Body): Obj {
     const hit = this.objs.get(b.id);
-    if (hit && hit.body === b) return hit;
+    if (hit && hit.body === b) { if (b.nova) { hit.radius = b.radius; hit.arrive = b.arrive; } return hit; }
     const o: Obj = {
       id: b.id, type: b.type, name: b.name, gal: sys.gal, sys: sys.id, key: b.key, radius: b.radius, boundary: b.boundary,
       arrive: b.arrive, mode: b.mode, hidden: b.hidden, body: b, star: b.key === '0' ? sys.star : undefined,
@@ -130,7 +188,8 @@ export class Catalog {
     return { id: `G${g.idx}`, type: 'galaxy', name: g.name, gal: g.idx, sys: null, key: null, radius: R, boundary: 0, arrive: R * 1.7, mode: 'free', hidden: false, galaxy: g };
   }
   /** A star as a target, without generating its planets. */
-  starObj(gal: number, s: StarRec): Obj {
+  starObj(gal: number, was: StarRec): Obj {
+    const s = this.starNow(gal, was);
     return {
       id: `${gal}/${s.sid}#0`, type: s.type, name: starName(gal, s), gal, sys: `${gal}/${s.sid}`, key: '0', radius: s.rad * R_SUN,
       boundary: 0, arrive: 0, mode: 'blocked', hidden: false, star: s,
@@ -204,7 +263,7 @@ export class Catalog {
     const layers = STAR_LAYERS[q as string];
     if (layers) {
       for (let range = LAYERS[layers[0]].range * 0.5; ; range *= 2) {
-        const list = starsNear(g, p, range, layers).filter((s) => s.type === q && s.sid !== 'c').map((s) => this.starObj(g.idx, s)).filter((o) => !exclude(o.id));
+        const list = [...starsNear(g, p, range, layers), ...this.relics(g.idx)].filter((s) => s.sid !== 'c' && this.starNow(g.idx, s).type === q).map((s) => this.starObj(g.idx, s)).filter((o) => !exclude(o.id));
         if (list.length >= count || range > 9000) return sorted(list.filter(ok));
       }
     }
@@ -224,6 +283,9 @@ export class Catalog {
     return sorted(found);
   }
 
+  /** Stars of a galaxy that exploded while the player was there. */
+  private relics(gal: number): StarRec[] { return [...this.changes].filter(([id, l]) => id.startsWith(`${gal}/`) && l.some((r) => isDisaster(r.kind))).map(([id]) => findStar(gal, id.slice(id.indexOf('/') + 1))).filter((s) => s !== null); }
+
   /** Object under the reticle: the one with the smallest angular offset, weighted by prominence. */
   pick(from: Loc, dir: V3, t: number, maxAngle: number, stars: { gal: number; list: StarRec[] }): Obj | null {
     let best: Obj | null = null, score = Infinity;
@@ -232,7 +294,7 @@ export class Catalog {
       if (d <= 0) return;
       const ang = Math.acos(Math.min(1, dot(rel, dir) / d));
       const size = o.type === 'belt' ? 0 : Math.asin(Math.min(1, o.radius / Math.max(d, o.radius)));
-      if (d < o.radius && (o.dso || o.galaxy)) return;
+      if (d < o.radius && (o.dso || o.galaxy || o.body?.nova)) return;
       const off = Math.max(0, ang - size * 0.9);
       if (off > maxAngle) return;
       const s = off + bias * maxAngle + (ang > size ? 0 : -0.01);
@@ -274,13 +336,15 @@ export class Catalog {
   localStars(gal: number, p: V3, range: number): StarRec[] {
     const g = getGalaxy(gal);
     if (!g) return [];
-    const out = starsNear(g, p, range, [0, 1, 2, 3, 4, 5]);
+    const out = starsNear(g, p, range, [0, 1, 2, 3, 4, 5, 6]);
     for (const d of dsosNear(g, p, range)) {
       if (d.type !== 'cluster' && d.type !== 'globular') continue;
       for (const s of clusterStars(d)) if (d2(s, p) < range * range) out.push(s);
     }
     return out;
   }
+  /** Planets without a star around a point, found or not. For the simulation, never for the interface. */
+  rogues(gal: number, p: V3, range: number): StarRec[] { const g = getGalaxy(gal); return g ? roguesNear(g, p, range) : []; }
   realSystems() { return realStarList().map((s) => this.starObj(0, s)); }
 }
 
@@ -296,7 +360,7 @@ const OPEN_TYPES: Query[] = [
   'supergiant', 'redGiant', 'blueStar', 'sunlike', 'redDwarf', 'whiteDwarf', 'ringed', ...PLANET_TYPES, 'moon', 'belt', 'comet',
 ];
 /** Rare kinds stay unnamed until the player finds the first one. */
-export const SECRET_TYPES: ObjType[] = [...MEGA_TYPES, 'wormhole'];
+export const SECRET_TYPES: ObjType[] = [...MEGA_TYPES, 'wormhole', 'rogue'];
 export const secretsFound = (cat: Catalog): ObjType[] => {
   const seen = new Set([...cat.known].map((id) => cat.resolve(id)?.type));
   return SECRET_TYPES.filter((t) => seen.has(t));

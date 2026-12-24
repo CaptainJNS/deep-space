@@ -4,18 +4,21 @@ import {
   qSlerp, qTurnToward, qUp, smooth, sub, type Quat, type V3,
 } from '../core/math';
 import { TIME_SCALE } from '../core/time';
+import { Director } from '../events/director';
 import { cloneLoc, galaxyLy, relKm, systemKm, toFrame, universeLy, unitKm, type Loc } from '../space/frames';
 import { KM_PER_LY } from '../space/units';
+import { COMET_KEY, stageAt, type EventRec } from '../universe/fate';
 import { galaxies, getGalaxy } from '../universe/galaxies';
 import type { Catalog } from '../universe/catalog';
 import { rockAhead, rocksNear, ROCK_SPEED, type Rock } from '../universe/rocks';
-import { boundaryDistance } from '../universe/shapes';
+import { debrisNear } from '../universe/mega';
+import { boundaryDistance, boundaryNormal } from '../universe/shapes';
 import { cellStars, dsosNear, LAYERS, realStarList } from '../universe/stars';
 import { beltDistance, beltPoint, bodyPositions } from '../universe/system';
 import type { Body, Obj, StarRec, System } from '../universe/types';
 import { contactScale, dangerPhase, limitInward, sweep, type Contact, type DangerPhase } from './guard';
-import type { FlightState, StateId } from './states';
-import { CruiseState } from './states';
+import type { FlightState, StateId, TunnelState } from './states';
+import { CruiseState, OrbitState, WarpState } from './states';
 import { limitFactor, TUNE } from './tuning';
 
 export interface FlightInput {
@@ -40,10 +43,15 @@ export type SimEvents = {
   danger: { phase: DangerPhase; id: string | null; distance: number };
   enteredGalaxy: { gal: number };
   enteredSystem: { id: string };
-  tunnel: { from: string; to: string };
+  /** `turn`: the ship and the view are turned so that nothing has to turn at the exit. */
+  tunnel: { from: string; to: string; turn: Quat };
   tunnelEnd: { from: string; to: string };
   bump: { strength: number };
   autopilotOff: Record<string, never>;
+  /** Signs of an event, its start, a change of the system around the ship, shields. */
+  omen: { rec: EventRec }; omenOff: Record<string, never>; event: { rec: EventRec }; changed: { sys: string }; shields: { on: boolean };
+  /** The pull of something dark is noticed for the first time. */
+  pull: { id: string };
 };
 
 /** The whole flight simulation. Knows nothing about rendering or sound. */
@@ -58,6 +66,11 @@ export class Sim {
   /** Angular velocity of the nose (world axes) and of the roll, rad/s. */
   turnRate: V3 = [0, 0, 0]; private rollRate = 0;
   private kick: V3 = [0, 0, 0];
+  /** Push of a turning structure, km/s. */
+  private carry: V3 = [0, 0, 0];
+  /** Push of the onboard computer away from danger, km/s. */
+  drift: V3 = [0, 0, 0];
+  readonly director: Director;
   /** Speed limit, 0..1. */
   limit = 1;
   target: string | null = null;
@@ -70,12 +83,17 @@ export class Sim {
   contacts: Contact[] = [];
   rocks: Rock[] = [];
   nearStars: StarRec[] = [];
+  /** An undiscovered planet without a star whose pull is felt. */
+  pull: StarRec | null = null; private felt = new Set<string>();
   visited = new Map<string, number>();
   private wormholeCooldown = 0;
   private slowTimer = 0;
   private lastGal = 0;
 
-  constructor(readonly cat: Catalog) {}
+  /** `main`: the ship of the player, not a plan of where it will be. */
+  constructor(readonly cat: Catalog, main = true) { this.director = new Director(this); if (main) cat.beenAt = (id) => this.visited.has(id); }
+  /** Events around the ship, the coming one included. */
+  recs() { return this.director.current(); }
 
   // ---- Queries ----
   get system(): System | null { return this.loc.sys ? this.cat.system(this.loc.sys) : null; }
@@ -89,6 +107,8 @@ export class Sim {
     }
     return relKm(this.cat, this.loc, this.cat.locOf(o), this.t);
   }
+  /** Vector from the ship to the centre of a body of this system, or to its star. */
+  relToFrame(body: string | null): V3 { return relKm(this.cat, this.loc, { gal: this.loc.gal, sys: this.loc.sys, body: body && this.system?.byKey.has(body) ? body : null, p: [0, 0, 0] }, this.t); }
   velocity(): V3 { return add(add(mul(this.dir, this.speed), mul(qRight(this.q), this.lateral)), this.kick); }
 
   // ---- Commands ----
@@ -101,7 +121,7 @@ export class Sim {
   }
   setTarget(id: string | null) { this.target = id && this.cat.lookup(id) ? id : null; }
   place(loc: Loc, q: Quat) {
-    this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.lateral = 0; this.kick = [0, 0, 0];
+    this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.lateral = 0; this.kick = [0, 0, 0]; this.carry = [0, 0, 0];
     this.turnRate = [0, 0, 0]; this.rollRate = 0; this.lastGal = loc.gal;
     this.refresh();
   }
@@ -117,19 +137,43 @@ export class Sim {
   private substep(dt: number, input: FlightInput) {
     this.t += dt * TIME_SCALE; this.playTime += dt;
     this.wormholeCooldown -= dt;
+    this.follow();
     this.refresh();
+    this.director.step(dt);
     this.state.update(this, dt, this.halt ? { ...NO_INPUT, brake: this.state.id === 'cruise' } : input);
     this.slowTimer -= dt;
     if (this.slowTimer <= 0) { this.slowTimer = 0.2; this.observe(); }
   }
 
+  /** Brings the world up to the present moment. If the body the ship flies with is gone, the ship stays where it is. */
+  private follow() {
+    const { cat, loc } = this, s = loc.sys ? cat.held(loc.sys) : undefined;
+    if (!s?.fate || stageAt(s.fate, this.t) === s.fate.stage) { cat.now = this.t; return; }
+    const me = systemKm(cat, loc, this.t); cat.now = this.t;
+    const y = cat.system(s.id)!; if (loc.body && !y.byKey.has(loc.body)) this.loc = { gal: loc.gal, sys: loc.sys, body: null, p: me };
+    this.mend(); this.events.emit('changed', { sys: s.id });
+  }
+  /** Goals that no longer exist are replaced by what remains in their place. */
+  mend() {
+    const { cat } = this, gone = (id: string | null) => !!id && !cat.resolve(id), st = this.state;
+    if (gone(this.target)) this.setTarget(cat.heir(this.target!));
+    const key = st instanceof OrbitState || st instanceof WarpState ? st.target : null, b = key ? cat.resolve(key)?.body : null;
+    // A body that falls out of its orbit cannot be circled any more; the ship goes on around the one it falls on.
+    if (!key || (!gone(key) && !(b?.move && b.key !== COMET_KEY))) return;
+    const rec = cat.recsOf(key.split('#')[0]).find((r) => r.kind === 'impact' && r.a === key.split('#')[1]), heir = gone(key) ? cat.heir(key) : rec ? `${rec.sys}#${rec.b}` : null, o = heir ? cat.resolve(heir) : null;
+    if (st instanceof WarpState) { if (heir) this.state = new WarpState(heir, st.auto); return; }
+    const d = o ? len(this.relTo(o)) : 0;
+    if (heir && o?.body?.planet && d < o.arrive * 12) this.setState(new OrbitState(heir, { id: heir, r: d, want: d, n: (st as OrbitState).n })); else this.setState(new CruiseState());
+  }
+
   /** Updates distances to everything solid around. */
   refresh() {
     const sys = this.system;
-    this.contacts = []; this.rocks = []; this.nearStars = [];
+    this.contacts = []; this.rocks = []; this.nearStars = []; this.pull = null;
     if (sys) {
       const pos = bodyPositions(sys, this.t), me = systemKm(this.cat, this.loc, this.t);
       const own = this.loc.body ? pos.get(this.loc.body)! : null;
+      if (sys.star.type === 'rogue' && !this.cat.known.has(sys.bodies[0].id)) this.pull = sys.star;
       let min = Infinity;
       for (const b of sys.bodies) {
         const bp = pos.get(b.key)!;
@@ -152,6 +196,10 @@ export class Sim {
       const g = getGalaxy(this.loc.gal)!, p = this.loc.p, out = Math.max(0, len(p) - g.radius);
       const slow = this.speed < 60 * KM_PER_LY;
       this.nearStars = slow ? this.cat.localStars(g.idx, p, 9) : [];
+      if (this.speed < PULL_SPEED * KM_PER_LY) {
+        let best = PULL_LY;
+        for (const s of this.cat.rogues(g.idx, p, PULL_LY)) { this.nearStars.push(s); const x = Math.hypot(s.x - p[0], s.y - p[1], s.z - p[2]); if (x < best && !this.cat.known.has(`${g.idx}/${s.sid}#0`)) { best = x; this.pull = s; } }
+      }
       let d = slow ? 12 : 4;
       for (const s of this.nearStars) d = Math.min(d, Math.hypot(s.x - p[0], s.y - p[1], s.z - p[2]));
       if (out > 0) d = Math.max(d, out * 0.4);
@@ -212,6 +260,8 @@ export class Sim {
         const free = smooth(1.15, 4, miss);
         cap = Math.min(cap, (1 + 3 * free) * (Math.max(0, c.d) + (0.004 + 0.05 * free) * B));
       }
+      const wreck = this.contacts.find((c) => c.body.key === 'm0'), piece = wreck && debrisNear(wreck.body, wreck.rel, this.t);
+      if (piece && dot(piece.n, this.dir) < -0.2) cap = Math.min(cap, 2.2 * Math.max(0, piece.d) + 0.03 * wreck.body.radius);
       if (this.rocks.length && this.speed < ROCK_SPEED) {
         const ahead = rockAhead(this.rocks, systemKm(this.cat, this.loc, this.t), this.dir);
         if (ahead < Infinity) cap = Math.min(cap, 2.2 * ahead + 0.8);
@@ -239,10 +289,23 @@ export class Sim {
   advance(vel: V3, dt: number, guarded = true, pushing = false) {
     this.updateDanger(vel, pushing);
     if (this.loc.sys) {
-      if (guarded) vel = limitInward(vel, this.contacts, TUNE.guard, dt, this.t).vel;
+      if (guarded) vel = limitInward(add(this.director.steer(vel, dt), add(this.swept(dt), this.drift)), this.contacts, TUNE.guard, dt, this.t).vel;
       this.moveInSystem(mul(vel, dt));
     } else this.moveInSpace(mul(vel, dt));
     this.normalizeFrame();
+  }
+  /** A structure that turns moves the ship aside in good time: looks a moment ahead and yields smoothly. */
+  private swept(dt: number): V3 {
+    let want: V3 = [0, 0, 0];
+    for (const c of this.contacts) {
+      const b = c.body; if (b.key !== 'm0' || !b.spin || c.d > c.scale * 0.5) continue;
+      for (const lead of [0.4, 1.3]) {
+        const t = this.t + lead * TIME_SCALE, d = boundaryDistance(b, c.rel, t), keep = b.radius * 0.008;
+        if (d < keep) want = mad(want, boundaryNormal(b, c.rel, t), (keep - d) / lead);
+      }
+    }
+    this.carry = mad(this.carry, sub(want, this.carry), damp(5, dt));
+    return this.carry;
   }
   private updateDanger(vel: V3, pushing: boolean) {
     let phase: DangerPhase = 'none', id: string | null = null, distance = 0;
@@ -267,6 +330,7 @@ export class Sim {
     const L = len(delta);
     if (blocked && L > 0) this.speed = Math.max(0, Math.min(this.speed, (this.speed * dot(m, delta)) / (L * L)));
     if (this.rocks.length && this.speed < ROCK_SPEED) m = this.moveAmongRocks(m);
+    m = this.moveAmongDebris(m);
     this.checkWormholes(m);
     this.loc.p = add(this.loc.p, m);
   }
@@ -284,6 +348,23 @@ export class Sim {
       this.kick = mad(this.kick, n, vin * 1.1 + 0.6);
       this.speed *= 0.5;
       this.events.emit('bump', { strength: clamp(vin / 60, 0.1, 1) });
+    }
+    return m;
+  }
+  /** Pieces of a destroyed structure behave like asteroids of their own size. */
+  private moveAmongDebris(m: V3): V3 {
+    for (const c of this.contacts) {
+      if (c.body.key !== 'm0') continue;
+      const R = c.body.radius, keep = R * 0.002, L = len(m); let o = debrisNear(c.body, c.rel, this.t), at = 0;
+      if (!o || o.d > L + keep) continue;
+      for (let i = 0; i < 40 && at < L && o && o.d > keep; i++) { at = Math.min(L, at + Math.max(o.d - keep * 0.9, R * 1e-5)); o = debrisNear(c.body, mad(c.rel, m, at / L), this.t); }
+      if (!o || o.d > keep) continue;
+      m = mad(mul(m, L > 0 ? at / L : 0), o.n, keep - o.d + R * 1e-6);
+      const vin = Math.max(0, -dot(this.velocity(), o.n));
+      this.kick = mad(this.kick, o.n, vin * 1.1 + R * 0.003); this.speed *= 0.5;
+      this.events.emit('bump', { strength: clamp((vin / R) * 12, 0.1, 1) });
+      // Never into something solid.
+      m = sweep(this.contacts, m, this.t).moved;
     }
     return m;
   }
@@ -306,6 +387,8 @@ export class Sim {
   }
   /** Installed by the portals module. */
   onWormhole: ((from: string, to: string) => void) | null = null;
+  /** Installed by the picture: whether the exit of the tunnel can be shown completely. */
+  exitReady: (t: TunnelState) => boolean = () => true;
   suppressWormholes(seconds: number) { this.wormholeCooldown = seconds; }
 
   private moveInSpace(delta: V3) {
@@ -367,8 +450,8 @@ export class Sim {
       }
     });
     if (len(p) < 5) out.push(this.cat.system(`${g.idx}/c`)!.star);
-    // Cluster members.
-    if (L < 5) for (const s of this.nearStars) if (s.sid[0] === 'k') out.push(s);
+    // Cluster members and planets without a star.
+    if (L < 5) for (const s of this.nearStars) if (s.sid[0] === 'k' || s.sid[0] === 'P') out.push(s);
     return out;
   }
 
@@ -383,11 +466,11 @@ export class Sim {
       // The innermost body whose influence covers the ship; the present one is kept a little longer.
       let best: string | null = null, rank = 0;
       for (const b of sys.bodies) {
-        if (b.belt) continue;
+        if (b.belt || b.nova || (b.move && b.key !== COMET_KEY)) continue;
         const mine = b.key === l.body, D = mine ? len(l.p) : len(sub(me, pos.get(b.key)!));
         const x = D / (influence(b) * (mine ? 1.25 : 1));
         if (x >= 1) continue;
-        const score = (b.parent ? 2 : b.orbit ? 1 : 0) * 10 + 1 - x + (mine ? 0.3 : 0);
+        const score = (b.parent ? 2 : b.orbit || b.move ? 1 : 0) * 10 + 1 - x + (mine ? 0.3 : 0);
         if (!best || score > rank) { best = b.key; rank = score; }
       }
       if (best !== l.body) this.loc = toFrame(this.cat, l, l.gal, sys.id, best, t);
@@ -415,6 +498,7 @@ export class Sim {
       this.visited.set(id, Math.round(this.playTime));
       this.events.emit('visited', { id });
     };
+    if (this.pull && !this.felt.has(this.pull.sid)) { this.felt.add(this.pull.sid); this.events.emit('pull', { id: `${this.loc.gal}/${this.pull.sid}#0` }); }
     const sys = this.system;
     if (sys) {
       for (const b of sys.bodies) {
@@ -441,6 +525,8 @@ export class Sim {
   up() { return qUp(this.q); }
   side(d: V3) { return norm(cross(d, this.up())); }
 }
+/** A planet without a star is felt from this distance by a ship slower than this, ly and ly/s. */
+const PULL_LY = 2, PULL_SPEED = 1.5;
 const RANK: Record<DangerPhase, number> = { none: 0, warning: 1, intercept: 2, lockout: 3 };
 
 /** Radius within which the ship moves together with a body, km. */
@@ -451,7 +537,7 @@ export function influence(b: Body): number {
 }
 function baseInfluence(b: Body): number {
   if (b.planet) return Math.max(b.radius * 40, b.arrive * 6);
-  if (b.type === 'comet') return 4e5;
+  if (b.type === 'comet') return b.tail ? b.radius * 40 : 4e5;
   if (b.type === 'wormhole') return b.radius * 25;
   if (b.key === 'm0') return b.radius * 7;
   return b.arrive * 5;

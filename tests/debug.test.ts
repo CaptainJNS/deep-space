@@ -14,6 +14,7 @@ import { boundaryDistance } from '../src/universe/shapes';
 import { generateSystem, hasDiscovery } from '../src/universe/system';
 import { getGalaxy } from '../src/universe/galaxies';
 import { starsNear } from '../src/universe/stars';
+import { MEGA_TYPES } from '../src/universe/types';
 
 const make = () => { const sim = new Sim(new Catalog()); placeAtStart(sim); return sim; };
 
@@ -35,6 +36,14 @@ describe('debug mode', () => {
       for (let i = 1; i < list.length; i++) expect(list[i].km).toBeGreaterThanOrEqual(list[i - 1].km);
     }
     expect(sim.cat.known.size).toBe(0);
+  });
+  it('meets every design and every state among twenty structures of a type in a row, and filters by state', () => {
+    const sim = make();
+    for (const type of MEGA_TYPES) {
+      const list = secretsNear(sim.cat, type, sim.loc, sim.t, 20).map((x) => x.o.body!.mega!); expect(list.length, type).toBe(20);
+      expect(new Set(list.map((m) => m.design)).size, type).toBe(3); expect(new Set(list.map((m) => m.state)).size, type).toBe(3);
+      const gone = secretsNear(sim.cat, type, sim.loc, sim.t, 6, (b) => b.mega?.state === 'destroyed'); expect(gone.length).toBe(6); expect(gone.every((x) => x.o.body!.mega!.state === 'destroyed')).toBe(true);
+    }
   });
   it('jumps to each of them, facing it, outside of everything solid', () => {
     const sim = make();

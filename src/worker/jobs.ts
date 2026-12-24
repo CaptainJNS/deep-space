@@ -1,8 +1,12 @@
 import { clamp, dist, smooth, type V3 } from '../core/math';
-import { Rng } from '../core/rng';
+import { buildMesh } from '../bodies/megamesh';
+import { hash, Rng } from '../core/rng';
+import { megaModel } from '../universe/mega';
 import { density, densityDisc, getGalaxy } from '../universe/galaxies';
 import { Noise } from '../universe/noise';
-import { cellStars, clusterStars, coreStar, dsosNear, EXOTIC_LAYER, forCells, LAYERS, realStarList, starName, starsNear } from '../universe/stars';
+import { cellStars, clusterStars, coreStar, dsosNear, EXOTIC_LAYER, findStar, forCells, LAYERS, NOVA_LAYER, realStarList, starName, starsNear } from '../universe/stars';
+import { novaLum } from '../universe/fate';
+import { generateSystem, hasDiscovery } from '../universe/system';
 import { cubeDir, makeTerrain } from '../universe/terrain';
 import type { StarRec } from '../universe/types';
 import { toHalf } from './half';
@@ -69,6 +73,7 @@ const jobs: { [K in Job['kind']]: (j: Extract<Job, { kind: K }>) => Result[K] } 
     return { data, size };
   },
   stars: starField,
+  mega: ({ body }) => buildMesh(megaModel(body)),
   mapLocal({ gal, p }) {
     const g = getGalaxy(gal)!, R = 1000;
     const nodes: MapNodeData[] = [], seen = new Set<string>();
@@ -79,7 +84,7 @@ const jobs: { [K in Job['kind']]: (j: Extract<Job, { kind: K }>) => Result[K] } 
     if (gal === 0) for (const s of realStarList()) if (dist([s.x, s.y, s.z], p) < R) add(s);
     for (const s of starsNear(g, p, 420, [EXOTIC_LAYER])) add(s);
     for (const d of dsosNear(g, p, R)) nodes.push({ id: d.id, type: d.type, name: d.name, p: d.pos, lum: 1e4 });
-    starsNear(g, p, R, [3, 4]).sort((a, b) => b.lum - a.lum).slice(0, Math.max(0, 230 - nodes.length)).forEach(add);
+    starsNear(g, p, R, [3, 4, NOVA_LAYER]).sort((a, b) => b.lum - a.lum).slice(0, Math.max(0, 230 - nodes.length)).forEach(add);
     // A few nearby stars of modest brightness, so that the neighbourhood is not empty.
     starsNear(g, p, 60, [1, 2]).sort((a, b) => b.lum - a.lum).slice(0, 40).forEach(add);
     const r = new Rng(99), bg: number[] = [];
@@ -100,34 +105,51 @@ const jobs: { [K in Job['kind']]: (j: Extract<Job, { kind: K }>) => Result[K] } 
   },
 };
 
-function starField({ gal, p, amount, speedLy }: Extract<Job, { kind: 'stars' }>): StarField {
-  const g = getGalaxy(gal)!, pos: number[] = [], col: number[] = [], ids: string[] = [];
+/** From this distance on the light of a star tells nothing about what surrounds it, ly. */
+const BEAT_LY = 34;
+/**
+ * Something large passes in front of the star: a structure around it or, now and then, only a dense belt or a big planet.
+ * Nothing in the interface mentions it.
+ */
+export function beatOf(gal: number, s: StarRec): [number, number, number, number] | null {
+  const secret = hasDiscovery(s), r = new Rng(hash(s.seed, 95)), plain = r.chance(0.05); if ((!secret && !plain) || s.sid === 'c') return null;
+  const sys = generateSystem(gal, s), m = sys.byKey.get('m0'), phase = r.f();
+  if (m && !m.orbit && m.mega) return m.mega.state === 'intact' ? [1 / m.mega.turn, r.range(0.10, 0.18), phase, 1] : [1 / r.range(9, 16), r.range(0.09, 0.17), phase, 2];
+  if (!plain) return null;
+  const giant = sys.bodies.some((b) => b.type === 'gasGiant'), belt = sys.bodies.some((b) => b.belt);
+  return giant ? [1 / r.range(300, 520), r.range(0.08, 0.14), phase, 1] : belt ? [1 / r.range(9, 16), r.range(0.08, 0.13), phase, 2] : null;
+}
+function starField({ gal, p, amount, speedLy, t, now }: Extract<Job, { kind: 'stars' }>): StarField {
+  const g = getGalaxy(gal)!, pos: number[] = [], col: number[] = [], beat: number[] = [], ids: string[] = [], changed = new Set(now.map((x) => x.sid));
   const anchor: V3 = [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
-  const push = (s: StarRec, range: number) => {
-    const c = starColor(s.temp || 8000);
-    pos.push(s.x - anchor[0], s.y - anchor[1], s.z - anchor[2], s.type === 'blackHole' ? 0.002 : Math.max(s.lum, 0.0004));
+  const push = (s: StarRec, range: number, over?: { lum: number; temp: number }) => {
+    if (!over && changed.has(s.sid)) return;
+    if (s.nova !== undefined && !over) { over = { lum: novaLum(t - s.nova), temp: 13000 }; }
+    const c = starColor((over?.temp ?? s.temp) || 8000), near = speedLy < 1 && dist([s.x, s.y, s.z], p) < BEAT_LY ? beatOf(gal, s) : null; beat.push(...(near ?? [0, 0, 0, (over?.lum ?? 0) > 1e6 ? 3 : 0]));
+    pos.push(s.x - anchor[0], s.y - anchor[1], s.z - anchor[2], !over && s.type === 'blackHole' ? 0.002 : Math.max(over?.lum ?? s.lum, 0.0004));
     col.push(c[0], c[1], c[2], range); ids.push(s.sid);
   };
   const local = Math.max(density(g, p), 0.02);
   LAYERS.forEach((L, li) => {
     // Faint layers are invisible while crossing the galaxy fast.
-    if (li !== 4 && speedLy > L.range * 3) return;
-    const range = (L.range * Math.cbrt(amount)) / Math.cbrt(Math.max(1, local * 0.8));
+    if (li !== 4 && li !== NOVA_LAYER && speedLy > L.range * 3) return;
+    const range = li === NOVA_LAYER ? L.range : (L.range * Math.cbrt(amount)) / Math.cbrt(Math.max(1, local * 0.8));
     forCells(p, L.cell, range, (x, y, z) => {
       for (const s of cellStars(g, li, x, y, z)) {
         const d = dist([s.x, s.y, s.z], p);
-        if (d < range) push(s, range);
+        if (d < range) push(s, li === NOVA_LAYER ? range * 1.14 : range);
       }
     });
   });
   if (gal === 0) for (const s of realStarList()) push(s, s.lum > 1e4 ? 60000 : Math.max(60, 420 * Math.sqrt(s.lum)));
   push(coreStar(g), 3000);
+  for (const x of now) { const s = findStar(gal, x.sid); if (s) push(s, 60000, x); }
   for (const d of dsosNear(g, p, 2600)) {
     if (d.type !== 'cluster' && d.type !== 'globular') continue;
     const far = dist(d.pos, p), all = clusterStars(d), n = far < 500 ? all.length : Math.min(all.length, 160);
     for (let i = 0; i < n; i++) push(all[i], 3600);
   }
-  return { gal, anchor, count: ids.length, pos: new Float32Array(pos), col: new Float32Array(col), ids };
+  return { gal, anchor, count: ids.length, pos: new Float32Array(pos), col: new Float32Array(col), beat: new Float32Array(beat), ids };
 }
 
 export function runJob<K extends Job['kind']>(j: Extract<Job, { kind: K }>): Result[K] {

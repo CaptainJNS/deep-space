@@ -1,4 +1,4 @@
-import type { Kind } from './situation';
+import type { Kind, RuinKind } from './situation';
 
 export type Drum = 'kick' | 'taiko' | 'tom' | 'timpani' | 'tick' | 'shaker' | 'dust' | 'metal' | 'clank' | 'crack' | 'rim' | 'far';
 export type Voice = 'piano' | 'cello' | 'violin' | 'horn' | 'organ' | 'voice' | 'glass' | 'short' | 'saw' | 'hollow' | 'reverse' | 'bell' | 'harp' | 'synth' | 'pulse';
@@ -38,6 +38,8 @@ export interface Theme {
   sway?: [number, number];
   /** Extra colours, relative to the theme. */
   swell?: number; fall?: number; grain?: number; echo?: number; glitch?: number; wind?: number; shimmer?: number;
+  /** Metal that scrapes somewhere far away, now and then. */
+  grind?: number;
   /** Heavy strokes on a change of chord, at most once in `every` bars, and rare distant ones. */
   hits?: number; every?: number; far?: number;
   /** 0..1: how often the melody is silent. */
@@ -386,6 +388,60 @@ const VOID5: Draft = {
   pads: { glass: 0.4, strings: 0.35, choir: 0.2, sub: 0.35 }, lead: 'voice', leadOct: 0, leadLevel: 0.65, stretch: 1, arp: 'glass', arpOct: 0, arpLevel: 0.2, sig: 'lead', shimmer: 0.2, wind: 0.15, space: 0.4,
 };
 
+
+// ---- What is left of the megastructures: the melody of the builders, slower, quieter and full of holes, as if the mechanism could not start ----
+/** Destroyed: shreds of the melody above a dull hum, distant strokes and the grinding of metal. No rhythm is left. */
+const ruin = (t: Draft, o: Partial<Draft>): Draft => like(t, {
+  z: 0.4, q: 0.2, bpm: Math.round(t.bpm * 0.72), bright: 0.2, melody: ['4:4 0:4 r:8', 'r:4 0:4 5:8', '6:4 r:12', 'r:8 3:8'], pads: { drone: 1.8, sub: 0.35, dark: 0.35 }, arpLevel: 0.22, bassLevel: 0.6, duet: 0, hits: 0, glitch: 0.2, sway: [0.45, 3], space: 0.42, echo: 0.7, far: 0.9, grind: 1,
+  rhythms: [{ arp: '0...............' }, { arp: '..........1.....', bass: '-...............' }, { arp: '....2...........' }], ...o,
+});
+/** Unfinished: the question of the melody without its answer, and a hollow knocking without a bass. */
+const frame = (t: Draft, o: Partial<Draft>): Draft => like(t, {
+  z: 0.35, q: 0.4, bpm: Math.round(t.bpm * 0.8), bright: 0.32, melody: ['4:4 0:4 4:8', '5:4 0:4 r:8', '6:4 2:4 r:8', 'r:16'], pads: { cold: 0.45, strings: 0.2 }, arpLevel: 0.28, duet: 0, hits: 0, glitch: 0.1, sway: [0.3, 2], space: 0.35, echo: 0.5, far: 0,
+  rhythms: [{ arp: '0.....2.........', drums: { rim: 'o.....-.........' } }, { arp: '........1...2...', drums: { tom: '-.......-.......', rim: '......-.........' } }, { arp: '0...2...........', drums: { rim: 'o..-............', dust: '........-.-.....' } }], ...o,
+});
+const RUINS: Record<RuinKind, Draft[]> = {
+  dysonRuin: [ruin(MACHINE, { lead: 'organ', leadLevel: 0.9, arp: 'bell', bright: 0.24 })], dysonFrame: [frame(MACHINE, { lead: 'organ', leadLevel: 0.9, arp: 'saw' })],
+  swarmRuin: [ruin(SWARM, { lead: 'synth', arp: 'glass', pads: { drone: 1.4, cold: 0.35, sub: 0.3 }, glitch: 0.5 })], swarmFrame: [frame(SWARM, { lead: 'synth', arp: 'saw', glitch: 0.35, rhythms: [{ arp: '0..2............', drums: { tick: 'o..-............' } }, { arp: '......1..2......', drums: { tick: '......o..-......', rim: 'o...............' } }, { arp: '0.........3.....', drums: { dust: '..-.-.....-.....', rim: '-...............' } }] })],
+  ringworldRuin: [ruin(RING, { lead: 'cello', leadOct: -1, leadLevel: 1.1, arp: 'harp', pads: { drone: 1.5, strings: 0.3, sub: 0.35 } })], ringworldFrame: [frame(RING, { lead: 'horn', leadLevel: 0.85, arp: 'harp', pads: { strings: 0.55, cold: 0.2 } })],
+  engineRuin: [ruin(ENGINE, { lead: 'horn', leadOct: -1, leadLevel: 0.95, arp: 'bell', pads: { drone: 1.9, brass: 0.25, sub: 0.45 } })], engineFrame: [frame(ENGINE, { lead: 'horn', leadLevel: 0.9, arp: 'saw', arpOct: -1, rhythms: [{ arp: '0...0...........', drums: { clank: 'o...-...........' } }, { arp: '........0..1....', drums: { clank: '........o.......', rim: '-..-............' } }, { arp: '0.....1.........', drums: { tom: 'o.....-.........', clank: '............-...' } }] })],
+  stationRuin: [ruin(STATION, { lead: 'piano', arp: 'glass', bpm: 52, pads: { drone: 1.5, sub: 0.3 }, wind: 0.2 })], stationFrame: [frame(STATION, { lead: 'piano', arp: 'glass', bpm: 55, wind: 0.1 })],
+  gateRuin: [ruin(GATE, { lead: 'voice', leadOct: -1, arp: 'reverse', bpm: 54, pads: { drone: 1.7, dark: 0.7, sub: 0.35 } })], gateFrame: [frame(GATE, { lead: 'voice', leadOct: -1, arp: 'reverse', bpm: 58, pads: { dark: 0.6, cold: 0.3 } })],
+};
+
+// ---- Events ----
+/** Visitors: a voice in a scale of whole steps, sounds that run backwards, no beat to hold on to. */
+const ALIENS: Draft = {
+  key: 2, melody: ['4:6 6:10', '8:6 3:10', '6:6 5:10', '4:16'],
+  z: 0.45, q: 0.55, bpm: 72, scale: LYD, bright: 0.5, progs: ['0M7 2M 4m7 0M9', '7M 2M7 11m7 0M', '4m7 9m7 0L 9m7'],
+  rhythms: [{ arp: '..0.....2...1...', bass: 'o...............' }, { arp: '0.....3.....2...', bass: 'o.........-.....' }, { arp: '....1...3.....2.', bass: '-.......o.......' }],
+  pads: { glass: 0.7, choir: 0.6, cold: 0.5, sub: 0.55 }, lead: 'voice', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'reverse', arpOct: 0, arpLevel: 0.6, sig: 'lead', echo: 0.6, grain: 0.5, swell: 0.4, sway: [0.4, 1.5],
+};
+/** The explosion of a star: organ and brass, a falling tone, strokes on every second chord. */
+const NOVA: Draft = {
+  key: 2, melody: ['0:8 4:8', '7:12 6:4', '5:8 2:8', '4:16'],
+  z: 1, q: 0.35, bpm: 76, scale: AEO, bright: 0.55, progs: ['0m 3M 8M 7m', '8M7 5m7 5m9 0m9', '0m 0m7 1M7 0m'],
+  rhythms: [{ arp: '0.2.1.2.0.2.1.2.', bass: 'x.......x...o...', drums: { taiko: 'x.......x.o.....', timpani: '............o.o.' } }, { arp: '0.1.2.1.0.1.2.1.', bass: 'x.....o.x.......', drums: { taiko: 'x.....x.........' } }, { arp: '0212021202120212', bass: 'x...x...x...x...', drums: { taiko: 'x...o...x...o.o.' } }],
+  pads: { organ: 1.2, choir: 0.8, brass: 0.7, dark: 0.6, sub: 1.2 }, lead: 'organ', leadOct: 0, leadLevel: 1.1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.6, sig: 'lead', duet: 0.5, duetLead: 'horn', hits: 0.9, every: 2, fall: 0.9,
+};
+/** Two worlds approach each other: a slow heavy step that does not stop. */
+const IMPACT: Draft = {
+  key: 4, melody: ['0:4 1:4 0:8', '3:4 2:4 1:8', '4:6 3:2 1:8', '0:16'],
+  z: 0.75, q: 0.5, bpm: 84, scale: PHR, bright: 0.45, progs: ['0m 5m 1M 0m', '0m7 1M7 8M 10m', '8M 5m7 3M 0m'],
+  rhythms: [{ arp: '0..0..1.0..0..2.', bass: 'x..x..x.x..x..^.', drums: { taiko: 'x..o..x...o.....' } }, { arp: '0...1...0...2...', bass: 'x...x...x...x...', drums: { taiko: 'x...o...x...o...', crack: '........o.......' } }, { arp: '0.0.1.0.0.0.2.0.', bass: 'x.x...x.x.x...^.', drums: { taiko: 'x.....x.x.......', timpani: '............o.o.' } }],
+  pads: { brass: 1.1, dark: 0.8, cold: 0.5, sub: 1.2 }, lead: 'horn', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.6, sig: 'lead', hits: 0.7, every: 2, far: 0.6,
+};
+/** A guest that comes once in a million years: the flight of the comets, wide and slow. */
+const GUEST = like(COMET1, {
+  bpm: 108, bright: 0.5, lead: 'horn', leadLevel: 0.95, duet: 0.5, duetLead: 'violin', pads: { strings: 1, choir: 0.55, brass: 0.45, sub: 0.8 }, hits: 0.25, every: 4,
+  rhythms: [{ arp: '0121012101210121', bass: 'x.......o.......', drums: { timpani: 'x...............' } }, { arp: '0.12.0120.12.012', bass: 'x.....o.x.......', drums: { timpani: 'o.........-.-...' } }, { arp: '0.1.2.1.0.1.2.1.', bass: 'x...........o...', drums: { timpani: 'x.......-.......' } }],
+});
+/** A world that lost its sun: a cello in the cold, long silences, a hum below. */
+const ROGUE = like(ICE2, {
+  key: 7, bpm: 56, bright: 0.24, lead: 'cello', leadOct: 0, leadLevel: 1, arp: 'piano', arpLevel: 0.22, wind: 0.2, echo: 0.8, space: 0.45, far: 0.4, pads: { drone: 1.2, strings: 0.25, dark: 0.3, sub: 0.4 },
+  rhythms: [{}, { arp: '..........1.....' }, { arp: '....2...........', bass: '-...............' }],
+});
+
 /** Every kind plays its own themes in turn; the seed of an object decides which one opens. */
 const SCORE: Record<Kind, Draft[]> = {
   void: [VOID1, VOID2, VOID3, VOID4, VOID5],
@@ -399,7 +455,8 @@ const SCORE: Record<Kind, Draft[]> = {
   remnant: [like(NEBULA1, { bright: 0.45, swell: 0.3, pads: { choir: 0.8, strings: 0.9, organ: 0.4, brass: 0.2, sub: 0.7 } }), like(NEBULA2, { bright: 0.42, swell: 0.3, pads: { cold: 1.2, brass: 0.25, sub: 0.75 } }), like(NEBULA3, { bright: 0.34, swell: 0.3, pads: { strings: 0.5, cold: 0.6, dark: 0.35, sub: 0.55 } }), like(NEBULA4, { bright: 0.44, far: 0.5, pads: { cold: 0.9, brass: 0.45, dark: 0.35, sub: 0.9 } })],
   cluster: CLUSTER, globular: CLUSTER.map((t) => like(t, { bpm: t.bpm - 6, bright: 0.55, shimmer: 0.8, pads: { ...t.pads, strings: (t.pads.strings ?? 0) + 0.25 } })), galaxy: [GALAXY],
   dyson: [MACHINE], swarm: [SWARM], ringworld: [RING], engine: [ENGINE], station: [STATION], gate: [GATE],
-  wormhole: [WORM],
+  wormhole: [WORM], rogue: [ROGUE],
+  ...RUINS, evAliens: [ALIENS], evNova: [NOVA], evImpact: [IMPACT], evComet: [GUEST],
 };
 /**
  * Corrections of [the theme, its melody]. At the peak, next to the object, every theme measures -16 LUFS within 1 LU and empty space 3.5 LU less;
@@ -443,6 +500,10 @@ const GAIN: Partial<Record<Kind, [number, number][]>> = {
   station: [[1.63, 0.628]],
   gate: [[0.86, 0.729]],
   wormhole: [[1.16, 0.641]],
+  // Events measure the same -16 LUFS; what is left of the structures and the planets without a star are quieter by 3 and 0.5 LU.
+  evAliens: [[1.42, 0.454]], evNova: [[0.353, 1.88]], evImpact: [[0.33, 1.25]], evComet: [[0.5, 0.766]], rogue: [[0.88, 0.824]],
+  dysonRuin: [[0.411, 2.24]], swarmRuin: [[0.405, 1.99]], ringworldRuin: [[0.485, 1.48]], engineRuin: [[0.401, 0.988]], stationRuin: [[0.447, 2.47]], gateRuin: [[0.439, 1.58]],
+  dysonFrame: [[3.12, 0.331]], swarmFrame: [[3.07, 0.25]], ringworldFrame: [[3.08, 0.135]], engineFrame: [[2.88, 0.169]], stationFrame: [[2.34, 0.471]], gateFrame: [[1.55, 0.484]],
 };
 export const THEMES = Object.fromEntries(Object.entries(SCORE).map(([k, all]) => [k, all.map((t, i) => { const [gain, voice] = GAIN[k as Kind]?.[i] ?? [0.6, 1]; return { ...t, gain, voice }; })])) as Record<Kind, Theme[]>;
 

@@ -23,6 +23,8 @@ export class CameraRig {
     if (st instanceof OrbitState && q !== sim.q) { this.wanted = [...q]; }
   }
   private wanted: Quat | null = null;
+  /** Turns the view together with the ship. */
+  turn(r: Quat) { this.q = qNorm(qMul(r, this.q)); }
 
   /** Applies the mouse and roll. Call before the simulation step, so that the ship sees the new direction. */
   look(dt: number, input: FlightInput) {

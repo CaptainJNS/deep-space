@@ -16,6 +16,7 @@ import { CameraRig, HullMotion } from './render/camera';
 import { SHIP_KM } from './render/ship';
 import type { ShipId } from './render/ships';
 import { openDurable } from './save/durable';
+import { lifeNear } from './universe/mega';
 import { boundaryDistance, diskAt, flashOf } from './universe/shapes';
 import { systemKm } from './space/frames';
 import { guessPreset, PRESET_NAMES, type PresetName } from './render/presets';
@@ -30,7 +31,7 @@ import { KM_PER_LY } from './space/units';
 import { Catalog, isSuperHole, secretsFound } from './universe/catalog';
 import { getGalaxy } from './universe/galaxies';
 import { dsosNear, findStar } from './universe/stars';
-import type { Body, Obj, StarRec } from './universe/types';
+import type { Body, MegaType, Obj, StarRec } from './universe/types';
 import { Ui } from './ui/ui';
 import { Pool } from './worker/pool';
 
@@ -73,6 +74,8 @@ export class Game implements Progress {
   /** Object that leads the music. */
   private leader = '';
   boosting = false;
+  /** Shaking of the hull after a distant blow, 0..1. */
+  private rumble = 0;
   private time = 0; private last = 0; private slow = 0; private startYaw = 0;
   private releasing = false;
   private lastWarp = false;
@@ -88,6 +91,8 @@ export class Game implements Progress {
     this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route);
     this.ui = new Ui(root, this);
     this.applySettings();
+    this.renderer.bg.sky = (gal) => ({ t: this.sim.t, now: this.sim.cat.novae(gal) });
+    this.sim.exitReady = (x) => this.renderer.exitReady(x);
     this.wire();
   }
 
@@ -116,6 +121,7 @@ export class Game implements Progress {
     this.renderer.post.final.uniforms.uGrain.value = s.grain ? 0.02 : 0; this.renderer.post.bloom = s.bloom;
     this.renderer.dynamic = s.dynamic;
     if (!s.dynamic && this.renderer.scale !== 1) { this.renderer.scale = 1; this.renderer.applyScale(); }
+    this.sim.director.disasters = s.disasters;
     this.ui?.setFps(s.fps);
     saveSettings(s);
   }
@@ -263,11 +269,19 @@ export class Game implements Progress {
     });
     e.on('danger', ({ phase }) => { if (phase !== 'none') audio.cue(phase); });
     e.on('enteredGalaxy', ({ gal }) => { const g = getGalaxy(gal); if (g) ui.toast(t('msg.newGalaxy', { name: objName(g.name) })); });
-    e.on('tunnel', () => { audio.cue('wormhole'); ui.toast(t('msg.wormhole')); });
-    e.on('tunnelEnd', () => { this.rig.snap(sim); audio.cue('warpOut'); this.saves.save(); });
+    e.on('tunnel', ({ turn }) => { this.rig.turn(turn); audio.cue('wormhole'); ui.toast(t('msg.wormhole')); });
+    e.on('tunnelEnd', () => { audio.cue('warpOut'); this.saves.save(); });
     e.on('bump', ({ strength }) => audio.cue('bump', strength));
     e.on('autopilotOff', () => { ui.toast(t(this.route.done ? 'msg.routeDone' : 'msg.autoOff')); audio.cue(this.route.done ? 'arrive' : 'off'); ui.refreshPanels(); });
     e.on('visited', () => ui.refreshPanels());
+    e.on('omen', ({ rec }) => { ui.toast(t(`omen.${rec.kind}`), { ms: 9000 }); audio.cue('notice'); });
+    e.on('event', ({ rec }) => {
+      this.saves.save(); ui.refreshPanels();
+      const b = rec.b ? sim.system?.byKey.get(rec.b) : null; if (b && len(sim.relToFrame(b.key)) < b.radius * 9) ui.toast(t('msg.moveAway'), { ms: 6000 });
+    });
+    e.on('shields', ({ on }) => { ui.toast(t(on ? 'msg.shields' : 'msg.shieldsOff'), { ms: on ? 6000 : 3600 }); audio.cue(on ? 'shieldsUp' : 'shieldsDown'); });
+    e.on('pull', () => { ui.toast(t('msg.pull'), { ms: 8000 }); audio.cue('notice'); });
+    e.on('changed', () => { this.renderer.bg.renew(); this.route.mend(sim.cat); this.map.mend(); ui.refreshPanels(); });
     this.saves.events.on('saved', () => ui.saved());
     this.saves.events.on('failed', () => ui.toast(t('msg.saveFailed'), { ms: 20000, important: true, action: [t('msg.copyCode'), () => void this.copyCode('full')] }));
     this.saves.events.on('otherTab', ({ active }) => { if (active) ui.toast(t('msg.otherTab'), { ms: 9000, important: true }); });
@@ -337,7 +351,7 @@ export class Game implements Progress {
     const sys = sim.system;
     if (sys) {
       if (sim.loc.body && sim.cat.lookup(`${sys.id}#${sim.loc.body}`)) return `${sys.id}#${sim.loc.body}`;
-      return sys.bodies[0].id;
+      return sim.cat.isVisible(sys.bodies[0]) ? sys.bodies[0].id : null;
     }
     if (sim.loc.gal >= 0) {
       const d = dsosNear(getGalaxy(sim.loc.gal)!, sim.loc.p, 100).sort((a, b) => dist3(a.pos, sim.loc.p) / a.radius - dist3(b.pos, sim.loc.p) / b.radius)[0];
@@ -365,13 +379,14 @@ export class Game implements Progress {
   placeName(loc = this.sim.loc): { main: string; sub: string } {
     const { cat } = this.sim, g = loc.gal >= 0 ? getGalaxy(loc.gal) : null, gal = g ? objName(g.name) : '';
     if (!g) return { main: t('hud.intergalactic'), sub: '' };
-    if (loc.sys) {
+    const unseen = loc.sys ? cat.system(loc.sys) : null;
+    if (loc.sys && !(unseen && !cat.isVisible(unseen.bodies[0]))) {
       const sys = cat.system(loc.sys), star = sys?.bodies[0], b = loc.body ? cat.lookup(`${loc.sys}#${loc.body}`) : null;
       const sn = star ? objName(star.name) : '';
       if (b && b.key !== '0') return { main: objName(b.name), sub: `${typeLabel(b)} · ${sn} · ${gal}` };
       return { main: sn, sub: `${star ? typeLabel({ id: star.id, type: star.type, body: star }) : ''} · ${gal}` };
     }
-    const d = dsosNear(g, loc.p, 100).find((x) => dist3(x.pos, loc.p) < x.radius * 1.6);
+    const at = loc.sys ? galaxyLy(cat, loc, this.sim.t) : loc.p, d = dsosNear(g, at, 100).find((x) => dist3(x.pos, at) < x.radius * 1.6);
     return d ? { main: objName(d.name), sub: `${t(('type.' + d.type) as never)} · ${gal}` } : { main: gal, sub: t('hud.interstellar') };
   }
 
@@ -422,6 +437,7 @@ export class Game implements Progress {
       this.autopilot.update(active);
       sim.step(dt, active);
       if (before === 'warp' && sim.state.id === 'cruise') this.audio.cue('warpOut');
+      const blow = sim.director.blow(); if (blow) { this.rumble = Math.max(this.rumble, blow); this.audio.cue('blast', blow); }
       this.boosting = active.boost && active.thrust;
       this.hull.update(sim, dt, active);
       const hole = sim.contacts.find((c) => c.body.hole);
@@ -432,7 +448,7 @@ export class Game implements Progress {
     if (this.slow <= 0) {
       this.slow = 0.12;
       this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null;
-      this.audio.setSituation(this.situation(), this.power, this.disk.gas * (0.35 + 0.65 * this.disk.deep));
+      this.audio.setSituation(this.situation(), this.power, Math.max(this.disk.gas * (0.35 + 0.65 * this.disk.deep), sim.director.shield.heat * sim.director.shield.level, this.rumble));
     }
     this.power = clamp(input.thrust ? 0.9 : 0.15 + 0.4 * smooth(0, 2, sim.speed / Math.max(sim.scale * 0.37, 1e-6)));
   }
@@ -449,6 +465,13 @@ export class Game implements Progress {
       const a = this.disk.gas * (0.25 + 0.75 * this.disk.deep) * 0.006, T = this.time;
       pose.q = qMul(pose.q, qMul(qAxis([1, 0, 0], a * (Math.sin(T * 31) + Math.sin(T * 47.3 + 1))), qAxis([0, 1, 0], a * (Math.sin(T * 37.7) + Math.sin(T * 53.1 + 2)))));
     }
+    const hit = sim.director.shield.heat * sim.director.shield.level + this.rumble;
+    if (this.mode === 'play' && hit > 0.01) {
+      // The wave shakes the hull and the view; the course stays.
+      const T = this.time, a = Math.min(1, hit) * 0.0085, k = (x: number, y: number) => Math.sin(T * x) + Math.sin(T * y + 1) * 0.8, j = (m: number): Quat => qMul(qAxis([1, 0, 0], a * m * k(33, 51.3)), qMul(qAxis([0, 1, 0], a * m * k(39.7, 57.1)), qAxis([0, 0, 1], a * m * 1.3 * k(27.3, 44.9))));
+      pose.q = qMul(pose.q, j(1)); pose.shipQ = qMul(pose.shipQ, j(-2.4));
+    }
+    this.rumble *= Math.exp(-dt / 1.6);
     if (this.mode !== 'play') {
       // The start screen slowly circles the ship.
       this.startYaw += dt * 0.035;
@@ -482,6 +505,15 @@ export class Game implements Progress {
     } else if (this.highFor > this.backoff && r.scale < 0.99) { this.highFor = 0; r.scale = Math.min(1, r.scale + 0.1); r.applyScale(); }
   }
 
+  /** Ruins play what is left of the theme. Near a part that still lives the whole of it comes back for a moment. */
+  private echo = { until: -1, next: 0 };
+  private ruin<T extends { kind: Situation['kind']; body?: Body }>(e: T, wake = true): T {
+    const b = e.body; if (!b?.mega || b.mega.state === 'intact') return e;
+    const { sim, echo } = this, T = sim.playTime; if (T < echo.next - 200) echo.next = 0;
+    if (wake && T > echo.next && lifeNear(b, mul(sim.relToFrame(b.key), -1)) < 0.16) { echo.until = T + 17; echo.next = T + 85; }
+    return T < echo.until && T > echo.until - 18 ? e : { ...e, kind: `${b.type as MegaType}${b.mega.state === 'destroyed' ? 'Ruin' : 'Frame'}` };
+  }
+
   /** Describes the scene for the music. Nothing undiscovered is ever mentioned. */
   situation(): Situation {
     const { sim } = this, st = sim.state, f = this.aimDir();
@@ -499,13 +531,17 @@ export class Game implements Progress {
       if (score > first.score) { second = first; first = e; } else if (score > second.score) second = e;
     };
     const orbit = st instanceof OrbitState ? st : null, sys = sim.system;
-    if (sys) for (const b of sys.bodies) { if (!sim.cat.isVisible(b)) continue; const o = sim.cat.bodyObj(sys, b); see(o, len(sim.relTo(o)), b.belt ? b.belt.width : b.arrive); }
+    if (sys) for (const b of sys.bodies) { if (!sim.cat.isVisible(b) || b.nova) continue; const o = sim.cat.bodyObj(sys, b); see(o, len(sim.relTo(o)), b.belt ? b.belt.width : b.arrive); }
     else if (sim.loc.gal >= 0) {
       const g = getGalaxy(sim.loc.gal)!;
       for (const d of dsosNear(g, sim.loc.p, 150)) { const o = sim.cat.dsoObj(d); see(o, dist3(d.pos, sim.loc.p) * KM_PER_LY, o.arrive); }
       if (len(sim.loc.p) > g.radius * 0.9) { const o = sim.cat.galaxyObj(g); see(o, len(sim.loc.p) * KM_PER_LY, o.arrive); }
     } else { const tg = sim.targetObj(); if (tg?.type === 'galaxy') see(tg, len(sim.relTo(tg)), tg.arrive); }
     this.leader = first.id;
+    // What happens around the ship takes the lead and gives it back.
+    const now = sim.director.theme();
+    if (now) { second = first; first = { id: '', kind: `ev${now[0].toUpperCase()}${now.slice(1)}` as Seen['kind'], seed: 7, near: 1, size: 1, score: 1 }; }
+    else first = this.ruin(first); if (second.body?.mega) second = this.ruin(second, false);
     const danger = { none: 0, warning: 0.45, intercept: 0.8, lockout: 0.6 }[sim.danger.phase];
     return {
       kind: first.kind, seed: first.seed, near: first.near, size: first.size,
