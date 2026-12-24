@@ -6,6 +6,7 @@ import { placeAtStart } from '../src/flight/start';
 import { OrbitState, WarpState } from '../src/flight/states';
 import { Route } from '../src/navigation/route';
 import { CameraRig, HullMotion } from '../src/render/camera';
+import { buildShip, SHIP_IDS } from '../src/render/ships';
 import { SaveManager, type Durable, type Store } from '../src/save/autosave';
 import { decodeCode } from '../src/save/codec';
 import { capture, StableTracker, type Game } from '../src/save/progress';
@@ -76,6 +77,14 @@ describe('hull animation', () => {
     expect(Math.abs(h.bank)).toBeLessThan(0.5 * DEG);
     expect(twin.q).toEqual([0, 0, 0, 1]);
   });
+});
+
+it('engines of a ship do not run into each other', () => {
+  for (const id of SHIP_IDS) {
+    const e = buildShip(id).engines;
+    // A nozzle is about a quarter wider than its glowing part.
+    e.forEach((a, i) => e.slice(i + 1).forEach((b) => expect(Math.hypot(a[0] - b[0], a[1] - b[1]), id).toBeGreaterThan((a[3] + b[3]) * 1.25)));
+  }
 });
 
 describe('accretion disks', () => {

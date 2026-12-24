@@ -123,7 +123,8 @@ export class Background {
   }
   private disc(idx: number): THREE.DataTexture | null {
     const t = this.discs.get(idx);
-    if (t) return t;
+    // The one in use moves to the end, so that it is never the one thrown away.
+    if (t) { this.discs.delete(idx); this.discs.set(idx, t); return t; }
     if (!this.pendingDiscs.has(idx)) {
       this.pendingDiscs.add(idx);
       void this.pool.run<'galaxy'>({ kind: 'galaxy', gal: idx, size: 512 }).then((r) => {
@@ -148,7 +149,8 @@ export class Background {
     const g = gi >= 0 ? getGalaxy(gi) : null, tex = g && this.disc(gi);
     this.galMesh.visible = !!(g && tex);
     const f = this.sprites.mat.uniforms.uFade.value as THREE.Vector2;
-    f.set(-1, 0);
+    // From inside, the flat picture of the own galaxy would cover half of the sky: hidden even while its volume is loading.
+    f.set(v.gal >= 0 ? this.sprites.indexOf(v.gal) : -1, 0);
     if (g && tex) {
       setGalaxy(this.galMat, g, tex);
       const rel = v.gal === gi ? v.p : sub(v.u, g.pos), R = g.radius;
@@ -210,6 +212,12 @@ export class Background {
     this.farStars.set(f);
     this.disc(v.gal);
   }
+  /** Everything needed for a lasting picture of the sky has arrived: the galaxy and the stars of this place. */
+  hereReady(v: Viewpoint) {
+    if (v.gal < 0) return true;
+    const l = this.lastField;
+    return !!this.disc(v.gal) && !!l && l.gal === v.gal && dist(l.p, v.p) <= 3.5;
+  }
   farReady(v: Viewpoint) { return this.discs.has(v.gal); }
   renderFace(rt: THREE.WebGLCubeRenderTarget, face: number, cam: THREE.Camera, v: Viewpoint, far: boolean) {
     const pix = SHARED.uPix.value;
@@ -235,7 +243,7 @@ export class SkyCube {
     if (far) { this.loaded = false; void bg.loadFar(view).then(() => { this.loaded = true; }); }
   }
   next() {
-    if (this.ready || !this.loaded || (this.far && !this.bg.farReady(this.view))) return;
+    if (this.ready || !this.loaded || !(this.far ? this.bg.farReady(this.view) : this.bg.hereReady(this.view))) return;
     this.bg.renderFace(this.rt, this.face, this.rig.children[this.face] as THREE.Camera, this.view, this.far);
     if (++this.face === 6) this.ready = true;
   }

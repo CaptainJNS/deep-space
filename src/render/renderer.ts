@@ -329,7 +329,8 @@ export class SpaceRenderer {
       } else if (b.type === 'pulsar' || b.type === 'neutron') {
         setV(u.uMag, qRot(rotQ, BEAM));
       } else if (b.hole) {
-        u.uSky.value = this.skyHere?.ready ? this.skyHere.rt.texture : this.blackCube;
+        // Until the sky for the lens is ready, the plain background shows through.
+        u.uSky.value = this.skyHere?.ready ? this.skyHere.rt.texture : this.blackCube; u.uSkyOn.value = this.skyHere?.ready ? 1 : 0;
         const k = this.gas.gas; u.uInside.value = this.gasNear;
         if (k > 0) this.light = { ...this.light, col: mul(this.light.col, 1 + 0.6 * this.gas.deep * k) };
       } else if (b.type === 'wormhole') {
