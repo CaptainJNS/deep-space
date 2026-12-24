@@ -1,6 +1,10 @@
-import type { ObjType } from '../universe/types';
+import type { MegaType, ObjType } from '../universe/types';
 
-export type Kind = ObjType | 'superHole' | 'void';
+/** Structures that were destroyed or never finished play what is left of the theme of their type. */
+export type RuinKind = `${MegaType}Ruin` | `${MegaType}Frame`;
+/** Something that happens has a theme of its own while it lasts. */
+export type EventKindOf = 'evAliens' | 'evComet' | 'evImpact' | 'evNova';
+export type Kind = ObjType | 'superHole' | 'void' | RuinKind | EventKindOf;
 /** All the music ever learns about the game: a description, not objects. */
 export interface Situation {
   kind: Kind;

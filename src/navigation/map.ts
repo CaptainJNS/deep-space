@@ -16,7 +16,7 @@ export const CATEGORIES: Category[] = ['stars', 'compact', 'planets', 'deep', 'g
 const has = (l: readonly string[], t: string) => l.includes(t);
 export function categoryOf(t: string): Category {
   if (t === 'galaxy') return 'galaxies';
-  if (t === 'wormhole' || has(MEGA_TYPES, t)) return 'finds';
+  if (t === 'wormhole' || t === 'rogue' || has(MEGA_TYPES, t)) return 'finds';
   if (has(COMPACT_TYPES, t)) return 'compact';
   if (has(PLANET_TYPES, t) || has(SMALL_TYPES, t)) return 'planets';
   return has(DEEP_TYPES, t) ? 'deep' : 'stars';
@@ -71,6 +71,8 @@ export class MapView {
     this.bg.visible = this.cloud.visible = false;
   }
 
+  /** Something on the map may have ceased to exist. */
+  mend() { if (this.selected && !this.sim.cat.lookup(this.selected)) this.selected = this.sim.cat.heir(this.selected); }
   setScale(s: ScaleName) { this.dist = s === 'system' ? this.systemExtent() : SCALES[s]; if (s === 'galaxy' && this.sim.loc.gal >= 0) this.dist = getGalaxy(this.sim.loc.gal)!.radius * 1.05 * KM_PER_LY; }
   scaleName(): ScaleName { const ly = this.dist / KM_PER_LY; return ly < 0.4 ? 'system' : ly < 9000 ? 'local' : ly < 6e5 ? 'galaxy' : 'universe'; }
   private systemExtent() { const s = this.sim.system; return s ? Math.max(2e7, ...s.bodies.filter((b) => !b.parent).map((b) => b.orbit ? Math.min(b.orbit.a, 6e8) : b.belt ? b.belt.a : b.boundary * 4)) : SCALES.system; }
@@ -130,7 +132,7 @@ export class MapView {
       const me = galaxyLy(cat, sim.loc, sim.t);
       for (const n of this.local.nodes) {
         const real = n.name[0] === '@';
-        push(n.id, n.type, n.name, mul(sub(n.p, me), KM_PER_LY), 4.5 + clamp(Math.log10(n.lum + 1) * 0.9, 0, 4) + (real ? 1.5 : 0), real ? 60 : 20 + Math.log10(n.lum + 1), kLoc * (real ? 1 : 0.8));
+        push(n.id, cat.changed(n.id) ? cat.lookup(n.id)?.type ?? n.type : n.type, n.name, mul(sub(n.p, me), KM_PER_LY), 4.5 + clamp(Math.log10(n.lum + 1) * 0.9, 0, 4) + (real ? 1.5 : 0), real ? 60 : 20 + Math.log10(n.lum + 1), kLoc * (real ? 1 : 0.8));
       }
     }
     if (!compact) {

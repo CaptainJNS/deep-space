@@ -40,7 +40,7 @@ describe('save code', () => {
   it('restores the same place, view, route and journal elsewhere', async () => {
     const a = rich(), code = await encodeCode(capture(a, new StableTracker(), 'full'));
     expect(code.startsWith(PREFIX)).toBe(true);
-    expect(code).toMatch(/^DS1-[\w-]+$/);
+    expect(code).toMatch(/^DS2-[\w-]+$/);
     const b = game(), m = new SaveManager(b, new Mem());
     expect(m.load(await decodeCode(code)).relocated).toBe(false);
     expect(b.sim.loc.sys).toBe(a.sim.loc.sys); expect(b.sim.loc.body).toBe(a.sim.loc.body);

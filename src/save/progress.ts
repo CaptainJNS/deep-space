@@ -6,6 +6,7 @@ import type { Sim } from '../flight/sim';
 import { placeAtStart } from '../flight/start';
 import { CruiseState, OrbitState } from '../flight/states';
 import type { Route } from '../navigation/route';
+import { canExplode, collisions, isDisaster, mayHarm, type EventRec } from '../universe/fate';
 import { getGalaxy } from '../universe/galaxies';
 import { SaveError, type JournalEntry, type SaveData } from './codec';
 
@@ -31,6 +32,7 @@ export function capture(g: Game, stable: StableTracker, kind: 'full' | 'short'):
     kind, seed: WORLD_SEED, generator: GENERATOR_VERSION, date: Date.now(), playTime: g.sim.playTime, limit: g.sim.limit, ...s,
     target: g.sim.target, route: { stops: [...g.route.stops], index: g.route.index, auto: g.autopilot.active },
     visited: [...g.sim.visited], journal: g.journal.map((j) => ({ ...j })), links: [...g.sim.cat.links],
+    events: g.sim.cat.events.map((e) => ({ ...e })), due: g.sim.director.due,
   };
 }
 
@@ -56,6 +58,17 @@ function restorePlace(sim: Sim, d: SaveData): boolean {
   return moved;
 }
 
+/** Events that could really have happened: the rest of a damaged or invented list is dropped. */
+function lawful(sim: Sim, list: EventRec[], t: number): EventRec[] {
+  const harmed = new Set<string>();
+  return list.filter((e) => {
+    const sys = sim.cat.system(e.sys); if (!sys || e.sys !== sys.id || e.at > t + 100) return false;
+    if (!isDisaster(e.kind)) return !!e.p;
+    if (harmed.has(e.sys) || !mayHarm(sys, true) || !(e.kind === 'nova' ? canExplode(sys) : collisions(sys).some((c) => c.a === e.a && c.b === e.b))) return false;
+    harmed.add(e.sys); return true;
+  });
+}
+
 /** Replaces the current progress. A short code changes only the place. */
 export function apply(g: Game, d: SaveData): { relocated: boolean } {
   const { sim } = g;
@@ -66,7 +79,7 @@ export function apply(g: Game, d: SaveData): { relocated: boolean } {
   if (d.kind === 'full') {
     // Everything is validated against the catalog; what does not exist is dropped.
     cat.links.clear(); cat.known.clear();
-    cat.forget();
+    cat.setEvents([]); cat.now = d.worldTime;
     for (const [a, b] of d.links) {
       const oa = cat.resolve(a);
       if (oa?.type === 'wormhole' && cat.wormholeExit(a) === b) cat.link(a, b);
@@ -76,11 +89,14 @@ export function apply(g: Game, d: SaveData): { relocated: boolean } {
       const o = cat.resolve(j.id);
       if (o?.hidden) { cat.known.add(o.id); g.journal.push(j); }
     }
+    // The world is checked untouched, then everything that has happened is applied to it.
+    cat.setEvents(lawful(sim, d.events ?? [], d.worldTime));
     sim.visited = new Map(d.visited);
     sim.playTime = d.playTime; sim.limit = d.limit;
     g.route.stops = d.route.stops.filter((id) => cat.lookup(id));
     g.route.index = Math.min(d.route.index, g.route.stops.length);
-  }
+    sim.director.reset(d.due);
+  } else { cat.now = d.worldTime; cat.shiftEvents(d.worldTime - sim.t); sim.director.reset(sim.director.due); }
   sim.t = d.worldTime;
   sim.halt = false;
   sim.state = new CruiseState();
@@ -103,8 +119,9 @@ export function apply(g: Game, d: SaveData): { relocated: boolean } {
 export function reset(g: Game) {
   const { sim } = g;
   g.autopilot.active = false; g.route.clear(); g.journal.length = 0;
-  sim.cat.links.clear(); sim.cat.known.clear(); sim.cat.forget();
+  sim.cat.links.clear(); sim.cat.known.clear(); sim.cat.now = 0; sim.cat.setEvents([]);
   sim.visited.clear(); sim.t = 0; sim.playTime = 0; sim.limit = 1; sim.halt = false;
   sim.setTarget(null); sim.state = new CruiseState();
+  sim.director.reset();
   placeAtStart(sim);
 }

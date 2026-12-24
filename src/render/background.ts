@@ -16,21 +16,32 @@ export class StarCloud {
   readonly points: THREE.Points;
   readonly mat: THREE.ShaderMaterial;
   field: StarField | null = null;
-  private col = new THREE.BufferAttribute(new Float32Array(MAX_STARS * 4), 4);
+  private col = new THREE.BufferAttribute(new Float32Array(MAX_STARS * 4), 4); private beat = new THREE.BufferAttribute(new Float32Array(MAX_STARS * 4), 4);
   constructor() {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('aCol', this.col); g.setDrawRange(0, 0);
+    g.setAttribute('aCol', this.col); g.setAttribute('aBeat', this.beat); g.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
       uniforms: { ...SHARED, uOff: { value: new THREE.Vector3() }, uScale: { value: 1 }, uHide: { value: 0 }, uGain: { value: 1 } },
       vertexShader: /* glsl */ `
+        attribute vec4 aBeat; uniform float uTime;
+        float rnd1(float x) { return fract(sin(x * 91.7 + 4.1) * 43758.5453); }
+        // Shallow dips: the same ones on every turn, or one here and there.
+        float beat() {
+          float t = uTime * aBeat.x + aBeat.z, l = 0.0;
+          if (aBeat.w < 1.5) { for (int i = 0; i < 9; i++) { float k = float(i) + aBeat.z * 97.0, c = fract((float(i) + 0.75 * rnd1(k)) / 9.0), w = 0.0022 + 0.0065 * rnd1(k + 31.0), d = abs(fract(t - c + 0.5) - 0.5) / w; l += (0.35 + 0.65 * rnd1(k + 57.0)) * exp(-d * d); } }
+          else for (int i = -1; i < 2; i++) { float k = floor(t) + float(i), h = rnd1(k + aBeat.z * 53.0), c = k + 0.2 + 0.6 * rnd1(k + 7.0), d = (t - c) / (0.05 + 0.13 * rnd1(k + 19.0)); l += step(0.42, h) * (0.3 + 0.7 * rnd1(k + 41.0)) * exp(-d * d); }
+          return min(l, 1.2) * aBeat.y;
+        }
         attribute float aLum; attribute vec4 aCol; uniform vec3 uOff; uniform float uScale, uHide, uGain; varying vec3 vC; varying float vS;
         void main() {
           vec3 p = position.xyz - uOff; float d = max(length(p), 1e-6);
           float flux = aLum / (d * d);
           float b = pow(flux * 3000.0, 0.45) * 0.115 * uGain;
           b *= (1.0 - smoothstep(0.72, 1.0, d / aCol.a)) * smoothstep(uHide * 0.98, uHide * 1.02 + 1e-7, d);
-          b = min(b, 14.0);
-          float s = 1.0 + 1.2 * log2(1.0 + b * 2.2);
+          // A star that has exploded outshines all the others.
+          bool nova = aBeat.w > 2.5; b = min(b, nova ? 70.0 : 14.0);
+          if (aBeat.y > 0.0) b *= 1.0 - beat() * smoothstep(34.0, 27.0, d);
+          float s = (1.0 + 1.2 * log2(1.0 + b * 2.2)) * (nova ? 1.0 + 0.9 * smoothstep(5.0, 40.0, b) : 1.0);
           vS = s; gl_PointSize = s * uScale + 0.6; vC = aCol.rgb * b;
           vC = mix(vC, vec3(dot(vC, vec3(0.33))), 0.22);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p / d, 1.0); gl_Position.z = 0.0;
@@ -46,7 +57,7 @@ export class StarCloud {
     ib.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
     g.setAttribute('aLum', new THREE.InterleavedBufferAttribute(ib, 1, 3));
-    this.col.setUsage(THREE.DynamicDrawUsage);
+    this.col.setUsage(THREE.DynamicDrawUsage); this.beat.setUsage(THREE.DynamicDrawUsage);
     this.ib = ib;
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
@@ -57,6 +68,7 @@ export class StarCloud {
     (this.ib.array as Float32Array).set(f.pos.subarray(0, n * 4)); (this.col.array as Float32Array).set(f.col.subarray(0, n * 4));
     this.ib.clearUpdateRanges(); this.ib.addUpdateRange(0, n * 4); this.ib.needsUpdate = true;
     this.col.clearUpdateRanges(); this.col.addUpdateRange(0, n * 4); this.col.needsUpdate = true;
+    (this.beat.array as Float32Array).set(f.beat.subarray(0, n * 4)); this.beat.clearUpdateRanges(); this.beat.addUpdateRange(0, n * 4); this.beat.needsUpdate = true;
     this.points.geometry.setDrawRange(0, n);
     this.field = f;
   }
@@ -110,13 +122,17 @@ export class Background {
   }
   resize(w: number, h: number) { this.volRT.setSize(Math.max(2, Math.ceil(w / this.q.volDiv)), Math.max(2, Math.ceil(h / this.q.volDiv))); }
 
+  /** World time and exploded stars of a galaxy. Set by the renderer. */
+  sky: (gal: number) => { t: number; now: { sid: string; lum: number; temp: number }[] } = () => ({ t: 0, now: [] });
+  /** The sky has changed: the star field is made anew at the next chance. */
+  renew() { this.lastField = null; }
   /** Requests a new star field when the ship has moved far enough. */
   follow(v: Viewpoint, speedLy: number) {
     if (v.gal < 0) { if (this.stars.field) { this.stars.points.visible = false; } this.lastField = null; return; }
     const moved = !this.lastField || this.lastField.gal !== v.gal || dist(this.lastField.p, v.p) > Math.max(3, speedLy * 0.08);
     if (moved && !this.busy) {
       this.busy = true; const at = { gal: v.gal, p: [...v.p] as V3 };
-      void this.pool.run<'stars'>({ kind: 'stars', gal: v.gal, p: v.p, amount: this.q.stars, speedLy }).then((f) => {
+      void this.pool.run<'stars'>({ kind: 'stars', gal: v.gal, p: v.p, amount: this.q.stars, speedLy, ...this.sky(v.gal) }).then((f) => {
         this.stars.set(f); this.stars.points.visible = true; this.lastField = at; this.busy = false;
       }, () => { this.busy = false; });
     }
@@ -206,9 +222,9 @@ export class Background {
   }
 
   /** Renders the sky around a point into a cube map, one face per call of `next`. */
-  skyCube(v: Viewpoint, size: number, far: boolean): SkyCube { return new SkyCube(this, v, size, far); }
+  skyCube(v: Viewpoint, size: number, far: boolean, front?: Front): SkyCube { return new SkyCube(this, v, size, far, front); }
   async loadFar(v: Viewpoint) {
-    const f = await this.pool.run<'stars'>({ kind: 'stars', gal: v.gal, p: v.p, amount: 0.6, speedLy: 0 });
+    const f = await this.pool.run<'stars'>({ kind: 'stars', gal: v.gal, p: v.p, amount: 0.6, speedLy: 0, ...this.sky(v.gal) });
     this.farStars.set(f);
     this.disc(v.gal);
   }
@@ -219,34 +235,43 @@ export class Background {
     return !!this.disc(v.gal) && !!l && l.gal === v.gal && dist(l.p, v.p) <= 3.5;
   }
   farReady(v: Viewpoint) { return this.discs.has(v.gal); }
-  renderFace(rt: THREE.WebGLCubeRenderTarget, face: number, cam: THREE.Camera, v: Viewpoint, far: boolean) {
+  renderFace(rt: THREE.WebGLCubeRenderTarget, face: number, cam: THREE.Camera, v: Viewpoint, far: boolean, front?: Front) {
     const pix = SHARED.uPix.value;
     SHARED.uPix.value = Math.PI / 2 / rt.height;
     const keep = [this.stars.mat.uniforms.uOff.value.clone()];
     this.prepare(v, rt.height / 900, far ? this.farStars : this.stars);
     this.draw(cam, rt as unknown as THREE.WebGLRenderTarget, this.cubeVol, true, face);
+    if (front) { this.gl.setRenderTarget(rt, face); front.draw(cam, rt.height); }
     this.stars.mat.uniforms.uOff.value.copy(keep[0]);
     SHARED.uPix.value = pix;
   }
 }
 
+/** What stands in front of the distant sky, and whether it is drawn completely by now. */
+export interface Front { draw(cam: THREE.Camera, size: number): void; settled(): boolean }
+const REFRESH = 25;
+
 export class SkyCube {
   readonly rt: THREE.WebGLCubeRenderTarget;
   private rig: THREE.CubeCamera;
-  private face = 0;
+  private face = 0; private whole = true; private done = 0;
+  /** All six faces have been drawn at least once. */
   ready = false;
   private loaded = true;
-  constructor(private bg: Background, readonly view: Viewpoint, size: number, private far: boolean) {
-    this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
-    this.rig = new THREE.CubeCamera(0.01, 10, this.rt);
+  constructor(private bg: Background, readonly view: Viewpoint, size: number, private far: boolean, private front?: Front) {
+    this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: !!front });
+    this.rig = new THREE.CubeCamera(0.002, 20000, this.rt);
     this.rig.coordinateSystem = THREE.WebGLCoordinateSystem; this.rig.updateCoordinateSystem(); this.rig.updateMatrixWorld(true);
     if (far) { this.loaded = false; void bg.loadFar(view).then(() => { this.loaded = true; }); }
   }
+  /** Draws one face. A picture with bodies is repeated until all of them are there and refreshed now and then. */
   next() {
-    if (this.ready || !this.loaded || !(this.far ? this.bg.farReady(this.view) : this.bg.hereReady(this.view))) return;
-    this.bg.renderFace(this.rt, this.face, this.rig.children[this.face] as THREE.Camera, this.view, this.far);
-    if (++this.face === 6) this.ready = true;
+    if ((this.ready && !this.front) || !this.loaded || !(this.far ? this.bg.farReady(this.view) : this.bg.hereReady(this.view))) return;
+    if (this.done && Math.abs(SHARED.uTime.value - this.done) < REFRESH) return;
+    this.bg.renderFace(this.rt, this.face, this.rig.children[this.face] as THREE.Camera, this.view, this.far, this.front);
+    if (this.front && !this.front.settled()) this.whole = false;
+    if (++this.face < 6) return;
+    this.face = 0; this.ready = true; this.done = this.whole ? SHARED.uTime.value || 1e-3 : 0; this.whole = true;
   }
-  restart() { this.face = 0; this.ready = false; }
   dispose() { this.rt.dispose(); }
 }

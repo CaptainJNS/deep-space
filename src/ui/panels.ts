@@ -1,15 +1,16 @@
 import { len } from '../core/math';
 import { findRoutes, describeStops } from '../navigation/route';
-import { fmtDate, fmtDist, fmtTime, LANGS, lang, num, objName, t, typeLabel, type Key } from '../i18n/i18n';
+import { fmtDate, fmtDist, fmtTime, label, LANGS, lang, num, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import type { Game } from '../game';
 import { PRESET_NAMES } from '../render/presets';
 import { SHIP_IDS } from '../render/ships';
 import { decodeCode, MAX_CODE_CHARS, SaveError, type SaveData } from '../save/codec';
 import { searchTypes, type Query } from '../universe/catalog';
+import type { EventRec } from '../universe/fate';
 import { MEGA_TYPES } from '../universe/types';
 import { btn, h, setText } from './dom';
 
-type MenuTab = 'saves' | 'ship' | 'graphics' | 'sound' | 'controls' | 'language';
+type MenuTab = 'saves' | 'ship' | 'graphics' | 'sound' | 'world' | 'controls' | 'language';
 
 export function langChips(g: Game): HTMLElement {
   return h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...Object.entries(LANGS).map(([k, d]) =>
@@ -51,7 +52,7 @@ export class Menu {
   private tab: MenuTab = 'saves';
   constructor(private g: Game) {}
   render(): HTMLElement {
-    const g = this.g, tabs: MenuTab[] = ['saves', 'ship', 'graphics', 'sound', 'controls', 'language'];
+    const g = this.g, tabs: MenuTab[] = ['saves', 'ship', 'graphics', 'sound', 'world', 'controls', 'language'];
     const pane = h('div', { class: 'pane', attr: { 'data-scroll': '', role: 'tabpanel' } }, this[this.tab]());
     return h('div', { class: 'veil menu' }, h('div', { class: 'sheet', attr: { role: 'dialog', 'aria-label': t('menu.title') } },
       h('nav', { attr: { role: 'tablist' } }, h('h2', { text: t('menu.title') }),
@@ -72,7 +73,7 @@ export class Menu {
       h('h3', { text: t('save.short') }), h('p', { text: t('save.shortAbout') }), short, h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short'))),
       h('h3', { text: t('save.load') }), loadForm(g));
   }
-  private toggle(key: 'autoPreset' | 'dynamic' | 'grain' | 'fps' | 'invertY', label: Key, after?: () => void) {
+  private toggle(key: 'autoPreset' | 'dynamic' | 'grain' | 'fps' | 'invertY' | 'disasters', label: Key, after?: () => void) {
     const s = this.g.settings, c = h('input', { attr: { type: 'checkbox', id: 'o-' + key } });
     c.checked = s[key]; c.addEventListener('change', () => { s[key] = c.checked; this.g.applySettings(); after?.(); });
     return h('div', { class: 'row' }, h('label', { text: t(label), attr: { for: 'o-' + key } }), c);
@@ -97,6 +98,7 @@ export class Menu {
       h('p', { class: 'below', text: t(`ship.${cur}About`) }));
   }
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
+  private world() { return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t('world.about') }), this.toggle('disasters', 'world.disasters')); }
   private controls() {
     const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p'];
     return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'), h('h3', { text: t('photo.title') }), h('p', { text: t('photo.tip') }));
@@ -121,7 +123,7 @@ export class RoutesPanel {
     const g = this.g, { sim, route } = g;
     const skip = h('input', { attr: { type: 'checkbox', id: 'r-skip' } }); skip.checked = this.skip;
     skip.addEventListener('change', () => { this.skip = skip.checked; g.ui.refreshPanels(); });
-    const options = findRoutes(sim, this.query, this.skip), finds = (MEGA_TYPES as readonly string[]).includes(this.query) || this.query === 'wormhole';
+    const options = findRoutes(sim, this.query, this.skip), finds = (MEGA_TYPES as readonly string[]).includes(this.query) || this.query === 'wormhole' || this.query === 'rogue';
     const list = options.length ? options.map((o) => h('div', { class: 'opt' }, h('div', {}, h('b', { text: t(('route.' + o.kind) as Key) }), h('small', { text: o.stops.map((s) => objName(s.name) + (this.query === 'blackHole' ? ` (${typeLabel(sim.cat.resolve(s.id) ?? s).toLowerCase()})` : '')).join(', ') }), h('small', { text: t('route.total', { d: fmtDist(o.km), t: fmtTime(o.seconds) }) })),
       btn(t('route.use'), () => { g.autopilot.stop(); route.set(o.stops.map((s) => s.id)); g.setTarget(route.current); g.ui.refreshPanels(); }, 'small')))
       : [h('p', { text: t(finds ? 'route.noneFinds' : 'route.none') })];
@@ -142,7 +144,7 @@ export class RoutesPanel {
 }
 
 export class JournalPanel {
-  private tab: 'finds' | 'visited' = 'finds'; private filter = '';
+  private tab: 'finds' | 'visited' | 'events' = 'finds'; private filter = '';
   constructor(private g: Game) {}
   render(): HTMLElement {
     const g = this.g, { cat } = g.sim, box = h('div');
@@ -151,13 +153,22 @@ export class JournalPanel {
       const star = o.sys ? cat.lookup(`${o.sys}#0`) : null, link = o.type === 'wormhole' ? cat.links.get(id) ?? [...cat.links].find(([, b]) => b === id)?.[0] : null;
       const other = link ? cat.lookup(link.split('#')[0] + '#0') : null;
       const j = g.journal.find((x) => x.id === id);
-      return h('div', { class: `entry ${find ? 'find' : ''}` }, h('div', {}, h('b', { text: objName(o.name) }),
+      return h('div', { class: `entry ${find ? 'find' : ''}` }, h('div', {}, h('b', { text: label(o) }),
         h('small', { text: [find && star ? objName(star.name) : typeLabel(o), fmtDist(len(g.sim.relTo(o))), j ? fmtDate(j.date) : ''].filter(Boolean).join(' · ') }),
-        find && h('p', { text: t(('about.' + o.type) as Key) }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeLabel(other)}` }) })),
+        find && h('p', { text: [t(('about.' + o.type) as Key), o.body?.mega && t(`mega.${o.body.mega.state}About`)].filter(Boolean).join(' ') }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeLabel(other)}` }) })),
       btn(t('map.setTarget'), () => { g.setTarget(id); g.closeOverlay(); }, 'small'));
+    };
+    const happened = (r: EventRec): HTMLElement => {
+      const star = cat.lookup(`${r.sys}#0`), base = cat.system(r.sys)?.fate?.base, name = (k?: string) => { const b = base?.find((x) => x.key === k); return b ? objName(b.name) : ''; };
+      return h('div', { class: 'entry find' }, h('div', {}, h('b', { text: t(`event.${r.kind}`) }), h('small', { text: [star && objName(star.name), star && fmtDist(len(g.sim.relTo(star))), r.date ? fmtDate(r.date) : ''].filter(Boolean).join(' · ') }),
+        h('p', { text: t(`about.event.${r.kind}`, { a: name(r.a), b: name(r.b) }) })), star && btn(t('map.setTarget'), () => { g.setTarget(star.id); g.closeOverlay(); }, 'small'));
     };
     const fill = () => {
       const f = this.filter.trim().toLowerCase();
+      if (this.tab === 'events') {
+        const list = [...cat.events].reverse().map((r) => ({ r, text: `${t(`event.${r.kind}`)} ${objName(cat.lookup(`${r.sys}#0`)?.name ?? '')}`.toLowerCase() })).filter((x) => !f || x.text.includes(f)).slice(0, 150).map((x) => happened(x.r));
+        box.replaceChildren(...(list.length ? list : [h('p', { text: t('journal.emptyEvents') })])); return;
+      }
       const ids = this.tab === 'finds' ? g.journal.map((j) => j.id).reverse() : [...g.sim.visited.keys()].reverse();
       const rows: HTMLElement[] = [];
       for (const id of ids) {
@@ -172,7 +183,7 @@ export class JournalPanel {
     search.addEventListener('input', () => { this.filter = search.value; fill(); });
     fill();
     return h('div', { class: 'side', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('journal.title') } }, h('header', {}, h('h2', { text: t('journal.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
-      h('div', { class: 'chips' }, ...(['finds', 'visited'] as const).map((k) => h('button', { class: 'chip', text: `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
+      h('div', { class: 'chips' }, ...(['finds', 'events', 'visited'] as const).map((k) => h('button', { class: 'chip', text: `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : k === 'events' ? cat.events.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
       h('div', { class: 'row' }, search), box);
   }
 }

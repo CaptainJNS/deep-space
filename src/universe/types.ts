@@ -1,4 +1,5 @@
 import type { Quat, V3 } from '../core/math';
+import type { Fate } from './fate';
 
 export const STAR_TYPES = ['redDwarf', 'sunlike', 'blueStar', 'redGiant', 'supergiant', 'whiteDwarf'] as const;
 export const COMPACT_TYPES = ['neutron', 'pulsar', 'blackHole', 'quasar'] as const;
@@ -7,7 +8,7 @@ export const SMALL_TYPES = ['moon', 'belt', 'comet'] as const;
 export const DEEP_TYPES = ['nebula', 'planetaryNebula', 'remnant', 'cluster', 'globular', 'galaxy'] as const;
 export const MEGA_TYPES = ['dyson', 'swarm', 'ringworld', 'engine', 'station', 'gate'] as const;
 export const ALL_TYPES = [
-  ...STAR_TYPES, ...COMPACT_TYPES, ...PLANET_TYPES, ...SMALL_TYPES, ...DEEP_TYPES, ...MEGA_TYPES, 'wormhole',
+  ...STAR_TYPES, ...COMPACT_TYPES, ...PLANET_TYPES, ...SMALL_TYPES, ...DEEP_TYPES, ...MEGA_TYPES, 'wormhole', 'rogue',
 ] as const;
 export type ObjType = (typeof ALL_TYPES)[number];
 export type StarType = (typeof STAR_TYPES)[number];
@@ -31,6 +32,8 @@ export interface StarRec {
   seed: number;
   name?: Name;
   real?: number;
+  /** World time at which this star exploded, before the player came. */
+  nova?: number;
 }
 
 export interface Orbit {
@@ -57,6 +60,14 @@ export interface Ring { inner: number; outer: number; opacity: number; tint: V3;
 export interface StarParams { temp: number; lum: number; type: ObjType }
 export interface HoleParams { disk: boolean; rs: number; diskIn: number; diskOut: number; jet: boolean }
 
+export type MegaState = 'intact' | 'unfinished' | 'destroyed';
+/** Design and fate of a megastructure. */
+export interface MegaParams {
+  design: 0 | 1 | 2; state: MegaState;
+  /** Degree of damage, a free number for variants inside a design, colour of the metal, seconds of the player per turn. */
+  wear: number; v: number; tint: V3; turn: number;
+}
+
 export interface Body {
   id: string; key: string; type: ObjType; name: Name; parent: string | null;
   /** km */
@@ -69,10 +80,18 @@ export interface Body {
   orbit: Orbit | null;
   axis: Quat; spin: number;
   seed: number;
-  star?: StarParams; planet?: PlanetParams; hole?: HoleParams; ring?: Ring;
+  star?: StarParams; planet?: PlanetParams; hole?: HoleParams; ring?: Ring; mega?: MegaParams;
   belt?: { a: number; width: number; height: number; icy: boolean };
   /** For known exits: id of the wormhole body on the other side. */
   link?: string;
+  /** Overrides the orbit: place relative to the star. `own` is where the orbit would have it, `at` gives places of other bodies. */
+  move?: (t: number, own: V3, at: (key: string) => V3) => V3;
+  /** Length of the tail of a giant comet, km. */
+  tail?: number;
+  /** Shell of gas of an exploded star: world time of the flash, speed (km per second of the player), first radius, range of destruction. */
+  nova?: { at: number; v: number; r0: number; near: number };
+  /** The event that made this body what it is, see fate.ts. */
+  was?: string;
 }
 
 export interface System {
@@ -82,6 +101,8 @@ export interface System {
   /** Orientation of the orbital plane. */
   tilt: Quat;
   bodies: Body[]; byKey: Map<string, Body>;
+  /** What has changed here since the world was made. */
+  fate?: Fate;
 }
 
 export type GalaxyKind = 'spiral' | 'barred' | 'elliptical' | 'irregular';

@@ -26,6 +26,13 @@ export class Route {
     [this.stops[i], this.stops[j]] = [this.stops[j], this.stops[i]];
   }
   clear() { this.stops = []; this.index = 0; }
+  /** Stops that no longer exist are replaced by what remains in their place. */
+  mend(cat: Catalog) {
+    if (this.stops.every((id) => cat.resolve(id))) return;
+    const now = this.current, next = this.stops.map((id) => cat.heir(id)), out: string[] = []; let index = 0;
+    next.forEach((id, i) => { if (id && !out.includes(id)) out.push(id); if (i < this.index) index = out.length; });
+    this.stops = out; const at = now ? out.indexOf(cat.heir(now) ?? '') : -1; this.index = at >= 0 ? at : Math.min(index, out.length);
+  }
 }
 
 export interface RouteOption { kind: 'nearest' | 'short' | 'long'; stops: Obj[]; km: number; seconds: number }

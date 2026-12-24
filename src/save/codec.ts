@@ -1,10 +1,11 @@
 import type { Quat, V3 } from '../core/math';
 import type { Loc } from '../space/frames';
+import { EVENT_KINDS, type EventRec } from '../universe/fate';
 import { DSO_CELL, LAYERS } from '../universe/stars';
 
-/** Version of the container and of the record layout. */
-export const FORMAT = 1;
-export const PREFIX = 'DS1-';
+/** Version of the container and of the record layout. 2 added events; codes of version 1 still load. */
+export const FORMAT = 2;
+export const PREFIX = `DS${FORMAT}-`;
 export const MAX_CODE_CHARS = 3_000_000;
 export const MAX_RAW_BYTES = 6_000_000;
 const MAX_LIST = 200_000;
@@ -23,6 +24,8 @@ export interface SaveData {
   visited: [string, number][];
   journal: JournalEntry[];
   links: [string, string][];
+  /** What has happened around the player, and the play time at which something may happen again. */
+  events?: EventRec[]; due?: number;
 }
 export type CodeError = 'empty' | 'prefix' | 'version' | 'chars' | 'tooLarge' | 'checksum' | 'corrupt' | 'world';
 export class SaveError extends Error {
@@ -119,7 +122,7 @@ function writeId(w: Writer, ctx: IdContext, id: string) {
   if (m && sid === 'c') head(T.core, +m[1]);
   else if (m && (x = /^r(\d+)$/.exec(sid))) { head(T.real, +m[1]); w.uint(+x[1]); }
   else if (m && (x = /^R(\d+)$/.exec(sid))) { head(T.realDso, +m[1]); w.uint(+x[1]); }
-  else if (m && (x = /^([0-5])\.(-?\d+)\.(-?\d+)\.(-?\d+)\.(\d+)$/.exec(sid))) {
+  else if (m && (x = /^([0-6])\.(-?\d+)\.(-?\d+)\.(-?\d+)\.(\d+)$/.exec(sid))) {
     head(T.star, +m[1]); w.u8(+x[1]); writeCell(w, ctx, LAYERS[+x[1]].cell, [+x[2], +x[3], +x[4]], +x[5]);
   } else if (m && (x = /^D\.(-?\d+)\.(-?\d+)\.(-?\d+)\.(\d+)$/.exec(sid))) {
     head(T.dso, +m[1]); writeCell(w, ctx, DSO_CELL, [+x[1], +x[2], +x[3]], +x[4]);
@@ -139,7 +142,7 @@ function readId(r: Reader, ctx: IdContext): string {
     case T.core: s = 'c'; break;
     case T.real: s = `r${r.uint()}`; break;
     case T.realDso: s = `R${r.uint()}`; break;
-    case T.star: { const l = r.u8(); if (l > 5) throw new SaveError('corrupt'); s = `${l}.${readCell(r, ctx, LAYERS[l].cell).join('.')}`; break; }
+    case T.star: { const l = r.u8(); if (l > 6) throw new SaveError('corrupt'); s = `${l}.${readCell(r, ctx, LAYERS[l].cell).join('.')}`; break; }
     case T.dso: s = `D.${readCell(r, ctx, DSO_CELL).join('.')}`; break;
     default: s = `kD.${readCell(r, ctx, DSO_CELL).join('.')}.${r.uint()}`;
   }
@@ -147,7 +150,7 @@ function readId(r: Reader, ctx: IdContext): string {
 }
 
 // ---- Record: tagged sections. Unknown tags are skipped, so later versions can add fields ----
-const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8, view = 9 }
+const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8, view = 9, events = 10, clock = 11 }
 
 export function encodeRecord(d: SaveData): Uint8Array {
   const out = new Writer();
@@ -173,6 +176,17 @@ export function encodeRecord(d: SaveData): Uint8Array {
     });
     if (d.journal.length) section(S.journal, (w, c) => { w.uint(d.journal.length); d.journal.forEach((j) => { writeId(w, c, j.id); w.uint(j.play); w.uint(j.date / 1000); }); });
     if (d.links.length) section(S.links, (w, c) => { w.uint(d.links.length); d.links.forEach(([a, b]) => { writeId(w, c, a); writeId(w, c, b); }); });
+    // Flybys leave no trace, so only the latest thousands of events are worth keeping.
+    const events = d.events?.slice(-5000) ?? [];
+    if (events.length) section(S.events, (w, c) => {
+      w.uint(events.length);
+      for (const e of events) {
+        writeId(w, c, e.sys); w.u8(EVENT_KINDS.indexOf(e.kind)); w.f64(e.at); w.uint(e.seed); w.uint(e.play); w.uint(e.date / 1000);
+        if (e.kind === 'impact') { w.str(e.a ?? ''); w.str(e.b ?? ''); }
+        const ways = [e.p, e.v, e.w]; w.u8(ways.reduce((n, x, i) => n | (x ? 1 << i : 0), 0)); if (e.p) w.str(e.body ?? ''); ways.forEach((x) => x && w.v3(x));
+      }
+    });
+    if (d.due !== undefined) section(S.clock, (w) => w.uint(d.due!));
   }
   return out.done();
 }
@@ -181,7 +195,7 @@ export function decodeRecord(b: Uint8Array): SaveData {
   const r = new Reader(b);
   const format = r.u8();
   if (format > FORMAT || format < 1) throw new SaveError('version');
-  // A future format change converts older layouts here before the common checks below.
+  // Records of format 1 have the same sections, only without events.
   const kind = r.u8();
   if (kind !== 1 && kind !== 2) throw new SaveError('corrupt');
   const d: Partial<SaveData> & Pick<SaveData, 'visited' | 'journal' | 'links' | 'route' | 'orbit' | 'target'> = {
@@ -213,6 +227,19 @@ export function decodeRecord(b: Uint8Array): SaveData {
       case S.visited: { const n = s.list(); let t = 0; for (let i = 0; i < n; i++) { const id = readId(s, c); t += s.int(); d.visited.push([id, Math.max(0, t)]); } break; }
       case S.journal: { const n = s.list(); for (let i = 0; i < n; i++) d.journal.push({ id: readId(s, c), play: s.uint(), date: s.uint() * 1000 }); break; }
       case S.links: { const n = s.list(); for (let i = 0; i < n; i++) d.links.push([readId(s, c), readId(s, c)]); break; }
+      case S.events: {
+        const n = s.list(5000); d.events = [];
+        for (let i = 0; i < n; i++) {
+          const sys = readId(s, c), kind = EVENT_KINDS[s.u8()], e: EventRec = { sys, kind, at: s.f64(), seed: s.uint(), play: s.uint(), date: s.uint() * 1000 };
+          if (!kind || Math.abs(e.at) > 1e13 || e.seed > 0xffffffff || e.play > 1e10 || e.date > 8.6e15) throw new SaveError('corrupt');
+          if (kind === 'impact') { e.a = s.str(); e.b = s.str(); }
+          const has = s.u8(), way = () => { const v = s.v3(); if (v.some((x) => Math.abs(x) > 1e14)) throw new SaveError('corrupt'); return v; };
+          if (has & 1) { e.body = s.str() || undefined; e.p = way(); } if (has & 2) e.v = way(); if (has & 4) e.w = way();
+          d.events.push(e);
+        }
+        break;
+      }
+      case S.clock: d.due = s.uint(); break;
     }
   }
   const { loc, q } = d;
@@ -255,6 +282,8 @@ function fromB64(s: string): Uint8Array {
     acc = ((acc << 6) | v) & 0xffffff; bits += 6;
     if (bits >= 8) { bits -= 8; out[n++] = (acc >> bits) & 255; }
   }
+  // The last character carries a few spare bits. They are always zero, so any other value means damage.
+  if (acc & ((1 << bits) - 1)) throw new SaveError('checksum');
   return out.subarray(0, n);
 }
 async function pipe(b: Uint8Array, s: GenericTransformStream, limit: number): Promise<Uint8Array> {
@@ -287,7 +316,7 @@ function open(code: string): { flag: number; body: Uint8Array } {
   if (!s) throw new SaveError('empty');
   const m = /^DS(\d+)-/.exec(s);
   if (!m) throw new SaveError('prefix');
-  if (+m[1] !== FORMAT) throw new SaveError('version');
+  if (+m[1] < 1 || +m[1] > FORMAT) throw new SaveError('version');
   const b = fromB64(s.slice(m[0].length));
   if (b.length < 6) throw new SaveError('checksum');
   const sum = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(b.length - 4, true);

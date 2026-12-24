@@ -365,6 +365,8 @@ export class Conductor {
     else if (step === 0 && section === 1 && last && T.z > 0.5 && !sharp) band.swell([tones[0], tones[2]], at, len * 16, 0.10 * hint * layer.pads, this.soft);
     // Distant strokes: when the chords begin again and, rarely, in between
     if (T.far && !bridging && this.pos % 2 === 0 && (step === 0 ? this.pos === 0 : step === 10 && rnd() < 0.22)) this.drum('far', at, T.far * hint * (step ? 0.6 : 1), step ? rnd() - 0.5 : 0, this.soft);
+    // Metal bends somewhere far away: a slow scrape through two narrow bands.
+    if (T.grind && !sharp && step === 4 && this.pos % 2 === 1 && rnd() < 0.4 * T.grind) for (let i = 0; i < 3; i++) { this.note('grind', 0, at, 'colour'); hit(ctx, band.noise, at + i * (0.5 + 0.5 * rnd()), { dur: 1.4 + 1.6 * rnd(), level: 0.55 * T.grind * hint * (0.6 + 0.4 * rnd()), type: 'bandpass', f: 130 + 330 * rnd() * rnd(), q: 13, attack: 0.5 + 0.4 * rnd(), pan: rnd() * 1.4 - 0.7 }, this.soft, rnd() * 2); }
     const spark = (n: number, dt: number, dur: number, level: number) => { const p = fold(n, PEAK); this.note('grain', p, at, 'colour'); band.grain(p, at + dt, dur, level * hint, rnd() * 1.8 - 0.9, this.soft); };
     if (T.grain) for (let i = 0; i < 3; i++) if (rnd() < 0.62 * T.grain) spark(tones[Math.floor(rnd() * 5)] + 12 * Math.floor(rnd() * 3), rnd() * len * 2, 0.12 + rnd() * 0.5, (0.010 + 0.022 * rnd()) * T.grain);
     if (T.shimmer && rnd() < 0.5 * T.shimmer) for (let i = 0; i < 2; i++) spark(tones[Math.floor(rnd() * 5)] + 24, rnd() * len, 0.08 + rnd() * 0.16, 0.014 * (0.4 + rnd()));

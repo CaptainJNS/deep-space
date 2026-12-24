@@ -16,6 +16,8 @@ uniform vec3 uRingTint, uRingN;
 uniform vec3 uFill, uFillDir;     // weak second light, for example from the parent planet
 
 uniform float uStorm, uAurora, uGeyser, uDust;
+uniform float uLone; // 1 for a planet without a star: the night never ends
+uniform float uBurn, uGone, uRift, uSpread, uRingOn, uMelt; uniform vec3 uRiftDir; // what a disaster does, see fate.ts
 uniform vec3 uPole;               // magnetic pole, body axes
 // Lightning: short double flashes at random points; cloudy places only, the caller decides where.
 float lightning(vec3 p) {
@@ -45,16 +47,19 @@ float ringDensity(float r, float fine) {
   // A dark division, like Cassini's.
   float g = 0.55 + 0.2 * fract(uRing.w * 7.3);
   d *= 1.0 - 0.93 * smoothstep(0.03, 0.018, abs(x - g));
-  return sat(d) * uRing.z;
+  return sat(d) * uRing.z * uRingOn;
 }
 
+uniform vec4 uBand[3]; uniform vec3 uBandE[3]; // rings of a megastructure between the star and the planet
 float shadowOfRing(vec3 p) {
-  if (uRing.y <= 0.0) return 1.0;
+  float l = 1.0;
+  for (int i = 0; i < 3; i++) if (uBandE[i].y > 0.0) l *= 1.0 - uBandE[i].z * smoothstep(uBandE[i].x + uBandE[i].y, uBandE[i].x - uBandE[i].y, abs(dot(p, uBand[i].xyz) + uBand[i].w));
+  if (uRing.y <= 0.0) return l;
   float c = dot(uSun, uRingN);
-  if (abs(c) < 1e-3) return 1.0;
+  if (abs(c) < 1e-3) return l;
   float t = -dot(p, uRingN) / c;
-  if (t <= 0.0) return 1.0;
-  return 1.0 - 0.85 * ringDensity(length(p + uSun * t), 0.0);
+  if (t <= 0.0) return l;
+  return l * (1.0 - 0.85 * ringDensity(length(p + uSun * t), 0.0));
 }
 
 #ifdef GAS
@@ -185,7 +190,7 @@ void main() {
     float lit = sat(day * 1.05 + 0.03);
     col = surf * lit * sh * uSunCol * 1.35;
     col *= 0.55 + 0.45 * pow(view, 0.35);
-    float dark = smoothstep(0.05, -0.15, day);
+    float dark = max(uLone, smoothstep(0.05, -0.15, day));
     if (dark > 0.0) col += (vec3(0.62, 0.72, 1.0) * lightning(pl) * (0.7 + nz(pl * 30.0).x) * 1.6 + aurora(pl)) * dark;
 #else
     float lod = log2(max(foot * uMapSize * 0.64, 1e-4));
@@ -350,16 +355,37 @@ void main() {
     #endif
 #endif
     #ifndef GAS
-    if (uAurora > 0.0) { vec2 ah = sphere(ro, rd, 1.014); vec3 ap = normalize(ro + rd * max(ah.x, 0.0)); col += aurora(uRot * ap) * smoothstep(0.05, -0.18, dot(ap, uSun)); }
+    if (uAurora > 0.0) { vec2 ah = sphere(ro, rd, 1.014); vec3 ap = normalize(ro + rd * max(ah.x, 0.0)); col += aurora(uRot * ap) * max(uLone, smoothstep(0.05, -0.18, dot(ap, uSun))); }
     #endif
     alpha = 1.0;
+    if (uBurn + uGone + uRift > 0.0) {
+      vec4 w1 = nz(pl * 3.1 + uSeed), w2 = nz(pl * 8.0 + w1.yzw * 0.45 + uSeed.zxy); float w3 = nz(pl * 27.0 + w2.yzw * 0.35).x, w4 = nz(pl * 90.0 + w3).x * (1.0 - smoothstep(0.004, 0.02, foot)), side = dot(p, uRiftDir), ang = acos(clamp(side, -1.0, 1.0));
+      if (uRift > 0.0) {
+        // Tides pull open cracks, first below the other body and on the opposite side.
+        float net = abs(w1.x * 0.8 + w2.x * 0.42 + w3 * 0.13 + w4 * 0.05), zone = smoothstep(1.02 - 1.25 * uRift, 1.18 - 0.75 * uRift, max(side, -0.92 * side) + 0.10 * w2.x), wide = mix(0.02, 0.085, uRift * zone);
+        float crack = smoothstep(wide * 1.6, wide * 0.25, net) * zone, halo = exp(-net / (wide * 2.4)) * zone, beat = 0.85 + 0.3 * sin(uTime * 2.3 + w1.y * 6.0);
+        col = mix(col, col * 0.35, halo * 0.6); col += (mix(vec3(1.0, 0.17, 0.02), vec3(1.0, 0.70, 0.30), crack * crack) * crack * 1.7 + vec3(1.0, 0.13, 0.02) * halo * 0.55) * beat * (0.4 + 0.6 * uRift);
+        col += vec3(1.0, 0.46, 0.14) * exp(-(1.0 - side) * mix(420.0, 60.0, uRift)) * smoothstep(0.75, 1.0, uRift) * 2.5;
+      }
+      if (uBurn > 0.0) {
+        // A front of melted rock runs around the globe from the side that was struck.
+        float front = uSpread * 3.7, on = uSpread >= 1.0 ? 1.0 : smoothstep(front, front - 0.32, ang + 0.16 * w1.x), seam = uSpread >= 1.0 ? 0.0 : exp(-pow((ang + 0.10 * w1.x - front + 0.1) * 9.0, 2.0));
+        float heat = sat(uBurn * 1.25 - 0.36 + 0.34 * w1.x + 0.34 * w2.x + 0.20 * w3 + 0.10 * w4) * on;
+        vec3 melt = mix(mix(vec3(0.55, 0.035, 0.005), vec3(1.0, 0.26, 0.04), sat(heat * 1.7)), vec3(1.0, 0.72, 0.36), sat(heat * 1.8 - 0.9)) * (0.3 + 2.1 * heat * heat) * uMelt;
+        col = mix(col, melt, sat(heat * 2.2)) + vec3(1.0, 0.62, 0.26) * seam * 3.0 * uBurn;
+      }
+      if (uGone > 0.0) {
+        float g = 0.5 + 0.34 * w1.x + 0.20 * w2.x + 0.09 * w3 + 0.18 * side, cut = uGone * 1.35 - 0.18, k = smoothstep(cut - 0.015, cut + 0.02, g);
+        col = mix(vec3(4.0, 1.7, 0.55), col, smoothstep(cut, cut + 0.13, g)) * k; alpha *= k;
+      }
+    }
     col *= edge; alpha *= edge;
   }
   vec3 beyond = vec3(0.0);
   if (!ground && uAurora > 0.0 && dot(ro, rd) < 0.0) {
     // Seen edge-on above the limb the curtains stand upright.
     vec3 ap = normalize(ro - dot(ro, rd) * rd); float h = (bnear - 1.0) / 0.030;
-    if (h < 1.0) beyond += aurora(uRot * ap) * smoothstep(0.0, 0.2, h) * exp(-h * 2.6) * 2.6 * smoothstep(0.25, -0.1, dot(ap, uSun));
+    if (h < 1.0) beyond += aurora(uRot * ap) * smoothstep(0.0, 0.2, h) * exp(-h * 2.6) * 2.6 * max(uLone, smoothstep(0.25, -0.1, dot(ap, uSun)));
   }
   if (uGeyser > 0.0) for (int i = 0; i < 4; i++) {
     // Geysers: fixed vents near the pole that switch on and off
@@ -465,9 +491,11 @@ export function planetMaterial(b: Body, q: PlanetQuality): THREE.ShaderMaterial 
     uRing: { value: ring ? new THREE.Vector4(ring.inner / R, ring.outer / R, ring.opacity, (ring.seed % 997) / 83) : new THREE.Vector4() },
     uRingTint: { value: v((ring?.tint ?? [1, 1, 1]).map((x) => x * x)) }, uRingN: { value: new THREE.Vector3(0, 1, 0) },
     uStorm: { value: living ? 1 : 0 }, uDust: { value: p.kind === 'desert' && p.atm && p.look !== 'titan' && p.look !== 'venus' ? 1 : 0 },
-    uAurora: { value: gas ? 0.5 : p.atm && (living || p.kind === 'ice') ? 0.9 : 0 }, uGeyser: { value: p.kind === 'ice' && !p.atm && (p.look === 'europa' || p.seed % 3 !== 0) ? 1 : 0 },
+    uAurora: { value: (gas ? 0.5 : p.atm && (living || p.kind === 'ice') ? 0.9 : 0) * (b.type === 'rogue' ? 0.7 : 1) }, uGeyser: { value: p.kind === 'ice' && !p.atm && (p.look === 'europa' || p.seed % 3 !== 0) ? 1 : 0 },
     uPole: { value: new THREE.Vector3(0.16, 0.985, 0.06).normalize() },
     uFill: { value: new THREE.Vector3() }, uFillDir: { value: new THREE.Vector3(0, 1, 0) },
+    uLone: { value: b.type === 'rogue' ? 1 : 0 }, uBurn: { value: 0 }, uGone: { value: 0 }, uRift: { value: 0 }, uSpread: { value: 1 }, uRingOn: { value: 1 }, uMelt: { value: 1 }, uRiftDir: { value: new THREE.Vector3(0, 1, 0) },
+    uBand: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uBandE: { value: [0, 1, 2].map(() => new THREE.Vector3()) },
   }, planetDefines(b, q));
   const bound = Math.max(m.uniforms.uGeyser.value > 0 ? 1.18 : 0, 1.035, 1 + (p.atm?.h ?? 0) * 1.7 + 0.01, ring ? (ring.outer / R) * 1.01 : 0);
   m.uniforms.uBound.value.set(bound, bound, bound);

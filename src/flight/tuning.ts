@@ -11,7 +11,7 @@ export const TUNE = {
   /** Turn rate (rad/s) and its acceleration (rad/s²) while following the camera. */
   turn: Math.PI / 4,
   orbitPeriod: 95, wideOrbitPeriod: 260, autopilotOrbit: 60,
-  tunnelTime: 7,
+  tunnelTime: 7, /** Longest wait for the picture of the exit, seconds. */ tunnelWait: 5,
 };
 /** Speed limit setting (0..1) to a multiplier. */
 export const limitFactor = (x: number) => Math.pow(10, -3 * (1 - x));

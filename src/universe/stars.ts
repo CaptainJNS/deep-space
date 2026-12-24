@@ -17,8 +17,12 @@ export const LAYERS: Layer[] = [
   { cell: 150, dens: 6e-6, range: 800 },
   { cell: 800, dens: 1e-8, range: 5200 },
   { cell: 250, dens: 6e-7, range: 500 },
+  { cell: 2500, dens: 1.2e-11, range: 5200 },
 ];
 export const EXOTIC_LAYER = 5;
+/** Stars that exploded a short while before the player set out: at most a few in a galaxy at a time. */
+export const NOVA_LAYER = 6;
+const NOVA_DAYS = 60;
 export const MAX_DENSITY = 30;
 const T_SUN = 5772;
 const B36 = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -39,6 +43,7 @@ function starPhysics(r: Rng, layer: number): Pick<StarRec, 'type' | 'temp' | 'ra
     case 2: return mk('blueStar', 6100 + 3700 * u, 1.15 + 1.1 * u, 1.1 + 1.2 * u);
     case 3: return f < 0.45 ? mk('blueStar', 10500 + 12000 * u, 2.4 + 3.4 * u, 2.6 + 6 * u) : mk('redGiant', 4800 - 1500 * u, 10 + 55 * u * u, 1 + 1.5 * u);
     case 4: return f < 0.5 ? mk('supergiant', 13000 + 26000 * u, 26 - 14 * u, 18 + 30 * u) : mk('supergiant', 4100 - 800 * u, 250 + 750 * u, 10 + 15 * u);
+    case NOVA_LAYER: return f < 0.6 ? mk('supergiant', 4100 - 800 * u, 250 + 550 * u, 12 + 18 * u) : mk('blueStar', 14000 + 9000 * u, 3 + 3 * u, 5 + 5 * u);
     default:
       if (f < 0.35) { const m = 4 + 26 * u * u; return mk('blackHole', 0, m * 4.24e-6, m, 0); }
       if (f < 0.55) return mk('neutron', 40000 + 30000 * u, 1.72e-5, 1.4, 0.05);
@@ -59,7 +64,7 @@ export function cellStars(gal: Galaxy, layer: number, ix: number, iy: number, iz
   let out = EMPTY;
   if (dens > 1e-4) {
     const r = new Rng(hash(WORLD_SEED, 21, gal.idx, layer, ix, iy, iz));
-    const n = r.poisson(L.dens * c * c * c * dens);
+    const n = r.poisson(L.dens * c * c * c * (layer === NOVA_LAYER ? Math.min(dens, 0.8) : dens));
     if (n > 0) out = [];
     for (let i = 0; i < n; i++) {
       const x = (ix + r.f()) * c, y = (iy + r.f()) * c, z = (iz + r.f()) * c;
@@ -67,7 +72,7 @@ export function cellStars(gal: Galaxy, layer: number, ix: number, iy: number, iz
       const phys = starPhysics(r, layer);
       // The immediate neighbourhood of the Sun contains only real stars.
       if (gal.idx === 0 && dist([x, y, z], SUN) < 12) continue;
-      out.push({ sid: `${layer}.${ix}.${iy}.${iz}.${i}`, x, y, z, seed, ...phys });
+      out.push({ sid: `${layer}.${ix}.${iy}.${iz}.${i}`, x, y, z, seed, ...phys, ...(layer === NOVA_LAYER ? { nova: -86400 * NOVA_DAYS * new Rng(hash(seed, 54)).f() } : {}) });
     }
   }
   cellCache.set(key, out);
@@ -198,7 +203,7 @@ export function findStar(gal: number, sid: string): StarRec | null {
   if (sid === 'c') return coreStar(g);
   let m = /^r(\d{1,3})$/.exec(sid);
   if (m) return gal === 0 ? realStarList()[+m[1]] ?? null : null;
-  m = /^([0-5])\.(-?\d{1,6})\.(-?\d{1,6})\.(-?\d{1,6})\.\d{1,5}$/.exec(sid);
+  m = /^([0-6])\.(-?\d{1,6})\.(-?\d{1,6})\.(-?\d{1,6})\.\d{1,5}$/.exec(sid);
   if (m) return cellStars(g, +m[1], +m[2], +m[3], +m[4]).find((s) => s.sid === sid) ?? null;
   m = /^k(.+)\.(\d{1,4})$/.exec(sid);
   if (m) {

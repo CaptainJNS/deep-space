@@ -53,6 +53,22 @@ describe('themes', () => {
       for (const r of a.rhythms) expect(b.rhythms).not.toContainEqual(r);
     }
   });
+  it('leave ruins and unfinished structures only a shadow of the theme of their type', () => {
+    const phrases = (m: string[]) => m.map((b) => b.split(' ').filter((x) => x[0] !== 'r'));
+    for (const k of ['dyson', 'swarm', 'ringworld', 'engine', 'station', 'gate'] as const) {
+      const whole = THEMES[k][0], ruin = THEMES[`${k}Ruin`][0], frame = THEMES[`${k}Frame`][0], sung = (t: typeof whole) => notesOf(t.melody).reduce((s, n) => s + n.len, 0);
+      for (const t of [ruin, frame]) {
+        expect(t.bpm).toBeLessThan(whole.bpm * 0.9); expect(t.scale).toEqual(whole.scale); expect(t.key).toBe(whole.key); expect(sung(t)).toBeLessThan(sung(whole) * 0.6);
+        // Every note that is left comes from the melody of the builders.
+        phrases(t.melody).forEach((b, i) => { for (const n of b) expect(phrases(whole.melody)[i].map((x) => x.split(':')[0])).toContain(n.split(':')[0]); });
+      }
+      expect(ruin.grind).toBeGreaterThan(0); expect(ruin.pads.drone).toBeGreaterThan(1); expect(ruin.rhythms.every((r) => !r.drums)).toBe(true);
+      expect(frame.rhythms.every((r) => !r.bass)).toBe(true); expect(frame.rhythms.every((r) => !!r.drums)).toBe(true); expect(frame.pads.sub ?? 0).toBe(0); expect(ruin).not.toEqual(frame);
+    }
+    // Far fewer notes in the same time than next to a working structure.
+    const count = (k: Kind) => { const { c, ev } = make(3), s = near(k); c.rehearse(s, 1, 0); for (let t = 0; t < 120; t += 0.1) c.update(t, s); return ev.filter((e) => ['lead', 'arp', 'bass', 'drum'].includes(e.part)).length; };
+    for (const k of ['dyson', 'swarm', 'ringworld', 'engine'] as const) { expect(count(`${k}Ruin`)).toBeLessThan(count(k) * 0.3); expect(count(`${k}Frame`)).toBeLessThan(count(k) * 0.4); }
+  });
   it('have harmonies that carry the melody', () => {
     // Distances from the root that sound like a colour of the chord and not like a wrong note.
     const soft = (pcs: number[], root: number, p: number) => { const d = mod(p - root, 12), major = pcs.includes(mod(root + 4, 12)); return d === 2 || d === 9 || d === 10 || (d === 5 && !major) || (d === 11 && major) || (d === 6 && major); };

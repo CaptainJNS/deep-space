@@ -16,20 +16,25 @@ void main() {
   vec2 s = sphere(ro - uTail * 0.5, rd, 0.62);
   if (s.x >= s.y || s.y <= 0.0) discard;
   float t0 = max(s.x, 0.0), t1 = s.y, tc = clamp(-b0, t0, t1);
-  vec3 acc = vec3(0.0); float j = dither(gl_FragCoord.xy);
+  vec3 acc = vec3(0.0); float j = dither(gl_FragCoord.xy), veil = mix(0.07, 1.0, smoothstep(0.0, 0.02, length(ro)));
   for (int i = 0; i < 56; i++) {
     float u = (float(i) + j) / 56.0 * 2.0 - 1.0, k = u * u * u;
     float t = k < 0.0 ? mix(tc, t0, -k) : mix(tc, t1, k);
     float dt = 3.0 * u * u / 28.0 * (k < 0.0 ? tc - t0 : t1 - tc) + 2e-5;
     vec3 p = ro + rd * t; float r = length(p), z = dot(p, uTail);
-    float coma = 2.2e-4 / (r * r + 6e-6) * exp(-r * 34.0);
+#ifdef GIANT
+    // Close to a nucleus as large as a moon the gas is densest right above the ice.
+    float coma = 4.4e-5 / (r * r + 3e-8) * exp(-r * 70.0) * veil, w0 = 0.0005, d0 = 0.0007, k0 = 0.42, s0 = 0.0016;
+#else
+    float coma = 2.2e-4 / (r * r + 6e-6) * exp(-r * 34.0), w0 = 0.0035, d0 = 0.004, k0 = 1.0, s0 = 0.05;
+#endif
     vec3 c = vec3(0.45, 0.95, 0.72) * coma * 0.05;
     if (z > 0.0) {
-      vec3 q = p - uTail * z; float rho = length(q), fall = exp(-z * 3.1) * smoothstep(1.0, 0.7, z) * smoothstep(0.0, 0.05, z);
-      float wi = 0.0035 + z * 0.030;
+      vec3 q = p - uTail * z; float rho = length(q), fall = exp(-z * 3.1) * smoothstep(1.0, 0.7, z) * smoothstep(0.0, s0, z) * k0;
+      float wi = w0 + z * 0.030;
       float streak = 0.6 + 0.7 * nz(vec3(q / wi * 1.7 + 4.0) + uTail * (z * 5.0 - uTime * 0.05)).x;
       c += vec3(0.30, 0.55, 1.0) * exp(-rho * rho / (wi * wi)) * fall * streak * 0.030 / wi;
-      vec3 d = q - side * z * z * 0.42; float wd = 0.004 + z * 0.085;
+      vec3 d = q - side * z * z * 0.42; float wd = d0 + z * 0.085;
       c += vec3(1.0, 0.82, 0.58) * exp(-dot(d, d) / (wd * wd)) * fall * (0.85 + 0.35 * nz(d / wd * 1.4 + uTail * z * 3.0).x) * 0.034 / wd;
     }
     acc += c * dt;
@@ -37,8 +42,8 @@ void main() {
   acc *= uActive * 9.0; gl_FragColor = vec4(acc / (1.0 + 0.8 * max(acc.g, acc.b)), 0.0);
 }`;
 export const TAIL_KM = 3.2e6;
-export function cometMaterial(): THREE.ShaderMaterial {
-  const m = boxMaterial(COMET, { uTail: { value: new THREE.Vector3(1, 0, 0) }, uTrail: { value: new THREE.Vector3(0, 0, 1) }, uActive: { value: 1 } });
+export function cometMaterial(giant = false): THREE.ShaderMaterial {
+  const m = boxMaterial(COMET, { uTail: { value: new THREE.Vector3(1, 0, 0) }, uTrail: { value: new THREE.Vector3(0, 0, 1) }, uActive: { value: 1 } }, giant ? { GIANT: 1 } : {});
   m.uniforms.uBound.value.setScalar(1.2);
   return m;
 }
@@ -69,34 +74,42 @@ export function makeBelt(b: Body, count: number) {
 
 // ---- Asteroids near the ship, and comet nuclei ----
 const VARIANTS = 4, PER = 260;
-function rockGeometry(seed: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 14), p = g.getAttribute('position') as THREE.BufferAttribute, n = new Noise(seed), r = new Rng(seed);
+/** The same points once each, so that light runs smoothly over the surface. */
+function welded(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = g.getAttribute('position'), at = new Map<string, number>(), pos: number[] = [], index: number[] = [];
+  for (let i = 0; i < p.count; i++) { const v = [p.getX(i), p.getY(i), p.getZ(i)], k = v.map((x) => Math.round(x * 1e4)).join(); let n = at.get(k); if (n === undefined) { n = pos.length / 3; at.set(k, n); pos.push(...v); } index.push(n); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); o.setIndex(index); g.dispose(); return o;
+}
+function rockGeometry(seed: number, fine = false): THREE.BufferGeometry {
+  const g = fine ? welded(new THREE.IcosahedronGeometry(1, 36)) : new THREE.IcosahedronGeometry(1, 14), p = g.getAttribute('position') as THREE.BufferAttribute, n = new Noise(seed), r = new Rng(seed);
   const sx = r.range(0.75, 1), sy = r.range(0.6, 0.95), sz = r.range(0.85, 1);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const h = 0.86 + 0.22 * n.fbm(x * 1.3, y * 1.3, z * 1.3, 4) - 0.10 * Math.abs(n.at(x * 2.7, y * 2.7, z * 2.7)) + 0.22 * n.craters(x * 1.9, y * 1.9, z * 1.9, 0.75) + 0.1 * n.craters(x * 5, y * 5, z * 5, 0.7);
+    const h = 0.86 + 0.22 * n.fbm(x * 1.3, y * 1.3, z * 1.3, 4) - 0.10 * Math.abs(n.at(x * 2.7, y * 2.7, z * 2.7)) + 0.22 * n.craters(x * 1.9, y * 1.9, z * 1.9, 0.75) + 0.1 * n.craters(x * 5, y * 5, z * 5, 0.7) + (fine ? 0.035 * n.craters(x * 13, y * 13, z * 13, 0.6) + 0.03 * n.fbm(x * 9, y * 9, z * 9, 3) : 0);
     p.setXYZ(i, x * h * sx, y * h * sy, z * h * sz);
   }
   g.deleteAttribute('uv'); g.computeVertexNormals();
   return g;
 }
-export function makeRocks() {
+export function makeRocks(variants = VARIANTS) {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ...SHARED, uSun: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uTint: { value: new THREE.Vector3(0.34, 0.30, 0.26) }, uFade: { value: 1 } },
+    uniforms: { ...SHARED, uSun: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uTint: { value: new THREE.Vector3(0.34, 0.30, 0.26) }, uFade: { value: 1 }, uFar: { value: 1350 }, uIce: { value: 0 } },
     vertexShader: /* glsl */ `varying vec3 vN, vL, vW; varying float vR;
       void main() { mat3 m = mat3(instanceMatrix); vR = length(m[0]); vN = normalize(m * normal); vL = position + vec3(instanceMatrix[3].w); vec4 w = instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * modelViewMatrix * w; }`,
-    fragmentShader: COMMON + /* glsl */ `uniform vec3 uSun, uSunCol, uTint; uniform float uFade; varying vec3 vN, vL, vW; varying float vR;
+    fragmentShader: COMMON + /* glsl */ `uniform vec3 uSun, uSunCol, uTint; uniform float uFade, uFar, uIce; varying vec3 vN, vL, vW; varying float vR;
       void main() {
-        float foot = length(vW) * uPix / vR; if (dither(gl_FragCoord.xy) > uFade * smoothstep(1350.0, 1000.0, length(vW)) ) discard;
+        float foot = length(vW) * uPix / vR; if (dither(gl_FragCoord.xy) > uFade * smoothstep(uFar, uFar * 0.74, length(vW)) ) discard;
         vec4 a = nz(vL * 5.0), b = nz(vL * 17.0) * (1.0 - smoothstep(0.02, 0.08, foot)), c = nz(vL * 60.0) * (1.0 - smoothstep(0.006, 0.02, foot)), d = nz(vL * 230.0) * (1.0 - smoothstep(0.0015, 0.005, foot));
         vec3 n = normalize(vN - (a.yzw * 0.09 + b.yzw * 0.13 + c.yzw * 0.15 + d.yzw * 0.13));
         float l = sat(dot(n, uSun)) * smoothstep(-0.15, 0.15, dot(vN, uSun));
         vec3 alb = uTint * (0.85 + 0.35 * a.x + 0.3 * b.x + 0.25 * c.x + 0.2 * d.x);
+        // Ice shows through the dust, and gas breaks out of it where the star warms the ground.
+        if (uIce > 0.0) { alb = mix(alb * 0.7, vec3(0.62, 0.74, 0.84), uIce * smoothstep(0.05, 0.55, a.x + 0.6 * b.x + 0.25 * c.x)); float vent = pow(sat(0.55 + 0.8 * nz(vL * 3.1 + 7.0).x + 0.5 * b.x), 7.0) * sat(dot(vN, uSun) + 0.25); alb += vec3(0.30, 0.55, 0.60) * vent * uIce; }
         gl_FragColor = vec4(alb * (uSunCol * l * 1.25 + vec3(0.012, 0.014, 0.02)), 1.0);
       }`,
   });
-  const meshes = Array.from({ length: VARIANTS }, (_, i) => {
-    const m = new THREE.InstancedMesh(rockGeometry(hash(i, 991)), mat, PER);
+  const meshes = Array.from({ length: variants }, (_, i) => {
+    const m = new THREE.InstancedMesh(rockGeometry(hash(i, 991), variants === 1), mat, variants > 1 ? PER : 1);
     m.frustumCulled = false; m.count = 0;
     return m;
   });
@@ -105,9 +118,9 @@ export function makeRocks() {
     meshes, mat,
     /** Positions are relative to the camera, km. */
     update(rocks: Rock[], cam: readonly number[], time: number) {
-      const n = new Array(VARIANTS).fill(0);
+      const n = new Array(variants).fill(0);
       for (const r of rocks) {
-        const v = r.seed % VARIANTS;
+        const v = r.seed % variants;
         if (n[v] >= PER) continue;
         ax.set(r.axis[0], r.axis[1], r.axis[2]); q.setFromAxisAngle(ax, (r.seed % 628) / 100 + time * r.spin);
         mtx.compose(pos.set(r.p[0] - cam[0], r.p[1] - cam[1], r.p[2] - cam[2]), q, sc.setScalar(r.r));

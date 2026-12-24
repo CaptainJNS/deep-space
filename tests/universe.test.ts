@@ -42,7 +42,7 @@ describe('universe', () => {
     const cat = new Catalog();
     for (const t of ALL_TYPES) {
       const list = cat.nearest(t, start, 0, 3);
-      if (['dyson', 'swarm', 'ringworld', 'engine', 'station', 'gate', 'wormhole'].includes(t)) expect(list, t).toHaveLength(0);
+      if (['dyson', 'swarm', 'ringworld', 'engine', 'station', 'gate', 'wormhole', 'rogue'].includes(t)) expect(list, t).toHaveLength(0);
       else { expect(list.length, t).toBeGreaterThan(0); expect(list[0].type).toBe(t); }
     }
     expect(cat.nearest('ringed', start, 0, 3)[0].name).toBe('@saturn');

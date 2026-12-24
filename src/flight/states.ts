@@ -17,6 +17,8 @@ export type StateId = 'cruise' | 'warp' | 'orbit' | 'tunnel';
  */
 export interface FlightState {
   readonly id: StateId;
+  /** Orbits: false until the ship has arrived. */
+  readonly settled?: boolean;
   enter?(s: Sim): void;
   update(s: Sim, dt: number, input: FlightInput): void;
   exit?(s: Sim): void;
@@ -145,6 +147,8 @@ export class OrbitState implements FlightState {
   /** Radius and target radius, km; plane normal; direction from the centre to the ship. */
   r = 0; want = 0; n: V3 = [0, 1, 0]; u: V3 = [1, 0, 0];
   private omega = 0;
+  /** Highest orbit allowed so far: a star that shrinks does not pull the ship down. */
+  private top = 0;
   time = 0;
   constructor(readonly target: string, private restore?: OrbitSave) {}
   get settled() { return this.phase === 'orbit'; }
@@ -184,7 +188,7 @@ export class OrbitState implements FlightState {
     const rel = this.centre(s, full);
     this.time += dt;
 
-    const [lo, hi] = this.limits(full, sys);
+    const [low, top] = this.limits(full, sys), lo = Math.max(low, s.director.lowest(full.key)), hi = (this.top = Math.max(this.top, top, lo));
     if (input.steps) this.want = clamp(this.want * Math.pow(1.06, input.steps), lo, hi);
     this.want = clamp(this.want, lo, hi);
     if (input.roll) this.n = norm(qRot(qAxis(this.u, input.roll * 0.45 * dt), this.n));
@@ -229,7 +233,7 @@ export class OrbitState implements FlightState {
     if (this.restore || (inFrame && range && !enclosed && (s.speed < 1.4 * Math.max(o.arrive, 1) || !this.carrier))) {
       this.u = norm(mul(rel, -1 / Math.max(d, 1e-9)), [1, 0, 0]);
       this.r = d;
-      if (this.restore) { this.want = this.restore.want; this.n = this.restore.n; }
+      if (this.restore) { this.want = this.restore.want; this.n = this.restore.n; this.top = Math.min(this.want, d * 1.5); }
       else {
         this.want = o.body?.belt ? d : clamp(Math.min(d, o.arrive), lo, hi);
         const flat = mad(s.dir, this.u, -dot(s.dir, this.u));
@@ -265,15 +269,19 @@ export class OrbitState implements FlightState {
 }
 const IDLE: FlightInput = { yaw: 0, pitch: 0, roll: 0, thrust: false, brake: false, left: false, right: false, boost: false, warp: true, steps: 0 };
 
-/** Passage through a wormhole. The far side is prepared while it lasts. */
+/** Passage through a wormhole. The far side is prepared while it lasts; the picture shows it from the first second. */
 export class TunnelState implements FlightState {
   readonly id = 'tunnel';
   time = 0;
-  constructor(readonly from: string, readonly to: string, private finish: (s: Sim) => void) {}
-  get progress() { return clamp(this.time / TUNE.tunnelTime); }
+  /** 0..1. Waits near the end, for five seconds at most, until everything outside is ready. */
+  progress = 0;
+  constructor(readonly from: string, readonly to: string, /** The ship as it will be at the exit. */ readonly far: Sim, private finish: (s: Sim) => void) {}
   update(s: Sim, dt: number) {
     this.time += dt;
-    if (this.time >= TUNE.tunnelTime) this.finish(s);
+    const T = TUNE.tunnelTime, late = this.time > T * TUNNEL_HOLD + TUNE.tunnelWait || s.exitReady(this);
+    this.progress = Math.min(this.progress + dt / T, late ? 1 : TUNNEL_HOLD);
+    this.far.t = s.t; this.far.refresh();
+    if (this.progress >= 1) this.finish(s);
   }
 }
-
+const TUNNEL_HOLD = 0.84;
