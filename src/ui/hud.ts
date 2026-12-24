@@ -1,0 +1,139 @@
+import { clamp, len } from '../core/math';
+import { limitFactor, warpTime } from '../flight/tuning';
+import { OrbitState } from '../flight/states';
+import { fmtDist, fmtSpeed, fmtTime, objName, t, type Key } from '../i18n/i18n';
+import { surfaceDist, type Game } from '../game';
+import type { Obj } from '../universe/types';
+import { h, setText, show } from './dom';
+
+interface Mark { root: HTMLElement; name: HTMLElement; info: HTMLElement; id: string }
+
+/** Flight display: numbers, markers, warnings. */
+export class Hud {
+  readonly root = h('div', { class: 'hud' });
+  private where = h('b'); private whereSub = h('span');
+  private speed = h('div', { class: 'val' }); private state = h('div', { class: 'state' }); private bar = h('i'); private limitText = h('span');
+  private holo = h('div', { class: 'holo' }); private holoText = h('span');
+  private hintEl = h('div', { class: 'hint' }); private reticle = h('div', { class: 'reticle' });
+  private alert = h('div', { class: 'alert off' }); private alertMain = h('b'); private alertSub = h('span');
+  private savedEl = h('div', { class: 'saved' }); private fpsEl = h('div', { class: 'fps off' });
+  private layer = h('div'); private marks: Mark[] = [];
+  private hintFor = ''; private hintAge = 0; private savedAge = 9; private tick = 0;
+
+  constructor(private g: Game) {
+    this.alert.append(this.alertMain, this.alertSub);
+    this.holo.append(this.holoText);
+    this.root.append(this.layer, this.reticle,
+      h('div', { class: 'where' }, this.where, this.whereSub),
+      h('div', { class: 'speed' }, this.state, this.speed, h('div', { class: 'limit' }, this.bar, this.limitText)),
+      this.holo, this.hintEl, this.alert, this.fpsEl, this.savedEl);
+    this.alert.setAttribute('role', 'status');
+  }
+  holoRect() {
+    const r = this.holo.getBoundingClientRect();
+    return r.width > 0 ? { x: r.left, y: window.innerHeight - r.bottom, size: r.width } : null;
+  }
+  setFps(on: boolean) { show(this.fpsEl, on); }
+  saved() { this.savedAge = 0; }
+  hint() { this.hintAge = 0; this.hintFor = ''; }
+
+  private mark(i: number): Mark {
+    let m = this.marks[i];
+    if (!m) {
+      const name = h('span'), info = h('small'), root = h('div', { class: 'mark' }, h('i'), h('div', {}, name, info));
+      m = { root, name, info, id: '' }; this.marks.push(m); this.layer.append(root);
+    }
+    return m;
+  }
+  update(dt: number) {
+    const { g } = this, { sim } = g, r = g.renderer, W = window.innerWidth, H = window.innerHeight, st = sim.state;
+    const tunnel = st.id === 'tunnel';
+    this.savedAge += dt; this.savedEl.classList.toggle('on', this.savedAge < 1.2);
+    // Markers follow every frame, text is refreshed a few times a second.
+    this.tick -= dt;
+    const slow = this.tick <= 0;
+    if (slow) this.tick = 0.1;
+
+    const aim = r.project(g.aimDir());
+    show(this.reticle, aim.front && !tunnel && !g.overlay);
+    this.reticle.style.transform = `translate(${aim.x * W}px, ${aim.y * H}px)`;
+
+    let n = 0;
+    const put = (o: Obj, cls: string, info: string | null, clampEdge: boolean) => {
+      const rel = sim.relTo(o), d = len(rel), p = r.project(rel), m = this.mark(n);
+      let x = p.x * W, y = p.y * H, edge = false, rad = clamp((o.radius / Math.max(d, 1)) / (r.camera.fov * Math.PI / 180) * H * 1.08, 13, H * 0.42);
+      if (o.body?.belt || d < o.radius) rad = 18;
+      const pad = 34;
+      if (!p.front || x < pad || x > W - pad || y < pad || y > H - pad) {
+        if (!clampEdge) return;
+        let dx = x - W / 2, dy = y - H / 2;
+        if (!p.front) { dx = -dx; dy = -dy; if (Math.hypot(dx, dy) < 1) dy = 1; }
+        const k = Math.min((W / 2 - pad) / Math.max(Math.abs(dx), 1e-6), (H / 2 - pad) / Math.max(Math.abs(dy), 1e-6));
+        x = W / 2 + dx * k; y = H / 2 + dy * k; edge = true; m.root.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
+      }
+      n++;
+      show(m.root, true);
+      const c = `mark ${cls}${edge ? ' edge' : ''}${edge && x > W * 0.6 ? ' left' : ''}${sim.visited.has(o.id) ? ' visited' : ''}`;
+      if (m.root.className !== c) m.root.className = c;
+      m.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; m.root.style.setProperty('--r', `${rad}px`);
+      if (slow || m.id !== o.id + cls) {
+        m.id = o.id + cls;
+        setText(m.name, objName(o.name)); setText(m.info, info ?? fmtDist(surfaceDist(o, d)));
+      }
+    };
+    if (!tunnel) {
+      const target = sim.targetObj(), shown = new Set<string>();
+      if (target) {
+        shown.add(target.id);
+        const d = len(sim.relTo(target)), arrive = target.arrive || target.radius * 4, far = d > arrive * 1.3;
+        put(target, 'target', `${fmtDist(surfaceDist(target, d))}${far && st.id !== 'orbit' ? ` · ${t('hud.eta', { time: fmtTime(warpTime(Math.max(1, d - arrive), sim.scale, arrive)) })}` : ''}`, true);
+      }
+      const next = g.route.current;
+      if (next && !shown.has(next)) { const o = sim.cat.lookup(next); if (o) { shown.add(next); put(o, 'target', null, true); } }
+      if (g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${t(('type.' + g.hover.type) as Key)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
+      // Names of the bodies around
+      const sys = sim.system;
+      if (sys && st.id !== 'warp') {
+        const near = sim.loc.body ? sys.byKey.get(sim.loc.body) : undefined, family = near?.parent ?? near?.key;
+        for (const b of sys.bodies) {
+          if (n > 22 || b.belt || !sim.cat.isVisible(b) || shown.has(b.id)) continue;
+          if (b.parent && b.parent !== family) continue;
+          const o = sim.cat.bodyObj(sys, b), d = len(sim.relTo(o));
+          if (b.radius / d > 0.22) continue;
+          put(o, '', null, false);
+        }
+      }
+    }
+    for (let i = n; i < this.marks.length; i++) show(this.marks[i].root, false);
+
+    // Warnings
+    const dg = sim.danger, on = dg.phase !== 'none' && !g.overlay;
+    show(this.alert, on);
+    if (on) { this.alert.className = `alert ${dg.phase}`; setText(this.alertMain, t(('alert.' + dg.phase) as Key)); setText(this.alertSub, t('alert.distance', { d: fmtDist(dg.distance) })); }
+
+    if (!slow) return;
+    const place = g.placeName(); setText(this.where, place.main); setText(this.whereSub, place.sub);
+    const orbit = st instanceof OrbitState ? st : null;
+    let s: string;
+    if (g.autopilot.active) s = t('state.autopilot', { n: Math.min(g.route.index + 1, g.route.stops.length), total: g.route.stops.length });
+    else if (tunnel) s = t('state.tunnel');
+    else if (orbit) s = t(orbit.settled ? 'state.orbit' : 'state.approach');
+    else if (st.id === 'warp') s = t('state.warp');
+    else if (sim.halt && sim.speed > 0) s = t('state.halt');
+    else s = t(g.boosting ? 'state.boost' : 'state.cruise');
+    setText(this.state, s);
+    setText(this.speed, tunnel ? '∞' : fmtSpeed(sim.speed));
+    if (orbit?.settled) {
+      const o = sim.cat.lookup(orbit.target);
+      this.bar.style.setProperty('--v', '0'); show(this.bar, false);
+      setText(this.limitText, o ? `${t('hud.altitude')} ${fmtDist(Math.max(0, orbit.r - (o.body?.belt ? 0 : o.radius)))}` : '');
+    } else { show(this.bar, true); this.bar.style.setProperty('--v', String(sim.limit)); setText(this.limitText, `${t('hud.limit')} ${Math.max(0.1, limitFactor(sim.limit) * 100).toFixed(sim.limit < 0.67 ? 1 : 0)}%`); }
+    setText(this.fpsEl, `${Math.round(g.fps)} FPS · ${r.size.w}×${r.size.h}`);
+    setText(this.savedEl, t('hud.saved'));
+
+    let key: Key = 'hint.cruise';
+    if (g.autopilot.active) key = 'hint.auto'; else if (orbit) key = 'hint.orbit'; else if (st.id === 'warp') key = 'hint.warp'; else if (g.route.current) key = 'hint.route'; else if (sim.target) key = 'hint.target';
+    if (key !== this.hintFor) { this.hintFor = key; this.hintAge = 0; }
+    this.hintAge += 0.1; setText(this.hintEl, t(key)); this.hintEl.classList.toggle('dim', this.hintAge > (key === 'hint.cruise' ? 22 : 12) || tunnel);
+  }
+}

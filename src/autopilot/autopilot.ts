@@ -1,0 +1,65 @@
+import type { Sim } from '../flight/sim';
+import { hasMovement, type FlightInput } from '../flight/sim';
+import { OrbitState, WarpState } from '../flight/states';
+import { TUNE, warpTime } from '../flight/tuning';
+import { len } from '../core/math';
+import { wormholeShortcut, type Route } from '../navigation/route';
+
+/** Follows a route: fly to the point, spend a minute in orbit, continue. */
+export class Autopilot {
+  active = false;
+  /** Wormhole the ship is heading into on the current leg. */
+  shortcut: string | null = null;
+  constructor(private sim: Sim, readonly route: Route) {}
+
+  toggle(): boolean {
+    if (this.active) { this.stop(); return false; }
+    if (this.route.done) this.route.index = 0;
+    if (!this.route.current) return false;
+    this.active = true;
+    this.go();
+    return true;
+  }
+  stop() {
+    if (!this.active) return;
+    this.active = false;
+    this.sim.events.emit('autopilotOff', {});
+  }
+  private go() {
+    const id = this.route.current;
+    if (!id) { this.stop(); return; }
+    const { sim } = this;
+    sim.setTarget(id);
+    this.shortcut = null;
+    const o = sim.cat.lookup(id);
+    if (o) {
+      // An explored wormhole is used when it saves a noticeable amount of time.
+      const via = wormholeShortcut(sim.cat, sim.loc, o, sim.t, sim.scale);
+      if (via && via.seconds * 1.2 < warpTime(len(sim.relTo(o)), sim.scale, o.arrive || o.radius * 4)) {
+        this.shortcut = via.enter;
+        sim.setState(new WarpState(via.enter, true, true));
+        return;
+      }
+    }
+    sim.setState(new OrbitState(id));
+  }
+  /** Call before the simulation step. */
+  update(input: FlightInput) {
+    if (!this.active) return;
+    const { sim, route } = this;
+    if (hasMovement(input) && !sim.halt) {
+      this.stop();
+      if (sim.state instanceof OrbitState) sim.state.leave(sim);
+      return;
+    }
+    if (sim.state.id === 'tunnel') return;
+    const st = sim.state;
+    if (st instanceof WarpState && st.target === this.shortcut) return;
+    if (!(st instanceof OrbitState) || st.target !== route.current) { this.go(); return; }
+    if (st.settled && st.time >= TUNE.autopilotOrbit) {
+      if (route.index >= route.stops.length - 1) { route.index = route.stops.length; this.stop(); return; }
+      route.index++;
+      this.go();
+    }
+  }
+}

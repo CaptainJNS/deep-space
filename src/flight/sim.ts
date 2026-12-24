@@ -1,0 +1,439 @@
+import { Emitter } from '../core/events';
+import {
+  add, angleBetween, clamp, cross, damp, dot, len, mad, mix3, mul, norm, qAxis, qFwd, qIdent, qLook, qMul, qNorm, qRight,
+  qSlerp, qTurnToward, qUp, smooth, sub, type Quat, type V3,
+} from '../core/math';
+import { TIME_SCALE } from '../core/time';
+import { cloneLoc, galaxyLy, relKm, systemKm, toFrame, universeLy, unitKm, type Loc } from '../space/frames';
+import { KM_PER_LY } from '../space/units';
+import { galaxies, getGalaxy } from '../universe/galaxies';
+import type { Catalog } from '../universe/catalog';
+import { rockAhead, rocksNear, ROCK_SPEED, type Rock } from '../universe/rocks';
+import { boundaryDistance } from '../universe/shapes';
+import { cellStars, dsosNear, LAYERS, realStarList } from '../universe/stars';
+import { beltDistance, beltPoint, bodyPositions } from '../universe/system';
+import type { Body, Obj, StarRec, System } from '../universe/types';
+import { contactScale, dangerPhase, limitInward, sweep, type Contact, type DangerPhase } from './guard';
+import type { FlightState, StateId } from './states';
+import { CruiseState } from './states';
+import { limitFactor, TUNE } from './tuning';
+
+export interface FlightInput {
+  /** Radians requested this frame. */
+  yaw: number; pitch: number;
+  /** -1..1 */
+  roll: number;
+  thrust: boolean; brake: boolean; left: boolean; right: boolean; boost: boolean; warp: boolean;
+  /** Wheel notches or arrow steps; positive increases. */
+  steps: number;
+}
+export const NO_INPUT: FlightInput = { yaw: 0, pitch: 0, roll: 0, thrust: false, brake: false, left: false, right: false, boost: false, warp: false, steps: 0 };
+export const hasMovement = (i: FlightInput) => i.thrust || i.brake || i.left || i.right;
+
+export type SimEvents = {
+  state: { from: StateId; to: StateId };
+  arrived: { id: string };
+  visited: { id: string };
+  discovered: { id: string };
+  danger: { phase: DangerPhase; id: string | null; distance: number };
+  enteredGalaxy: { gal: number };
+  enteredSystem: { id: string };
+  tunnel: { from: string; to: string };
+  tunnelEnd: { from: string; to: string };
+  bump: { strength: number };
+  autopilotOff: Record<string, never>;
+};
+
+/** The whole flight simulation. Knows nothing about rendering or sound. */
+export class Sim {
+  readonly events = new Emitter<SimEvents>();
+  /** World time and play time, seconds. */
+  t = 0; playTime = 0;
+  loc: Loc = { gal: 0, sys: '0/r0', body: '3', p: [0, 0, 0] };
+  q: Quat = qIdent();
+  /** Travel direction, forward speed (km/s) and lateral speed. */
+  dir: V3 = [0, 0, -1]; speed = 0; lateral = 0;
+  private spinRate: V3 = [0, 0, 0];
+  private kick: V3 = [0, 0, 0];
+  /** Speed limit, 0..1. */
+  limit = 1;
+  target: string | null = null;
+  state: FlightState = new CruiseState();
+  /** Set while the player's hands are off the controls: the ship comes to a stop. */
+  halt = false;
+  danger: { phase: DangerPhase; id: string | null; distance: number } = { phase: 'none', id: null, distance: 0 };
+  /** Distance to the nearest boundary, km: the natural length scale around the ship. */
+  scale = 1e4;
+  contacts: Contact[] = [];
+  rocks: Rock[] = [];
+  nearStars: StarRec[] = [];
+  visited = new Map<string, number>();
+  private wormholeCooldown = 0;
+  private slowTimer = 0;
+  private lastGal = 0;
+
+  constructor(readonly cat: Catalog) {}
+
+  // ---- Queries ----
+  get system(): System | null { return this.loc.sys ? this.cat.system(this.loc.sys) : null; }
+  get fwd() { return qFwd(this.q); }
+  targetObj(): Obj | null { return this.target ? this.cat.lookup(this.target) : null; }
+  /** Vector from the ship to an object, km. */
+  relTo(o: Obj): V3 {
+    if (o.body?.belt) {
+      const star = relKm(this.cat, this.loc, { gal: o.gal, sys: o.sys, body: '0', p: [0, 0, 0] }, this.t);
+      return add(star, beltPoint(o.body, mul(star, -1)));
+    }
+    return relKm(this.cat, this.loc, this.cat.locOf(o), this.t);
+  }
+  velocity(): V3 { return add(add(mul(this.dir, this.speed), mul(qRight(this.q), this.lateral)), this.kick); }
+
+  // ---- Commands ----
+  setState(s: FlightState) {
+    const from = this.state.id;
+    this.state.exit?.(this);
+    this.state = s;
+    s.enter?.(this);
+    this.events.emit('state', { from, to: s.id });
+  }
+  setTarget(id: string | null) { this.target = id && this.cat.lookup(id) ? id : null; }
+  place(loc: Loc, q: Quat) {
+    this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.lateral = 0; this.kick = [0, 0, 0];
+    this.spinRate = [0, 0, 0]; this.lastGal = loc.gal;
+    this.refresh();
+  }
+
+  // ---- Main step ----
+  step(dt: number, input: FlightInput) {
+    // Long frames are split so that behaviour does not depend on the frame rate.
+    const n = Math.max(1, Math.ceil(dt / (1 / 30)));
+    for (let i = 0; i < n; i++) {
+      this.substep(dt / n, i === 0 ? input : { ...input, yaw: 0, pitch: 0, steps: 0 });
+    }
+  }
+  private substep(dt: number, input: FlightInput) {
+    this.t += dt * TIME_SCALE; this.playTime += dt;
+    this.wormholeCooldown -= dt;
+    this.refresh();
+    this.state.update(this, dt, this.halt ? { ...NO_INPUT, brake: this.state.id === 'cruise' } : input);
+    this.slowTimer -= dt;
+    if (this.slowTimer <= 0) { this.slowTimer = 0.2; this.observe(); }
+  }
+
+  /** Updates distances to everything solid around. */
+  refresh() {
+    const sys = this.system;
+    this.contacts = []; this.rocks = []; this.nearStars = [];
+    if (sys) {
+      const pos = bodyPositions(sys, this.t), me = systemKm(this.cat, this.loc, this.t);
+      const own = this.loc.body ? pos.get(this.loc.body)! : null;
+      let min = Infinity;
+      for (const b of sys.bodies) {
+        const bp = pos.get(b.key)!;
+        // Differences are taken in the ship's own frame to keep full precision.
+        const rel = b.key === this.loc.body ? this.loc.p : own ? add(sub(own, bp), this.loc.p) : sub(me, bp);
+        if (b.belt) {
+          if (this.speed < ROCK_SPEED * 1.5 && beltDistance(b, me) === 0) this.rocks = rocksNear(b, me, 2);
+          continue;
+        }
+        if (b.mode === 'free') continue;
+        const c: Contact = { body: b, rel, d: boundaryDistance(b, rel, this.t), scale: contactScale(b) };
+        this.contacts.push(c);
+        min = Math.min(min, c.d + 0.05 * c.scale);
+      }
+      if (this.speed < ROCK_SPEED) for (const r of this.rocks) min = Math.min(min, len(sub(r.p, me)) - r.r * 0.6);
+      this.scale = Math.max(1, min);
+      return;
+    }
+    if (this.loc.gal >= 0) {
+      const g = getGalaxy(this.loc.gal)!, p = this.loc.p, out = Math.max(0, len(p) - g.radius);
+      const slow = this.speed < 60 * KM_PER_LY;
+      this.nearStars = slow ? this.cat.localStars(g.idx, p, 9) : [];
+      let d = slow ? 12 : 4;
+      for (const s of this.nearStars) d = Math.min(d, Math.hypot(s.x - p[0], s.y - p[1], s.z - p[2]));
+      if (out > 0) d = Math.max(d, out * 0.4);
+      this.scale = Math.max(d, 0.02) * KM_PER_LY;
+      return;
+    }
+    let d = Infinity;
+    for (const g of galaxies()) d = Math.min(d, Math.max(len(sub(g.pos, this.loc.p)) - g.radius, g.radius * 0.3));
+    this.scale = d * KM_PER_LY;
+  }
+
+  // ---- Building blocks used by the states ----
+  /** Turns the ship by player input with a little inertia. */
+  steer(dt: number, input: FlightInput) {
+    const want: V3 = [input.pitch / dt, input.yaw / dt, input.roll * 1.4];
+    const cap = 2.6;
+    for (let i = 0; i < 2; i++) want[i] = clamp(want[i], -cap, cap);
+    this.spinRate = mix3(this.spinRate, want, damp(9, dt));
+    const [x, y, z] = this.spinRate;
+    this.q = qNorm(qMul(this.q, qMul(qMul(qAxis([0, 1, 0], y * dt), qAxis([1, 0, 0], x * dt)), qAxis([0, 0, 1], z * dt))));
+  }
+  /** Turns the nose toward a direction, banking into the turn. */
+  faceToward(d: V3, rate: number, dt: number, up?: V3) {
+    const right = dot(qRight(this.q), d);
+    this.q = qTurnToward(this.q, d, rate * dt);
+    if (up) this.q = qSlerp(this.q, qLook(this.fwd, up), damp(0.8, dt));
+    else this.q = qNorm(qMul(this.q, qAxis([0, 0, 1], -right * 0.5 * dt)));
+    this.spinRate = [0, 0, 0];
+  }
+  /** Highest cruise speed allowed by what lies ahead, km/s. */
+  cruiseCap(boost: boolean): number {
+    const K = TUNE.cruiseBrake * limitFactor(this.limit) * (boost ? TUNE.boost : 1);
+    let cap = Infinity;
+    const t = this.targetObj();
+    if (t) {
+      const rel = this.relTo(t), d = len(rel);
+      if (angleBetween(rel, this.dir) < 0.35 && !(t.sys && t.sys === this.loc.sys)) cap = Math.min(cap, Math.max(d - t.arrive * 0.3, t.arrive * 0.15 + t.radius * 0.05));
+    }
+    if (this.loc.sys) {
+      for (const c of this.contacts) {
+        const D = len(c.rel), closing = -dot(c.rel, this.dir) / D, B = c.scale;
+        if (closing <= 0) { cap = Math.min(cap, 4 * (Math.max(0, c.d) + 0.05 * B)); continue; }
+        const miss = (Math.sqrt(Math.max(0, 1 - closing * closing)) * D) / Math.max(c.body.boundary, 1);
+        const free = smooth(1.15, 4, miss);
+        cap = Math.min(cap, (1 + 3 * free) * (Math.max(0, c.d) + (0.004 + 0.05 * free) * B));
+      }
+      if (this.rocks.length && this.speed < ROCK_SPEED) {
+        const ahead = rockAhead(this.rocks, systemKm(this.cat, this.loc, this.t), this.dir);
+        if (ahead < Infinity) cap = Math.min(cap, 2.2 * ahead + 0.8);
+      }
+    } else if (this.loc.gal >= 0) {
+      const g = getGalaxy(this.loc.gal)!, p = this.loc.p;
+      cap = Math.min(cap, Math.max(g.radius, len(p) * 1.6) * KM_PER_LY);
+      if (this.speed < 12 * KM_PER_LY) {
+        for (const s of this.nearStars) {
+          const rel: V3 = [s.x - p[0], s.y - p[1], s.z - p[2]], D = len(rel);
+          if (dot(rel, this.dir) > D * 0.9998) cap = Math.min(cap, D * KM_PER_LY);
+        }
+      }
+    } else {
+      for (const g of galaxies()) {
+        const rel = sub(g.pos, this.loc.p), D = len(rel), along = dot(rel, this.dir);
+        if (along > 0 && Math.sqrt(Math.max(0, D * D - along * along)) < g.radius * 1.1) cap = Math.min(cap, Math.max(D - g.radius * 0.6, g.radius * 0.4) * KM_PER_LY);
+      }
+      cap = Math.min(cap, 6e8 * KM_PER_LY);
+    }
+    return K * cap;
+  }
+
+  /** Applies the approach policy and moves the ship by velocity × dt. */
+  advance(vel: V3, dt: number, guarded = true, pushing = false) {
+    this.updateDanger(vel, pushing);
+    if (this.loc.sys) {
+      if (guarded) vel = limitInward(vel, this.contacts, TUNE.guard, dt, this.t).vel;
+      this.moveInSystem(mul(vel, dt));
+    } else this.moveInSpace(mul(vel, dt));
+    this.normalizeFrame();
+  }
+  private updateDanger(vel: V3, pushing: boolean) {
+    let phase: DangerPhase = 'none', id: string | null = null, distance = 0;
+    if (this.state.id === 'cruise') {
+      for (const c of this.contacts) {
+        if (c.d > c.scale) continue;
+        const n = norm(c.rel), vin = -dot(vel, n);
+        const p = dangerPhase(c, vin, pushing && dot(this.fwd, n) < -0.1);
+        if (RANK[p] > RANK[phase]) { phase = p; id = c.body.id; distance = Math.max(0, c.d); }
+      }
+    }
+    if (phase !== this.danger.phase || id !== this.danger.id) {
+      this.danger = { phase, id, distance };
+      this.events.emit('danger', this.danger);
+    }
+    this.danger.distance = distance;
+  }
+
+  private moveInSystem(delta: V3) {
+    const { moved, blocked } = sweep(this.contacts, delta, this.t);
+    let m = moved;
+    const L = len(delta);
+    if (blocked && L > 0) this.speed = Math.max(0, Math.min(this.speed, (this.speed * dot(m, delta)) / (L * L)));
+    if (this.rocks.length && this.speed < ROCK_SPEED) m = this.moveAmongRocks(m);
+    this.checkWormholes(m);
+    this.loc.p = add(this.loc.p, m);
+  }
+  /** Asteroids push the ship away gently and cause no harm. */
+  private moveAmongRocks(m: V3): V3 {
+    const me = systemKm(this.cat, this.loc, this.t);
+    for (const r of this.rocks) {
+      const rel = sub(me, r.p), reach = r.r * 1.12 + 0.12, L2 = dot(m, m);
+      const u = L2 > 0 ? clamp(-dot(rel, m) / L2) : 0;
+      const at = mad(rel, m, u), d = len(at);
+      if (d >= reach) continue;
+      const n = norm(at, mul(norm(m), -1));
+      m = add(m, mul(n, reach - d + 0.005));
+      const vin = Math.max(0, -dot(this.velocity(), n));
+      this.kick = mad(this.kick, n, vin * 1.1 + 0.6);
+      this.speed *= 0.5;
+      this.events.emit('bump', { strength: clamp(vin / 60, 0.1, 1) });
+    }
+    return m;
+  }
+  decayKick(dt: number) { this.kick = mul(this.kick, Math.exp(-1.6 * dt)); }
+
+  private checkWormholes(m: V3) {
+    if (this.wormholeCooldown > 0 || this.state.id === 'tunnel') return;
+    const sys = this.system;
+    if (!sys) return;
+    for (const b of sys.bodies) {
+      if (b.type !== 'wormhole') continue;
+      const rel = mul(relKm(this.cat, this.loc, { gal: sys.gal, sys: sys.id, body: b.key, p: [0, 0, 0] }, this.t), -1);
+      const L2 = dot(m, m), u = L2 > 0 ? clamp(-dot(rel, m) / L2) : 0;
+      if (len(mad(rel, m, u)) < b.radius * 0.5) {
+        const to = this.cat.wormholeExit(b.id);
+        if (to) this.onWormhole?.(b.id, to);
+        return;
+      }
+    }
+  }
+  /** Installed by the portals module. */
+  onWormhole: ((from: string, to: string) => void) | null = null;
+  suppressWormholes(seconds: number) { this.wormholeCooldown = seconds; }
+
+  private moveInSpace(delta: V3) {
+    const step = mul(delta, 1 / KM_PER_LY), L = len(step);
+    if (this.loc.gal >= 0 && L > 0) {
+      const g = getGalaxy(this.loc.gal)!, p = this.loc.p, d = mul(step, 1 / L);
+      let hit: { sys: System; at: number } | null = null;
+      const target = this.targetObj();
+      const slow = this.speed < 0.08 * KM_PER_LY;
+      const test = (s: StarRec) => {
+        const rel: V3 = [s.x - p[0], s.y - p[1], s.z - p[2]];
+        const along = dot(rel, d), D2 = dot(rel, rel);
+        const isTarget = target?.sys === `${g.idx}/${s.sid}`;
+        const near = 0.06;
+        if (!isTarget && Math.sqrt(Math.max(0, D2 - along * along)) > near * 1.01 && D2 > near * near) return;
+        const sys = this.cat.systemOf(g.idx, s), R = sys.radius / KM_PER_LY;
+        const miss2 = D2 - along * along, inside = D2 < R * R;
+        if (!inside && (miss2 > R * R || along < 0)) return;
+        const at = inside ? 0 : along - Math.sqrt(R * R - miss2);
+        if (at > L) return;
+        // A passing star is only entered on purpose, at low speed, or when the path runs close to it.
+        if (!isTarget && !slow && miss2 > (0.3 * R) ** 2) return;
+        if (!isTarget && inside && along < 0 && !slow) return;
+        if (!hit || at < hit.at) hit = { sys, at };
+      };
+      if (!(this.state.id === 'orbit' && !target?.sys)) {
+        this.starsAlong(p, d, L).forEach(test);
+        if (target?.sys && target.gal === g.idx && target.star === undefined) {
+          const s = this.cat.system(target.sys);
+          if (s) test(s.star);
+        } else if (target?.star && target.gal === g.idx) test(target.star);
+      }
+      if (hit) {
+        const h: { sys: System; at: number } = hit;
+        this.loc = toFrame(this.cat, { ...this.loc, p: mad(p, d, h.at) }, g.idx, h.sys.id, null, this.t);
+        this.events.emit('enteredSystem', { id: h.sys.id });
+        this.refresh();
+        // The rest of the step is still checked against the bodies of the system.
+        let rest = (L - h.at) * KM_PER_LY;
+        const cap = Math.max(this.speed * 0.02, h.sys.radius * 0.4);
+        rest = Math.min(rest, cap);
+        this.moveInSystem(mul(d, rest));
+        return;
+      }
+    }
+    this.loc.p = add(this.loc.p, step);
+  }
+  /** Stars in the cells a segment passes through. */
+  private starsAlong(p: V3, d: V3, L: number): StarRec[] {
+    const g = getGalaxy(this.loc.gal)!, out: StarRec[] = [];
+    if (g.idx === 0) out.push(...realStarList());
+    if (L > 400) return out;
+    LAYERS.forEach((layer, li) => {
+      const seen = new Set<string>(), c = layer.cell, n = Math.ceil(L / (c * 0.4)) + 1;
+      for (let i = 0; i <= n; i++) {
+        const q = mad(p, d, (L * i) / n), ix = Math.floor(q[0] / c), iy = Math.floor(q[1] / c), iz = Math.floor(q[2] / c);
+        const k = ix + ',' + iy + ',' + iz;
+        if (!seen.has(k)) { seen.add(k); out.push(...cellStars(g, li, ix, iy, iz)); }
+      }
+    });
+    if (len(p) < 5) out.push(this.cat.system(`${g.idx}/c`)!.star);
+    // Cluster members.
+    if (L < 5) for (const s of this.nearStars) if (s.sid[0] === 'k') out.push(s);
+    return out;
+  }
+
+  /** Switches between coordinate frames; the ship does not move. */
+  private normalizeFrame() {
+    const l = this.loc, t = this.t;
+    if (l.sys) {
+      const sys = this.system!;
+      const me = systemKm(this.cat, l, t);
+      if (len(me) > sys.radius * 1.15) { this.loc = toFrame(this.cat, l, l.gal, null, null, t); return; }
+      const pos = bodyPositions(sys, t);
+      // The innermost body whose influence covers the ship; the present one is kept a little longer.
+      let best: string | null = null, rank = 0;
+      for (const b of sys.bodies) {
+        if (b.belt) continue;
+        const mine = b.key === l.body, D = mine ? len(l.p) : len(sub(me, pos.get(b.key)!));
+        const x = D / (influence(b) * (mine ? 1.25 : 1));
+        if (x >= 1) continue;
+        const score = (b.parent ? 2 : b.orbit ? 1 : 0) * 10 + 1 - x + (mine ? 0.3 : 0);
+        if (!best || score > rank) { best = b.key; rank = score; }
+      }
+      if (best !== l.body) this.loc = toFrame(this.cat, l, l.gal, sys.id, best, t);
+      return;
+    }
+    // Galaxies compete by distance in units of their size: satellites lie within the reach of a large one.
+    const own = l.gal >= 0 ? len(l.p) / getGalaxy(l.gal)!.radius : Infinity;
+    if (own < 1.15) return;
+    const u = universeLy(this.cat, l, t);
+    let best = -1, ratio = own < 3 ? own * 0.8 : 2.6;
+    for (const g of galaxies()) {
+      if (g.idx === l.gal) continue;
+      const r = len(sub(g.pos, u)) / g.radius;
+      if (r < ratio && r < 2.6) { ratio = r; best = g.idx; }
+    }
+    if (best >= 0) this.loc = toFrame(this.cat, l, best, null, null, t);
+    else if (l.gal >= 0 && own > 3) this.loc = toFrame(this.cat, l, -1, null, null, t);
+  }
+
+  /** Marks visited objects and discoveries. */
+  private observe() {
+    if (this.state.id === 'tunnel') return;
+    const visit = (id: string) => {
+      if (this.visited.has(id)) return;
+      this.visited.set(id, Math.round(this.playTime));
+      this.events.emit('visited', { id });
+    };
+    const sys = this.system;
+    if (sys) {
+      for (const b of sys.bodies) {
+        const o = this.cat.bodyObj(sys, b), D = len(this.relTo(o));
+        if (b.hidden && !this.cat.known.has(b.id)) {
+          if (D < b.radius * 45) { this.cat.known.add(b.id); this.events.emit('discovered', { id: b.id }); }
+          continue;
+        }
+        if (b.belt ? beltDistance(b, systemKm(this.cat, this.loc, this.t)) === 0 : D < b.arrive * 1.6) visit(b.id);
+      }
+    } else if (this.loc.gal >= 0 && this.speed < 30 * KM_PER_LY) {
+      for (const d of dsosNear(getGalaxy(this.loc.gal)!, this.loc.p, 200)) {
+        if (len(sub(d.pos, this.loc.p)) < d.radius * 1.9) visit(d.id);
+      }
+    }
+    if (this.loc.gal >= 0) {
+      if (len(galaxyLy(this.cat, this.loc, this.t)) < getGalaxy(this.loc.gal)!.radius * 2) visit(`G${this.loc.gal}`);
+      if (this.loc.gal !== this.lastGal) { this.lastGal = this.loc.gal; this.events.emit('enteredGalaxy', { gal: this.loc.gal }); }
+    }
+  }
+  universePos() { return universeLy(this.cat, this.loc, this.t); }
+  /** Unit of the current frame in km, for conversions. */
+  get unit() { return unitKm(this.loc); }
+  up() { return qUp(this.q); }
+  side(d: V3) { return norm(cross(d, this.up())); }
+}
+const RANK: Record<DangerPhase, number> = { none: 0, warning: 1, intercept: 2, lockout: 3 };
+
+/** Radius within which the ship moves together with a body, km. */
+export function influence(b: Body): number {
+  return b.orbit ? Math.min(baseInfluence(b), Math.max(b.orbit.a * (1 - b.orbit.e) * 0.3, b.arrive * 1.5)) : baseInfluence(b);
+}
+function baseInfluence(b: Body): number {
+  if (b.planet) return Math.max(b.radius * 40, b.arrive * 6);
+  if (b.type === 'comet') return 4e5;
+  if (b.type === 'wormhole') return b.radius * 25;
+  if (b.key === 'm0') return b.radius * 7;
+  return b.arrive * 5;
+}

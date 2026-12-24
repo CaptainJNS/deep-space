@@ -1,0 +1,110 @@
+import { len, mul, norm, qLook, qNorm } from '../core/math';
+import { GENERATOR_VERSION, WORLD_SEED } from '../core/rng';
+import type { Autopilot } from '../autopilot/autopilot';
+import { cloneLoc, type Loc } from '../space/frames';
+import type { Sim } from '../flight/sim';
+import { placeAtStart } from '../flight/start';
+import { CruiseState, OrbitState } from '../flight/states';
+import type { Route } from '../navigation/route';
+import { getGalaxy } from '../universe/galaxies';
+import { SaveError, type JournalEntry, type SaveData } from './codec';
+
+export interface Game { sim: Sim; route: Route; autopilot: Autopilot; journal: JournalEntry[] }
+type Stable = Pick<SaveData, 'loc' | 'q' | 'speed' | 'worldTime' | 'orbit'>;
+
+/** Remembers the last state it is safe to resume from: neither a warp nor a tunnel. */
+export class StableTracker {
+  private last: Stable | null = null;
+  tick(sim: Sim) {
+    const st = sim.state;
+    if (st.id === 'cruise' || (st instanceof OrbitState && st.settled)) {
+      this.last = { loc: cloneLoc(sim.loc), q: [...sim.q], speed: st.id === 'cruise' ? sim.speed : 0, worldTime: sim.t, orbit: st instanceof OrbitState ? st.save() : null };
+    }
+  }
+  reset() { this.last = null; }
+  get(sim: Sim): Stable { if (!this.last) this.tick(sim); return this.last ?? { loc: cloneLoc(sim.loc), q: [...sim.q], speed: 0, worldTime: sim.t, orbit: null }; }
+}
+
+export function capture(g: Game, stable: StableTracker, kind: 'full' | 'short'): SaveData {
+  const s = stable.get(g.sim);
+  return {
+    kind, seed: WORLD_SEED, generator: GENERATOR_VERSION, date: Date.now(), playTime: g.sim.playTime, limit: g.sim.limit, ...s,
+    target: g.sim.target, route: { stops: [...g.route.stops], index: g.route.index, auto: g.autopilot.active },
+    visited: [...g.sim.visited], journal: g.journal.map((j) => ({ ...j })), links: [...g.sim.cat.links],
+  };
+}
+
+/** Moves the ship outside if a saved place is no longer valid. Returns true when it had to move. */
+function restorePlace(sim: Sim, d: SaveData): boolean {
+  const { cat } = sim;
+  let loc: Loc = cloneLoc(d.loc), moved = false;
+  if (loc.gal >= 0 && !getGalaxy(loc.gal)) moved = true;
+  else if (loc.sys) {
+    const sys = cat.system(loc.sys);
+    if (!sys || !loc.sys.startsWith(`${loc.gal}/`)) moved = true;
+    else if (loc.body && !sys.byKey.has(loc.body)) { loc = { ...loc, body: '0', p: mul(norm(loc.p), sys.bodies[0].arrive) }; moved = true; }
+  }
+  if (moved && loc.body !== '0') { placeAtStart(sim); return true; }
+  sim.place(loc, qNorm(d.q));
+  for (const c of sim.contacts) {
+    if (c.d < 0) {
+      const p = norm(c.rel);
+      sim.place({ ...cat.locOf(cat.bodyObj(sim.system!, c.body)), p: mul(p, c.body.arrive) }, qLook(mul(p, -1), [0, 1, 0]));
+      return true;
+    }
+  }
+  return moved;
+}
+
+/** Replaces the current progress. A short code changes only the place. */
+export function apply(g: Game, d: SaveData): { relocated: boolean } {
+  const { sim } = g;
+  if (d.seed !== WORLD_SEED) throw new SaveError('world');
+  const { cat } = sim;
+  const wasAuto = g.autopilot.active;
+  g.autopilot.active = false;
+  if (d.kind === 'full') {
+    // Everything is validated against the catalog; what does not exist is dropped.
+    cat.links.clear(); cat.known.clear();
+    cat.forget();
+    for (const [a, b] of d.links) {
+      const oa = cat.resolve(a);
+      if (oa?.type === 'wormhole' && cat.wormholeExit(a) === b) cat.link(a, b);
+    }
+    g.journal.length = 0;
+    for (const j of d.journal) {
+      const o = cat.resolve(j.id);
+      if (o?.hidden) { cat.known.add(o.id); g.journal.push(j); }
+    }
+    sim.visited = new Map(d.visited);
+    sim.playTime = d.playTime; sim.limit = d.limit;
+    g.route.stops = d.route.stops.filter((id) => cat.lookup(id));
+    g.route.index = Math.min(d.route.index, g.route.stops.length);
+  }
+  sim.t = d.worldTime;
+  sim.halt = false;
+  sim.state = new CruiseState();
+  sim.setTarget(d.kind === 'full' ? d.target : null);
+  const relocated = restorePlace(sim, d) || d.generator !== GENERATOR_VERSION;
+  if (!relocated) sim.speed = Math.min(d.speed, sim.cruiseCap(false));
+  if (d.kind === 'full' && !relocated) {
+    if (d.orbit && cat.lookup(d.orbit.id)) {
+      const n = len(d.orbit.n) > 0.5 ? norm(d.orbit.n) : ([0, 1, 0] as const);
+      sim.setState(new OrbitState(d.orbit.id, { ...d.orbit, n: [...n] }));
+    }
+    if (d.route.auto && g.route.current) {
+      if (d.orbit) g.autopilot.active = true; else g.autopilot.toggle();
+    }
+  } else if (wasAuto) sim.setState(new CruiseState());
+  sim.refresh();
+  return { relocated };
+}
+
+export function reset(g: Game) {
+  const { sim } = g;
+  g.autopilot.active = false; g.route.clear(); g.journal.length = 0;
+  sim.cat.links.clear(); sim.cat.known.clear(); sim.cat.forget();
+  sim.visited.clear(); sim.t = 0; sim.playTime = 0; sim.limit = 1; sim.halt = false;
+  sim.setTarget(null); sim.state = new CruiseState();
+  placeAtStart(sim);
+}
