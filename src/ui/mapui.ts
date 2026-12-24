@@ -1,9 +1,10 @@
 import { len } from '../core/math';
 import { warpTime } from '../flight/tuning';
-import { fmtDist, fmtTime, objName, t, type Key } from '../i18n/i18n';
+import { fmtDist, fmtTime, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import { surfaceDist, type Game } from '../game';
 import { CATEGORIES, type MapNode, type ScaleName } from '../navigation/map';
 import { MAX_STOPS } from '../navigation/route';
+import { secretsFound } from '../universe/catalog';
 import { btn, h, setText, show } from './dom';
 
 /** Controls and labels over the full-screen map. The picture itself is drawn by MapView. */
@@ -18,7 +19,7 @@ export class MapUi {
       const c = h('button', { class: 'chip', text: t(('map.scale.' + s) as Key), attr: { type: 'button', 'aria-pressed': 'false' }, on: { click: () => m.setScale(s) } });
       this.scaleChips.set(s, c); return c;
     });
-    const filters = CATEGORIES.map((c) => h('button', { class: 'chip', text: t(('filter.' + c) as Key), attr: { type: 'button', 'aria-pressed': String(m.filters.has(c)) }, on: { click: (e) => {
+    const open = secretsFound(this.g.sim.cat).length > 0, filters = CATEGORIES.filter((c) => c !== 'finds' || open).map((c) => h('button', { class: 'chip', text: t(('filter.' + c) as Key), attr: { type: 'button', 'aria-pressed': String(m.filters.has(c)) }, on: { click: (e) => {
       if (m.filters.has(c)) m.filters.delete(c); else m.filters.add(c);
       (e.currentTarget as HTMLElement).setAttribute('aria-pressed', String(m.filters.has(c)));
     } } }));
@@ -61,8 +62,8 @@ export class MapUi {
     show(this.card, !!o);
     if (!o || key === this.cardFor) return;
     this.cardFor = key;
-    const full = o.arrive ? o : g.sim.cat.resolve(o.id) ?? o, d = len(g.sim.relTo(o));
-    this.card.replaceChildren(h('b', { text: objName(o.name) }), h('span', { text: t(('type.' + o.type) as Key) }),
+    const full = g.sim.cat.resolve(o.id) ?? o, d = len(g.sim.relTo(o));
+    this.card.replaceChildren(h('b', { text: objName(o.name) }), h('span', { text: typeLabel(full) }),
       h('span', { text: `${t('map.fromHere', { d: fmtDist(surfaceDist(o, d)) })} · ${t('map.warp', { t: fmtTime(warpTime(d, g.sim.scale, full.arrive)) })}` }), ...(g.sim.visited.has(o.id) ? [h('span', { text: t('map.visited') })] : []),
       h('div', { class: 'line' }, btn(t('map.setTarget'), () => { g.setTarget(o.id); this.cardFor = ''; }, 'main small'), btn(t('map.addStop'), () => {
         if (g.route.stops.length >= MAX_STOPS) g.ui.toast(t('route.full')); else { g.route.add(o.id); if (g.route.done) g.route.index = g.route.stops.length - 1; g.audio.cue('click'); } this.cardFor = '';

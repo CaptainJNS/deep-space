@@ -1,6 +1,6 @@
 import { Emitter } from '../core/events';
 import {
-  add, angleBetween, clamp, cross, damp, dot, len, mad, mix3, mul, norm, qAxis, qFwd, qIdent, qLook, qMul, qNorm, qRight,
+  add, angleBetween, clamp, cross, damp, dot, len, mad, mul, norm, qAxis, qFwd, qIdent, qLook, qMul, qNorm, qRight,
   qSlerp, qTurnToward, qUp, smooth, sub, type Quat, type V3,
 } from '../core/math';
 import { TIME_SCALE } from '../core/time';
@@ -19,8 +19,10 @@ import { CruiseState } from './states';
 import { limitFactor, TUNE } from './tuning';
 
 export interface FlightInput {
-  /** Radians requested this frame. */
+  /** Mouse movement this frame, radians. It turns the camera, never the ship. */
   yaw: number; pitch: number;
+  /** Where the camera looks. The ship turns there while thrusting. */
+  look?: Quat;
   /** -1..1 */
   roll: number;
   thrust: boolean; brake: boolean; left: boolean; right: boolean; boost: boolean; warp: boolean;
@@ -53,7 +55,8 @@ export class Sim {
   q: Quat = qIdent();
   /** Travel direction, forward speed (km/s) and lateral speed. */
   dir: V3 = [0, 0, -1]; speed = 0; lateral = 0;
-  private spinRate: V3 = [0, 0, 0];
+  /** Angular velocity of the nose (world axes) and of the roll, rad/s. */
+  turnRate: V3 = [0, 0, 0]; private rollRate = 0;
   private kick: V3 = [0, 0, 0];
   /** Speed limit, 0..1. */
   limit = 1;
@@ -99,7 +102,7 @@ export class Sim {
   setTarget(id: string | null) { this.target = id && this.cat.lookup(id) ? id : null; }
   place(loc: Loc, q: Quat) {
     this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.lateral = 0; this.kick = [0, 0, 0];
-    this.spinRate = [0, 0, 0]; this.lastGal = loc.gal;
+    this.turnRate = [0, 0, 0]; this.rollRate = 0; this.lastGal = loc.gal;
     this.refresh();
   }
 
@@ -161,22 +164,36 @@ export class Sim {
   }
 
   // ---- Building blocks used by the states ----
-  /** Turns the ship by player input with a little inertia. */
-  steer(dt: number, input: FlightInput) {
-    const want: V3 = [input.pitch / dt, input.yaw / dt, input.roll * 1.4];
-    const cap = 2.6;
-    for (let i = 0; i < 2; i++) want[i] = clamp(want[i], -cap, cap);
-    this.spinRate = mix3(this.spinRate, want, damp(9, dt));
-    const [x, y, z] = this.spinRate;
-    this.q = qNorm(qMul(this.q, qMul(qMul(qAxis([0, 1, 0], y * dt), qAxis([1, 0, 0], x * dt)), qAxis([0, 0, 1], z * dt))));
+  /**
+   * Swings the nose toward `look` with a gentle start and stop; without it the swing dies out.
+   * The top rate and the acceleration are equal, which gives 3 s for 90° and 5 s for 180°.
+   */
+  steer(dt: number, look: Quat | null, roll: number) {
+    const A = TUNE.turn;
+    let want: V3 = [0, 0, 0], level = 0;
+    if (look) {
+      const f = this.fwd, d = qFwd(look), ang = angleBetween(f, d);
+      if (ang > 1e-5) {
+        let axis = cross(f, d);
+        axis = len(axis) < 1e-3 ? this.up() : norm(axis);
+        want = mul(axis, Math.min(A, Math.sqrt(2 * A * ang) * 0.94, ang * 5));
+      }
+      // The hull levels with the camera once the nose is nearly there.
+      const u = qUp(look), flat = mad(u, f, -dot(u, f));
+      if (len(flat) > 1e-3) { const e = Math.atan2(dot(cross(this.up(), flat), f), dot(this.up(), flat)); level = -clamp(e * 1.6, -0.8, 0.8) * smooth(1.3, 0.25, ang); }
+    }
+    const dv = sub(want, this.turnRate), step = Math.min(1, (A * 1.02 * dt) / Math.max(len(dv), 1e-9));
+    this.turnRate = mad(this.turnRate, dv, step);
+    this.rollRate += (roll * 1.4 + level - this.rollRate) * damp(roll ? 9 : 5, dt);
+    const w = len(this.turnRate);
+    if (w > 1e-9) this.q = qMul(qAxis(mul(this.turnRate, 1 / w), w * dt), this.q);
+    this.q = qNorm(qMul(this.q, qAxis([0, 0, 1], this.rollRate * dt)));
   }
-  /** Turns the nose toward a direction, banking into the turn. */
+  /** Turns the nose toward a direction by itself: warp, orbit, autopilot. */
   faceToward(d: V3, rate: number, dt: number, up?: V3) {
-    const right = dot(qRight(this.q), d);
     this.q = qTurnToward(this.q, d, rate * dt);
     if (up) this.q = qSlerp(this.q, qLook(this.fwd, up), damp(0.8, dt));
-    else this.q = qNorm(qMul(this.q, qAxis([0, 0, 1], -right * 0.5 * dt)));
-    this.spinRate = [0, 0, 0];
+    this.turnRate = [0, 0, 0]; this.rollRate = 0;
   }
   /** Highest cruise speed allowed by what lies ahead, km/s. */
   cruiseCap(boost: boolean): number {
@@ -428,6 +445,8 @@ const RANK: Record<DangerPhase, number> = { none: 0, warning: 1, intercept: 2, l
 
 /** Radius within which the ship moves together with a body, km. */
 export function influence(b: Body): number {
+  // A companion star does not reach as far as the primary body.
+  if (b.orbit && b.star) return Math.min(baseInfluence(b), b.orbit.a * (1 - b.orbit.e) * 0.4);
   return b.orbit ? Math.min(baseInfluence(b), Math.max(b.orbit.a * (1 - b.orbit.e) * 0.3, b.arrive * 1.5)) : baseInfluence(b);
 }
 function baseInfluence(b: Body): number {

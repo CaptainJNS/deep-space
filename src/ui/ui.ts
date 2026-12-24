@@ -1,32 +1,34 @@
 import './style.css';
 import { fmtDate, fmtTime, num, onLang, t } from '../i18n/i18n';
-import type { Game, Overlay } from '../game';
+import type { Game, Overlay, Photo } from '../game';
 import type { SaveData } from '../save/codec';
 import { btn, h, setText, show } from './dom';
 import { Hud } from './hud';
 import { MapUi } from './mapui';
-import { JournalPanel, langChips, loadForm, Menu, RoutesPanel } from './panels';
+import { JournalPanel, langChips, loadForm, Menu, RoutesPanel, saveFile } from './panels';
 
-interface ToastOpt { cls?: string; small?: string; ms?: number; action?: [string, () => void] }
+/** `important` messages are not lost while the screen is clean: they wait until the interface is back. */
+interface ToastOpt { important?: boolean; cls?: string; small?: string; ms?: number; action?: [string, () => void] }
 
 export class Ui {
   private hud: Hud; private menu: Menu; private routes: RoutesPanel; private journal: JournalPanel; private mapUi: MapUi;
   private toasts = h('div', { class: 'toasts', attr: { role: 'status' } }); private panel = h('div'); private startBox = h('div'); private modal = h('div');
   private waiting = h('div', { class: 'resume off', attr: { role: 'button', tabindex: '0' } });
+  private photoLine = h('div', { class: 'photo-line off' }); private flashEl = h('div', { class: 'flash off' }); private clean = false; private photo = false; private later: [string, ToastOpt][] = [];
   private bar = h('i'); private startSave: SaveData | null = null; private loading = true;
 
   constructor(private root: HTMLElement, private g: Game) {
     this.hud = new Hud(g); this.menu = new Menu(g); this.routes = new RoutesPanel(g); this.journal = new JournalPanel(g); this.mapUi = new MapUi(g);
     show(this.hud.root, false);
     this.waiting.addEventListener('click', () => g.resume());
-    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts);
+    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts, this.photoLine, this.flashEl);
     this.renderStart();
     // Switching the language redraws everything that is on the screen, at once.
     onLang(() => { this.texts(); this.renderStart(); this.showOverlay(this.g.overlay); this.modal.replaceChildren(); });
     document.addEventListener('fullscreenchange', () => { if (g.overlay === 'menu') this.refreshPanels(); });
     this.texts();
   }
-  private texts() { document.title = t('title'); setText(this.waiting, t('prompt.click')); this.hud.hint(); }
+  private texts() { document.title = t('title'); setText(this.waiting, t('prompt.click')); setText(this.photoLine, t('photo.keys')); this.hud.hint(); }
 
   // ---- Start screen ----
   progress(v: number) { this.bar.style.setProperty('--v', String(v)); }
@@ -61,18 +63,37 @@ export class Ui {
     this.panel.replaceChildren(...(el ? [el] : []));
     const s = this.panel.querySelector('[data-scroll]'); if (s) s.scrollTop = keep;
     this.toasts.classList.toggle('low', o === 'map');
-    show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu');
+    show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu' && !this.photo);
+    document.body.classList.toggle('no-cursor', this.clean && !o);
+    if (!o && this.clean) this.toasts.replaceChildren();
   }
   refreshPanels() { const o = this.g.overlay; if (o && o !== 'map') this.showOverlay(o); }
   setWaiting(on: boolean) { show(this.waiting, on); }
-  setBare(on: boolean) { this.root.classList.toggle('bare', on); }
+  setClean(on: boolean) {
+    this.clean = on; this.root.classList.toggle('bare', on); document.body.classList.toggle('no-cursor', on);
+    if (on) this.toasts.replaceChildren(); else this.flush();
+  }
+  /** The one line that is still shown when the interface goes away. */
+  farewell(text: string) { const e = h('div', { class: 'toast last', text }); this.toasts.replaceChildren(e); setTimeout(() => e.remove(), 1500); }
+  setPhoto(p: Photo | null) {
+    this.photo = !!p; show(this.photoLine, !!p?.line); show(this.hud.root, !p && this.g.mode === 'play' && !this.g.overlay);
+    if (p) this.toasts.replaceChildren();
+  }
+  saveFile(b: Blob, name: string) { saveFile(b, name); }
+  flash() { show(this.flashEl, false); void this.flashEl.offsetWidth; show(this.flashEl, true); setTimeout(() => show(this.flashEl, false), 420); }
+  private flush() { const l = this.later; this.later = []; l.forEach(([a, b]) => this.toast(a, b)); }
   setFps(on: boolean) { this.hud.setFps(on); }
   holoRect() { return this.hud.holoRect(); }
   saved() { this.hud.saved(); }
   hint() { this.hud.hint(); }
+  /** Canvas of the ship page, when it is open. */
+  preview() { return this.g.overlay === 'menu' ? this.panel.querySelector<HTMLCanvasElement>('canvas.preview') : null; }
   update(dt: number) { if (this.g.overlay === 'map') this.mapUi.update(); else if (this.g.overlay !== 'menu') this.hud.update(dt); }
 
   toast(text: string, o: ToastOpt = {}) {
+    // A clean screen stays clean; panels opened over it work as usual.
+    if (this.clean && !this.g.overlay && this.g.mode === 'play' && !this.photo) { if (o.important) this.later.push([text, o]); return; }
+    if (this.photo && !o.important) return;
     const e = h('div', { class: `toast ${o.cls ?? ''}` }, h('div', {}, text, o.small ? h('small', { text: o.small }) : null), o.action && btn(o.action[0], () => { o.action![1](); e.remove(); }, 'small'));
     this.toasts.append(e);
     while (this.toasts.childElementCount > 3) this.toasts.firstElementChild!.remove();

@@ -1,5 +1,6 @@
 import { KM_PER_LY } from '../space/units';
-import type { Name } from '../universe/types';
+import { isSuperHole } from '../universe/catalog';
+import type { Body, Name } from '../universe/types';
 import type { Strings } from './lang/en';
 
 export type Key = keyof Strings;
@@ -33,6 +34,13 @@ export function objName(n: Name): string {
   const [key, suffix = ''] = n.slice(1).split('|');
   return t((key.startsWith('type.') ? key : 'obj.' + key) as Key) + suffix;
 }
+
+/** Type of an object as the player sees it. */
+export const typeLabel = (o: { type: string; id: string; body?: Body }): string => {
+  if (isSuperHole(o)) return t('type.superHole');
+  if (o.type === 'blackHole' && o.body?.hole) return t(o.body.hole.disk ? 'type.blackHoleDisk' : 'type.blackHoleBare');
+  return t(('type.' + o.type) as Key);
+};
 
 // ---- Numbers and units ----
 export function num(x: number, digits = 3): string {

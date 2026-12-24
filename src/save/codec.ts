@@ -16,6 +16,8 @@ export interface SaveData {
   seed: number; generator: number; date: number;
   worldTime: number; playTime: number;
   loc: Loc; q: Quat; speed: number; limit: number;
+  /** Camera direction; absent in saves made by 1.0, where it was the same as the ship's. */
+  view?: Quat;
   orbit: OrbitData | null; target: string | null;
   route: { stops: string[]; index: number; auto: boolean };
   visited: [string, number][];
@@ -145,7 +147,7 @@ function readId(r: Reader, ctx: IdContext): string {
 }
 
 // ---- Record: tagged sections. Unknown tags are skipped, so later versions can add fields ----
-const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8 }
+const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8, view = 9 }
 
 export function encodeRecord(d: SaveData): Uint8Array {
   const out = new Writer();
@@ -159,6 +161,7 @@ export function encodeRecord(d: SaveData): Uint8Array {
   section(S.place, (w) => {
     w.int(d.loc.gal); w.str(d.loc.sys ?? ''); w.str(d.loc.body ?? ''); w.v3(d.loc.p); d.q.forEach((x) => w.f32(x)); w.f64(d.speed); w.u8(Math.round(d.limit * 200));
   });
+  if (d.view) section(S.view, (w) => d.view!.forEach((x) => w.f32(x)));
   if (d.kind === 'full') {
     if (d.orbit) section(S.orbit, (w, c) => { writeId(w, c, d.orbit!.id); w.f64(d.orbit!.r); w.f64(d.orbit!.want); w.v3(d.orbit!.n); });
     if (d.target) section(S.target, (w, c) => writeId(w, c, d.target!));
@@ -191,6 +194,12 @@ export function decodeRecord(b: Uint8Array): SaveData {
       case S.place: {
         const gal = s.int(), sys = s.str() || null, body = s.str() || null, p = s.v3();
         d.loc = { gal, sys, body, p }; d.q = [s.f32(), s.f32(), s.f32(), s.f32()]; d.speed = s.f64(); d.limit = Math.min(1, s.u8() / 200);
+        break;
+      }
+      case S.view: {
+        const v: Quat = [s.f32(), s.f32(), s.f32(), s.f32()];
+        if (Math.abs(Math.hypot(...v) - 1) > 0.05) throw new SaveError('corrupt');
+        d.view = v;
         break;
       }
       case S.orbit: d.orbit = { id: readId(s, c), r: s.f64(), want: s.f64(), n: s.v3() }; break;

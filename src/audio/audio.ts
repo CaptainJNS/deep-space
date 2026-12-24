@@ -1,6 +1,6 @@
 import { Conductor } from './conductor';
 import { Effects, type Cue } from './effects';
-import { gain, impulse } from './instruments';
+import { gain, impulse, stereo } from './instruments';
 import { CALM_SPACE, type Situation } from './situation';
 
 /** Mixer shared by the live game and the offline test. */
@@ -11,9 +11,9 @@ export function buildMix(ctx: BaseAudioContext, rnd: () => number = Math.random)
   const music = gain(ctx, 1, master), fx = gain(ctx, 1, master);
   // One reverb for everything; each bus has its own send so that volumes stay independent.
   const conv = ctx.createConvolver(); conv.buffer = impulse(ctx, 4.2, 1.6, rnd); conv.connect(gain(ctx, 1.6, master));
-  const wet = gain(ctx, 1, conv), wetFx = gain(ctx, 1, conv);
+  stereo(conv); const wet = stereo(gain(ctx, 1, conv)), wetFx = stereo(gain(ctx, 1, conv));
   const echo = ctx.createDelay(2), fb = gain(ctx, 0.42), tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2300;
-  echo.delayTime.value = 0.43; echo.connect(tone); tone.connect(fb); fb.connect(echo); tone.connect(gain(ctx, 0.5, music)); tone.connect(gain(ctx, 0.3, wet));
+  stereo(echo); stereo(tone); echo.delayTime.value = 0.43; echo.connect(tone); tone.connect(fb); fb.connect(echo); tone.connect(gain(ctx, 0.5, music)); tone.connect(gain(ctx, 0.3, wet));
   return { master, music, fx, wet, wetFx, conductor: new Conductor(ctx, music, wet, echo, rnd), effects: new Effects(ctx, fx, wetFx, rnd) };
 }
 
@@ -40,9 +40,11 @@ export class GameAudio {
     // Hidden tabs run timers once a second.
     m.conductor.update(c.currentTime, this.situation, document.hidden ? 1.6 : 0.25);
   }
-  setSituation(s: Situation, power: number) {
-    this.situation = s; this.power = power;
-    if (this.ctx && this.mix) this.mix.effects.update(this.ctx.currentTime, this.power * this.gate, s.warp * this.gate, s.wormhole * this.gate);
+  setSituation(s: Situation, power: number, rumble = 0) {
+    // The flash is given as time left; the score needs the moment on its own clock, minus the delay of the speakers.
+    const c = this.ctx, late = c ? c.outputLatency || c.baseLatency || 0 : 0;
+    this.situation = c && s.flash ? { ...s, flash: { period: s.flash.period, at: c.currentTime + s.flash.at - late } } : s; this.power = power;
+    if (this.ctx && this.mix) this.mix.effects.update(this.ctx.currentTime, this.power * this.gate, s.warp * this.gate, s.wormhole * this.gate, rumble * this.gate);
   }
   volumes(music: number, fx: number) { this.vol = { music, fx }; this.apply(0.08); }
   /** The menu keeps the music playing at a lower volume and silences the ship. */

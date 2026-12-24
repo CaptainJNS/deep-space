@@ -1,9 +1,9 @@
 import type { FlightInput } from '../flight/sim';
 
-export type Action = 'lock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'view' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal';
+export type Action = 'lock' | 'pick' | 'unlock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'photo' | 'ship' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal';
 /** Keys are identified by physical position, so any keyboard layout works. */
 export const BINDINGS: Record<string, Action> = {
-  KeyF: 'lock', KeyO: 'orbit', KeyG: 'autopilot', KeyM: 'map', KeyR: 'routes', KeyV: 'view', KeyH: 'hide',
+  KeyF: 'lock', KeyO: 'orbit', KeyG: 'autopilot', KeyM: 'map', KeyR: 'routes', KeyC: 'photo', KeyV: 'ship', KeyH: 'hide',
   Enter: 'fullscreen', NumpadEnter: 'fullscreen', Escape: 'escape', KeyP: 'menu', KeyJ: 'journal',
 };
 const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown']);
@@ -16,7 +16,7 @@ const isTyping = (t: EventTarget | null) => {
 };
 
 export class Input {
-  onAction: (a: Action, e: KeyboardEvent) => void = () => {};
+  onAction: (a: Action, e: Event) => void = () => {};
   /** Wheel notches and arrow steps go here while the map or a panel is open. */
   onSteps: ((n: number) => boolean) | null = null;
   onCapture: (on: boolean) => void = () => {};
@@ -25,7 +25,7 @@ export class Input {
   private dx = 0; private dy = 0; private steps = 0;
   private held: Record<string, number> = {};
   captured = false;
-  private dragging = false;
+  private dragging = false; private dragged = 0;
   private noLock = false;
 
   constructor(private canvas: HTMLElement) {
@@ -52,10 +52,21 @@ export class Input {
       this.addSteps(-Math.max(-3, Math.min(3, n)));
     }, { passive: true });
     window.addEventListener('mousemove', (e) => {
-      if (this.captured || this.dragging) { this.dx += e.movementX; this.dy += e.movementY; }
+      if (this.captured || this.dragging) { this.dx += e.movementX; this.dy += e.movementY; this.dragged += Math.abs(e.movementX) + Math.abs(e.movementY); }
     });
-    canvas.addEventListener('mousedown', () => { if (this.noLock) this.dragging = true; });
-    window.addEventListener('mouseup', () => { this.dragging = false; });
+    // Left button locks the object under the reticle, right button drops the lock. The click that returns the cursor to the game does neither.
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.captured) return;
+      if (e.button === 2) this.onAction('unlock', e);
+      if (e.button !== 0) return;
+      if (this.noLock) { this.dragging = true; this.dragged = 0; } else this.onAction('pick', e);
+    });
+    window.addEventListener('mouseup', (e) => {
+      // Without a captured cursor the left button also turns the view: only a click in place counts.
+      if (e.button === 0 && this.dragging && this.dragged < 5) this.onAction('pick', e);
+      this.dragging = false;
+    });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       const on = document.pointerLockElement === canvas;
       if (on !== this.captured) { this.captured = on; if (!on) { this.keys.clear(); this.held = {}; } this.onCapture(on); }
@@ -93,7 +104,8 @@ export class Input {
   poll(dt: number): FlightInput {
     for (const [code, dir] of [['ArrowUp', 1], ['ArrowDown', -1]] as const) {
       if (!this.keys.has(code)) continue;
-      const t = (this.held[code] = (this.held[code] ?? 0) + dt);
+      // The frame in which the key went down does not count: it may be a long one.
+      const t = (this.held[code] = code in this.held ? this.held[code] + dt : 0);
       if (t > HOLD_DELAY) this.addSteps(dir * HOLD_RATE * dt);
     }
     const k = (c: string) => this.keys.has(c), s = 0.0016 * this.sensitivity;

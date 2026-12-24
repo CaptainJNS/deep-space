@@ -1,14 +1,15 @@
 import { len } from '../core/math';
 import { findRoutes, describeStops } from '../navigation/route';
-import { fmtDate, fmtDist, fmtTime, LANGS, lang, num, objName, t, type Key } from '../i18n/i18n';
+import { fmtDate, fmtDist, fmtTime, LANGS, lang, num, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import type { Game } from '../game';
 import { PRESET_NAMES } from '../render/presets';
+import { SHIP_IDS } from '../render/ships';
 import { decodeCode, MAX_CODE_CHARS, SaveError, type SaveData } from '../save/codec';
-import { SEARCH_TYPES, type Query } from '../universe/catalog';
+import { searchTypes, type Query } from '../universe/catalog';
 import { MEGA_TYPES } from '../universe/types';
 import { btn, h, setText } from './dom';
 
-type MenuTab = 'saves' | 'graphics' | 'sound' | 'controls' | 'language';
+type MenuTab = 'saves' | 'ship' | 'graphics' | 'sound' | 'controls' | 'language';
 
 export function langChips(g: Game): HTMLElement {
   return h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...Object.entries(LANGS).map(([k, d]) =>
@@ -50,14 +51,14 @@ export class Menu {
   private tab: MenuTab = 'saves';
   constructor(private g: Game) {}
   render(): HTMLElement {
-    const g = this.g, tabs: MenuTab[] = ['saves', 'graphics', 'sound', 'controls', 'language'];
+    const g = this.g, tabs: MenuTab[] = ['saves', 'ship', 'graphics', 'sound', 'controls', 'language'];
     const pane = h('div', { class: 'pane', attr: { 'data-scroll': '', role: 'tabpanel' } }, this[this.tab]());
     return h('div', { class: 'veil menu' }, h('div', { class: 'sheet', attr: { role: 'dialog', 'aria-label': t('menu.title') } },
       h('nav', { attr: { role: 'tablist' } }, h('h2', { text: t('menu.title') }),
         ...tabs.map((k) => h('button', { class: 'tab', text: t(('menu.' + k) as Key), attr: { type: 'button', role: 'tab', 'aria-selected': String(k === this.tab) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } })),
         h('button', { class: 'tab', text: t('menu.journal'), attr: { type: 'button' }, on: { click: () => g.open('journal') } }),
         h('div', { class: 'gap' }),
-        btn(t(document.fullscreenElement ? 'menu.exitFull' : 'start.fullscreen'), () => void g.fullscreen()), btn(t('menu.quit'), () => g.toStart()), btn(t('menu.resume'), () => g.closeOverlay(), 'main')), pane));
+        btn(t(document.fullscreenElement ? 'menu.exitFull' : 'start.fullscreen'), () => void g.fullscreen()), btn(t('menu.clean'), () => { g.setClean(true); g.closeOverlay(); }), btn(t('menu.quit'), () => g.toStart()), btn(t('menu.resume'), () => g.closeOverlay(), 'main')), pane));
   }
   private saves(): HTMLElement {
     const g = this.g, area = h('textarea', { attr: { readonly: '', 'aria-label': t('save.code') } }), size = h('small'), short = h('textarea', { attr: { readonly: '', 'aria-label': t('save.short') } });
@@ -88,18 +89,27 @@ export class Menu {
       h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...PRESET_NAMES.map((p) => h('button', { class: 'chip', text: t(('gfx.' + p) as Key), attr: { type: 'button', role: 'radio', 'aria-checked': String(p === g.renderer.presetName) }, on: { click: () => run(() => g.setPreset(p, false)) } }))), note,
       this.toggle('autoPreset', 'gfx.auto', () => { if (g.settings.autoPreset) run(() => g.calibrate()); }), this.toggle('dynamic', 'gfx.dynamic'), this.range('bloom', 'gfx.bloom', 0, 2), this.toggle('grain', 'gfx.grain'), this.toggle('fps', 'gfx.fps'));
   }
+  /** The preview canvas is filled by the renderer every frame while this page is open. */
+  private ship(): HTMLElement {
+    const g = this.g, view = h('canvas', { class: 'preview', attr: { 'aria-label': t(`ship.${g.settings.ship}`), role: 'img' } }), cur = g.settings.ship;
+    return h('div', {}, h('h3', { text: t('ship.title') }), h('p', { text: t('ship.about') }), view,
+      h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...SHIP_IDS.map((id) => h('button', { class: 'chip', text: t(`ship.${id}`), attr: { type: 'button', role: 'radio', 'aria-checked': String(id === cur) }, on: { click: () => { g.setShip(id); g.ui.refreshPanels(); } } }))),
+      h('p', { class: 'below', text: t(`ship.${cur}About`) }));
+  }
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
   private controls() {
-    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 'o', 'g', 'm', 'r', 'j', 'v', 'h', 'enter', 'esc', 'p'];
-    return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'));
+    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p'];
+    return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'), h('h3', { text: t('photo.title') }), h('p', { text: t('photo.tip') }));
   }
   private language() { return h('div', {}, h('h3', { text: t('menu.language') }), langChips(this.g)); }
 }
 function download(code: string) {
-  const url = URL.createObjectURL(new Blob([code], { type: 'application/octet-stream' }));
   const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
-  const a = h('a', { attr: { href: url, download: `deep-space-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.dssave` } });
-  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  saveFile(new Blob([code], { type: 'application/octet-stream' }), `deep-space-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.dssave`);
+}
+export function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob), a = h('a', { attr: { href: url, download: name } });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 20000);
 }
 
 const typeName = (q: string) => t(('type.' + q) as Key);
@@ -112,19 +122,19 @@ export class RoutesPanel {
     const skip = h('input', { attr: { type: 'checkbox', id: 'r-skip' } }); skip.checked = this.skip;
     skip.addEventListener('change', () => { this.skip = skip.checked; g.ui.refreshPanels(); });
     const options = findRoutes(sim, this.query, this.skip), finds = (MEGA_TYPES as readonly string[]).includes(this.query) || this.query === 'wormhole';
-    const list = options.length ? options.map((o) => h('div', { class: 'opt' }, h('div', {}, h('b', { text: t(('route.' + o.kind) as Key) }), h('small', { text: o.stops.map((s) => objName(s.name)).join(', ') }), h('small', { text: t('route.total', { d: fmtDist(o.km), t: fmtTime(o.seconds) }) })),
+    const list = options.length ? options.map((o) => h('div', { class: 'opt' }, h('div', {}, h('b', { text: t(('route.' + o.kind) as Key) }), h('small', { text: o.stops.map((s) => objName(s.name) + (this.query === 'blackHole' ? ` (${typeLabel(sim.cat.resolve(s.id) ?? s).toLowerCase()})` : '')).join(', ') }), h('small', { text: t('route.total', { d: fmtDist(o.km), t: fmtTime(o.seconds) }) })),
       btn(t('route.use'), () => { g.autopilot.stop(); route.set(o.stops.map((s) => s.id)); g.setTarget(route.current); g.ui.refreshPanels(); }, 'small')))
       : [h('p', { text: t(finds ? 'route.noneFinds' : 'route.none') })];
 
     const stops = route.stops.map((id) => sim.cat.lookup(id)), ok = stops.filter((o) => o !== null);
     const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true);
     const mine = stops.map((o, i) => o && h('div', { class: `stop ${i < route.index ? 'past' : i === route.index ? 'now' : ''}` }, h('span', { text: String(i + 1) }),
-      h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeName(o.type)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` })),
+      h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeLabel(o)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` })),
       h('div', { class: 'btns' }, ...([['↑', 'route.up', () => route.move(i, -1)], ['↓', 'route.down', () => route.move(i, 1)], ['✕', 'route.remove', () => route.remove(i)]] as const).map(([s, l, f]) =>
         h('button', { class: 'btn icon', text: s, attr: { type: 'button', 'aria-label': t(l), title: t(l) }, on: { click: () => { f(); g.ui.refreshPanels(); } } })))));
     return h('div', { class: 'side wide', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('route.title') } },
       h('header', {}, h('h2', { text: t('route.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
-      h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...SEARCH_TYPES.map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
+      h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...searchTypes(sim.cat).map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
       h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list),
       h('div', {}, h('h3', { text: t('route.mine') }), ...(mine.length ? mine : [h('p', { text: t('route.empty') })]),
       mine.length > 0 && h('div', {}, h('div', { class: 'dialog-line row' }, btn(t(g.autopilot.active ? 'route.stop' : 'route.start'), () => { g.toggleAutopilot(); if (g.autopilot.active) g.closeOverlay(); }, 'main'), btn(t('route.clear'), () => { g.autopilot.stop(); route.clear(); g.ui.refreshPanels(); })), h('p', { text: t('route.follow') }))));
@@ -142,8 +152,8 @@ export class JournalPanel {
       const other = link ? cat.lookup(link.split('#')[0] + '#0') : null;
       const j = g.journal.find((x) => x.id === id);
       return h('div', { class: `entry ${find ? 'find' : ''}` }, h('div', {}, h('b', { text: objName(o.name) }),
-        h('small', { text: [find && star ? objName(star.name) : typeName(o.type), fmtDist(len(g.sim.relTo(o))), j ? fmtDate(j.date) : ''].filter(Boolean).join(' · ') }),
-        find && h('p', { text: t(('about.' + o.type) as Key) }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeName(other.type)}` }) })),
+        h('small', { text: [find && star ? objName(star.name) : typeLabel(o), fmtDist(len(g.sim.relTo(o))), j ? fmtDate(j.date) : ''].filter(Boolean).join(' · ') }),
+        find && h('p', { text: t(('about.' + o.type) as Key) }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeLabel(other)}` }) })),
       btn(t('map.setTarget'), () => { g.setTarget(id); g.closeOverlay(); }, 'small'));
     };
     const fill = () => {
@@ -153,7 +163,7 @@ export class JournalPanel {
       for (const id of ids) {
         if (rows.length >= 150) break;
         const o = cat.lookup(id);
-        if (!o || (f && !`${objName(o.name)} ${typeName(o.type)}`.toLowerCase().includes(f))) continue;
+        if (!o || (f && !`${objName(o.name)} ${typeLabel(o)}`.toLowerCase().includes(f))) continue;
         const e = line(id, this.tab === 'finds'); if (e) rows.push(e);
       }
       box.replaceChildren(...(rows.length ? rows : [h('p', { text: t(this.tab === 'finds' ? 'journal.emptyFinds' : 'journal.emptyVisited') })]));

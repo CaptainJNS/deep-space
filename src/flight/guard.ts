@@ -78,7 +78,8 @@ export function dangerPhase(c: Contact | null, vin: number, pushing: boolean): D
   const x = c.d / c.scale;
   if (x < 0.02 && pushing) return 'lockout';
   if (x < 0.22 && vin > 0) return 'intercept';
-  if (x < 0.75 && vin > 0 && c.d / Math.max(vin, 1e-6) < 12) return 'warning';
+  // The warning belongs to the boundary, not to the disk around a black hole.
+  if (x < (c.body.hole ? 0.4 : 0.75) && vin > 0 && c.d / Math.max(vin, 1e-6) < 12) return 'warning';
   return 'none';
 }
 

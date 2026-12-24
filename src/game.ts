@@ -1,16 +1,22 @@
-import { clamp, dot, len, mul, qRot, smooth, type V3 } from './core/math';
+import { add, clamp, dot, len, mul, qAxis, qFwd, qMul, qNorm, qRot, smooth, sub, type Quat, type V3 } from './core/math';
 import { Autopilot } from './autopilot/autopilot';
 import { GameAudio } from './audio/audio';
 import type { Situation } from './audio/situation';
+import { hashStr } from './core/rng';
 import { NO_INPUT, Sim, type FlightInput } from './flight/sim';
 import { placeAtStart } from './flight/start';
 import { OrbitState, TunnelState, WarpState } from './flight/states';
-import { objName, setLang, t, fmtDist } from './i18n/i18n';
+import { objName, setLang, t, typeLabel } from './i18n/i18n';
 import { Input, type Action } from './input/input';
 import { MapView } from './navigation/map';
 import { Route } from './navigation/route';
 import { installPortals } from './portals/portals';
-import { CameraRig } from './render/camera';
+import { CameraRig, HullMotion } from './render/camera';
+import { SHIP_KM } from './render/ship';
+import type { ShipId } from './render/ships';
+import { openDurable } from './save/durable';
+import { boundaryDistance, diskAt, flashOf } from './universe/shapes';
+import { systemKm } from './space/frames';
 import { guessPreset, PRESET_NAMES, type PresetName } from './render/presets';
 import { SpaceRenderer } from './render/renderer';
 import { SaveManager, type Store } from './save/autosave';
@@ -18,14 +24,17 @@ import { encodeCode, type SaveData } from './save/codec';
 import { capture, reset, type Game as Progress } from './save/progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { galaxyLy } from './space/frames';
+import type { CameraPose } from './render/renderer';
 import { KM_PER_LY } from './space/units';
-import { Catalog } from './universe/catalog';
+import { Catalog, isSuperHole, secretsFound } from './universe/catalog';
 import { getGalaxy } from './universe/galaxies';
 import { dsosNear, findStar } from './universe/stars';
-import type { Obj, StarRec } from './universe/types';
+import type { Body, Obj, StarRec } from './universe/types';
 import { Ui } from './ui/ui';
 import { Pool } from './worker/pool';
 
+/** A frozen moment with a free camera. */
+export interface Photo { q: Quat; dist: number; ship: boolean; line: boolean; busy: boolean }
 export type Overlay = null | 'menu' | 'map' | 'routes' | 'journal';
 
 function storage(): Store | null {
@@ -51,8 +60,15 @@ export class Game implements Progress {
   overlay: Overlay = null;
   /** The cursor is free and the "click to continue" prompt is shown. */
   waiting = false;
+  /** Clean screen: nothing but the world. */
   hudHidden = false;
+  photo: Photo | null = null;
+  readonly hull = new HullMotion();
+  /** Position in an accretion disk, for shaking, sound and light. */
+  disk = { gas: 0, deep: 0 };
   hover: Obj | null = null;
+  /** Object that leads the music. */
+  private leader = '';
   boosting = false;
   private time = 0; private last = 0; private slow = 0; private startYaw = 0;
   private releasing = false;
@@ -63,8 +79,8 @@ export class Game implements Progress {
   constructor(canvas: HTMLCanvasElement, root: HTMLElement) {
     setLang(this.settings.lang);
     placeAtStart(this.sim); installPortals(this.sim);
-    this.saves = new SaveManager(this, storage());
-    this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset);
+    this.saves = new SaveManager(this, storage(), undefined, openDurable());
+    this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.settings.ship);
     this.input = new Input(canvas);
     this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route);
     this.ui = new Ui(root, this);
@@ -77,9 +93,10 @@ export class Game implements Progress {
     if (this.settings.preset !== this.renderer.presetName) this.renderer.preparePreset(this.settings.preset);
     this.resize();
     await this.renderer.init((x) => this.ui.progress(x * 0.9));
+    await this.saves.prepare();
     const best = this.saves.newest();
     if (best) { try { this.saves.load(best.data); } catch { reset(this); } }
-    this.rig.cockpit = false; this.rig.snap(this.sim);
+    this.rig.snap(this.sim, best?.data.view);
     if (this.settings.autoPreset) await this.calibrate();
     this.ui.progress(1);
     this.mode = 'start';
@@ -108,7 +125,7 @@ export class Game implements Progress {
     const cost = (): number => {
       const gl = this.renderer.gl.getContext(), px = new Uint8Array(4), run = (n: number) => {
         const t0 = performance.now();
-        for (let i = 0; i < n; i++) { this.draw(1 / 60, NO_INPUT); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+        for (let i = 0; i < n; i++) { this.draw(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
         return (performance.now() - t0) / n;
       };
       if (run(2) > 60) return 60;
@@ -124,6 +141,7 @@ export class Game implements Progress {
     }
     this.settings.preset = PRESET_NAMES[i]; saveSettings(this.settings);
   }
+  setShip(id: ShipId) { this.settings.ship = id; saveSettings(this.settings); this.renderer.setShip(id); }
   setLanguage(code: string) { this.settings.lang = code; saveSettings(this.settings); setLang(code); }
 
   // ---- Starting and stopping ----
@@ -131,7 +149,7 @@ export class Game implements Progress {
   play(fresh: boolean) {
     this.audio.start();
     if (fresh) { reset(this); this.saves.stable.reset(); this.rig.snap(this.sim); }
-    this.mode = 'play'; this.rig.cockpit = this.settings.cockpit;
+    this.mode = 'play'; this.setClean(false); this.photo = null; this.hull.reset();
     this.saves.start(); this.saves.save();
     this.ui.hideStart();
     this.overlay = null; this.resume();
@@ -143,13 +161,14 @@ export class Game implements Progress {
   }
   private setWaiting(w: boolean) {
     this.waiting = w && this.mode === 'play' && !this.overlay;
-    this.sim.halt = this.mode === 'play' && (this.waiting || (!!this.overlay && this.overlay !== 'menu'));
+    this.sim.halt = this.mode === 'play' && (this.waiting || (!!this.overlay && this.overlay !== 'menu')) && !this.photo;
     this.ui.setWaiting(this.waiting);
-    this.audio.setMode(this.mode === 'play' && this.overlay !== 'menu');
+    this.audio.setMode(this.mode === 'play' && this.overlay !== 'menu' && !this.photo);
   }
   toStart() { this.saves.save(); this.closeOverlay(false); this.mode = 'start'; this.input.release(); this.setWaiting(false); this.ui.showStart(this.saves.newest()?.data ?? null); }
   open(o: Exclude<Overlay, null>) {
     if (this.mode !== 'play') return;
+    if (this.photo) this.leavePhoto();
     if (this.overlay === o) { this.closeOverlay(); return; }
     this.overlay = o; this.releasing = true; this.input.release(); this.releasing = false;
     if (o === 'map') { this.map.open(); if (!this.map.selected) this.map.selected = this.sim.target; }
@@ -162,6 +181,51 @@ export class Game implements Progress {
     this.overlay = null; this.input.onSteps = null; this.ui.showOverlay(null);
     if (capture) this.resume(); else this.setWaiting(false);
   }
+  /** Hides or shows the whole interface. Messages that matter wait until it is back. */
+  setClean(on: boolean) { this.hudHidden = on; this.ui.setClean(on); }
+
+  // ---- Photo mode ----
+  private enterPhoto() {
+    const { sim } = this;
+    if (sim.state instanceof TunnelState) { this.ui.toast(t('msg.photoTunnel')); this.audio.cue('error'); return; }
+    this.photo = { q: [...this.rig.q], dist: 1.5, ship: true, line: !this.hudHidden, busy: false };
+    this.setWaiting(false); this.ui.setPhoto(this.photo); this.lastWarp = true;
+  }
+  private leavePhoto() { this.photo = null; this.lastWarp = true; this.ui.setPhoto(null); this.setWaiting(this.waiting); }
+  private photoOffset(): V3 {
+    const p = this.photo!, { sim } = this, dir = qRot(p.q, [0, 0.196, 0.98]), me = systemPos(sim);
+    // Pull the camera in when a planet, a star or an asteroid is in the way.
+    const free = (d: number) => {
+      const o = mul(dir, d * SHIP_KM);
+      return sim.contacts.every((c) => boundaryDistance(c.body, add(c.rel, o), sim.t) > -1e-3 * c.scale) && sim.rocks.every((r) => len(sub(add(me, o), r.p)) > r.r * 1.12 + 0.02);
+    };
+    let d = 0.9;
+    for (let i = 1; i <= 40; i++) { const x = 0.9 + ((p.dist - 0.9) * i) / 40; if (!free(x)) break; d = x; }
+    return mul(dir, d);
+  }
+  private photoInput(input: FlightInput, dt: number) {
+    const p = this.photo!;
+    p.q = qNorm(qMul(p.q, qMul(qMul(qAxis([0, 1, 0], input.yaw), qAxis([1, 0, 0], input.pitch)), qAxis([0, 0, 1], input.roll * 0.9 * dt))));
+    if (input.steps) p.dist = clamp(p.dist * Math.pow(0.9, input.steps), 0.9, 60);
+    if (input.warp && !this.lastWarp) void this.shoot();
+    this.lastWarp = input.warp;
+  }
+  private drawPhoto() { this.renderer.render(this.sim, { q: this.photo!.q, off: this.photoOffset(), shipQ: this.sim.q, fov: 60, hull: this.hull }, 0, this.time, { ship: this.photo!.ship }); }
+  /** Saves the frame as a PNG at the full resolution of the screen. */
+  async shoot(): Promise<Blob | null> {
+    const p = this.photo;
+    if (!p || p.busy) return null;
+    p.busy = true;
+    try {
+      const blob = await this.renderer.capture(() => this.drawPhoto());
+      const d = new Date(), z = (n: number) => String(n).padStart(2, '0');
+      const name = `deep-space_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.png`;
+      this.ui.saveFile(blob, name); this.ui.flash(); this.audio.cue('shutter');
+      if (!this.settings.photoTip) { this.settings.photoTip = true; saveSettings(this.settings); this.ui.toast(t('photo.tip'), { ms: 12000, important: true }); }
+      return blob;
+    } catch { this.ui.toast(t('msg.photoFailed'), { important: true }); this.audio.cue('error'); return null; } finally { p.busy = false; }
+  }
+
   async fullscreen() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -188,8 +252,11 @@ export class Game implements Progress {
     e.on('discovered', ({ id }) => {
       if (this.journal.some((j) => j.id === id)) return;
       const o = sim.cat.lookup(id); if (!o) return;
+      const known = secretsFound(sim.cat).filter((x) => sim.cat.resolve(id)?.type === x && !this.journal.some((j) => sim.cat.resolve(j.id)?.type === x));
       this.journal.push({ id, play: Math.round(sim.playTime), date: Date.now() });
       ui.toast(t('msg.discovered', { name: objName(o.name) }), { cls: 'find', small: t('msg.discoveredHint'), ms: 7000 }); audio.cue('discover'); this.saves.save();
+      for (const k of known) ui.toast(t('msg.category', { name: t(('type.' + k) as never) }), { ms: 7000 });
+      ui.refreshPanels();
     });
     e.on('danger', ({ phase }) => { if (phase !== 'none') audio.cue(phase); });
     e.on('enteredGalaxy', ({ gal }) => { const g = getGalaxy(gal); if (g) ui.toast(t('msg.newGalaxy', { name: objName(g.name) })); });
@@ -199,8 +266,8 @@ export class Game implements Progress {
     e.on('autopilotOff', () => { ui.toast(t(this.route.done ? 'msg.routeDone' : 'msg.autoOff')); audio.cue(this.route.done ? 'arrive' : 'off'); ui.refreshPanels(); });
     e.on('visited', () => ui.refreshPanels());
     this.saves.events.on('saved', () => ui.saved());
-    this.saves.events.on('failed', () => ui.toast(t('msg.saveFailed'), { ms: 20000, action: [t('msg.copyCode'), () => void this.copyCode('full')] }));
-    this.saves.events.on('otherTab', ({ active }) => { if (active) ui.toast(t('msg.otherTab'), { ms: 9000 }); });
+    this.saves.events.on('failed', () => ui.toast(t('msg.saveFailed'), { ms: 20000, important: true, action: [t('msg.copyCode'), () => void this.copyCode('full')] }));
+    this.saves.events.on('otherTab', ({ active }) => { if (active) ui.toast(t('msg.otherTab'), { ms: 9000, important: true }); });
   }
   private action(a: Action) {
     const { sim, ui, audio } = this;
@@ -211,10 +278,19 @@ export class Game implements Progress {
       if (this.overlay && !document.fullscreenElement) this.closeOverlay();
       return;
     }
+    if (this.photo) {
+      if (a === 'photo') this.leavePhoto();
+      else if (a === 'ship') this.photo.ship = !this.photo.ship;
+      else if (a === 'hide') { this.photo.line = !this.photo.line; ui.setPhoto(this.photo); }
+      else if (a === 'menu') this.open('menu');
+      return;
+    }
     if (a === 'menu' || a === 'map' || a === 'routes' || a === 'journal') { this.open(a); return; }
     if (this.overlay && a !== 'autopilot') return;
     switch (a) {
       case 'lock': this.lock(); break;
+      case 'pick': this.lock(false); break;
+      case 'unlock': if (sim.target) this.unlock(); break;
       case 'orbit': {
         if (sim.state instanceof TunnelState) break;
         if (sim.state instanceof OrbitState) { this.autopilot.stop(); sim.state.leave(sim); audio.cue('off'); break; }
@@ -224,8 +300,8 @@ export class Game implements Progress {
         break;
       }
       case 'autopilot': this.toggleAutopilot(); break;
-      case 'view': this.rig.cockpit = !this.rig.cockpit; this.settings.cockpit = this.rig.cockpit; saveSettings(this.settings); ui.toast(t(this.rig.cockpit ? 'msg.viewCockpit' : 'msg.viewThird')); break;
-      case 'hide': this.hudHidden = !this.hudHidden; ui.setBare(this.hudHidden); if (this.hudHidden) ui.toast(t('msg.uiHidden')); break;
+      case 'photo': if (!this.waiting) this.enterPhoto(); break;
+      case 'hide': this.setClean(!this.hudHidden); if (this.hudHidden) ui.farewell(t('msg.uiHidden')); break;
     }
   }
   toggleAutopilot() {
@@ -242,12 +318,14 @@ export class Game implements Progress {
     if (o) this.audio.cue('target');
     this.ui.hint();
   }
-  private lock() {
+  /** F also drops the lock when used again; the mouse has a separate button for that. */
+  private lock(toggle = true) {
     const o = this.aim(0.05);
     if (o && o.id !== this.sim.target) this.setTarget(o.id);
-    else if (this.sim.target) { this.sim.setTarget(null); this.ui.toast(t('msg.targetOff')); }
-    else { this.ui.toast(t('msg.noTarget')); this.audio.cue('error'); }
+    else if (toggle && this.sim.target) this.unlock();
+    else if (!o) { this.ui.toast(t('msg.noTarget')); this.audio.cue('error'); }
   }
+  private unlock() { this.sim.setTarget(null); this.ui.toast(t('msg.targetOff')); }
   /** What O should circle: the target, or the nearest object. */
   private orbitCandidate(): string | null {
     const { sim } = this;
@@ -264,11 +342,8 @@ export class Game implements Progress {
     }
     return null;
   }
-  /** Direction the player is pointing at: the nose, or the centre of the screen while looking around in orbit. */
-  aimDir(): V3 {
-    if (this.sim.state instanceof OrbitState && this.sim.state.settled) { const q = this.renderer.camera.quaternion; return qRot([q.x, q.y, q.z, q.w], [0, 0, -1]); }
-    return this.sim.fwd;
-  }
+  /** Direction the player is pointing at: the centre of the screen. */
+  aimDir(): V3 { return qFwd(this.rig.q); }
   private aim(angle: number): Obj | null {
     const { sim } = this, dir = this.aimDir(), list: StarRec[] = [], f = this.renderer.bg.stars.field;
     if (f && f.gal === sim.loc.gal && sim.loc.gal >= 0) {
@@ -289,8 +364,8 @@ export class Game implements Progress {
     if (loc.sys) {
       const sys = cat.system(loc.sys), star = sys?.bodies[0], b = loc.body ? cat.lookup(`${loc.sys}#${loc.body}`) : null;
       const sn = star ? objName(star.name) : '';
-      if (b && b.key !== '0') return { main: objName(b.name), sub: `${t(('type.' + b.type) as never)} · ${sn} · ${gal}` };
-      return { main: sn, sub: `${star ? t(('type.' + star.type) as never) : ''} · ${gal}` };
+      if (b && b.key !== '0') return { main: objName(b.name), sub: `${typeLabel(b)} · ${sn} · ${gal}` };
+      return { main: sn, sub: `${star ? typeLabel({ id: star.id, type: star.type, body: star }) : ''} · ${gal}` };
     }
     const d = dsosNear(g, loc.p, 100).find((x) => dist3(x.pos, loc.p) < x.radius * 1.6);
     return d ? { main: objName(d.name), sub: `${t(('type.' + d.type) as never)} · ${gal}` } : { main: gal, sub: t('hud.interstellar') };
@@ -306,7 +381,7 @@ export class Game implements Progress {
   load(d: SaveData) {
     const wasPlaying = this.mode === 'play';
     const { relocated } = this.saves.load(d);
-    this.rig.snap(this.sim); this.map.selected = null;
+    this.rig.snap(this.sim, d.view); this.hull.reset(); this.map.selected = null;
     if (!wasPlaying) this.play(false); else { this.saves.save(); this.closeOverlay(); }
     this.ui.toast(t(relocated ? 'msg.relocated' : 'msg.loaded'), { ms: 9000, action: [t('msg.undo'), () => this.undoLoad()] });
   }
@@ -319,15 +394,18 @@ export class Game implements Progress {
     this.last = now;
     if (real <= 0) return;
     const input = this.input.poll(dt);
+    if (this.photo && !this.waiting) this.photoInput(input, dt);
     this.advance(dt, real, input);
-    this.draw(dt, input);
+    this.draw(dt);
     this.pace(real);
   };
   /** Simulation part of a frame. */
   advance(dt: number, real: number, input: FlightInput) {
     const { sim } = this;
-    if (this.mode === 'play' && this.overlay !== 'menu') {
-      const active = !this.waiting && !this.overlay ? input : NO_INPUT;
+    if (this.mode === 'play' && this.overlay !== 'menu' && !this.photo) {
+      const free = !this.waiting && !this.overlay;
+      this.rig.look(dt, free ? input : NO_INPUT);
+      const active = free ? { ...input, look: this.rig.q } : NO_INPUT;
       if (active.warp && !this.lastWarp && !this.autopilot.active && (sim.state.id === 'cruise' || sim.state.id === 'orbit')) {
         const here = sim.state instanceof OrbitState && sim.state.settled && sim.state.target === sim.target;
         if (here) this.ui.toast(t('msg.targetReached'));
@@ -340,27 +418,38 @@ export class Game implements Progress {
       sim.step(dt, active);
       if (before === 'warp' && sim.state.id === 'cruise') this.audio.cue('warpOut');
       this.boosting = active.boost && active.thrust;
+      this.hull.update(sim, dt, active);
+      const hole = sim.contacts.find((c) => c.body.hole);
+      this.disk = hole ? diskAt(hole.body, hole.rel, sim.t) : { gas: 0, deep: 0 };
     }
     if (this.mode === 'play') this.saves.tick(real);
     this.slow -= dt;
     if (this.slow <= 0) {
       this.slow = 0.12;
-      this.hover = this.mode === 'play' && !this.overlay && !this.waiting && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null;
-      this.audio.setSituation(this.situation(), this.power);
+      this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null;
+      this.audio.setSituation(this.situation(), this.power, this.disk.gas * (0.35 + 0.65 * this.disk.deep));
     }
     this.power = clamp(input.thrust ? 0.9 : 0.15 + 0.4 * smooth(0, 2, sim.speed / Math.max(sim.scale * 0.37, 1e-6)));
   }
   /** Picture part of a frame. */
-  draw(dt: number, input: FlightInput) {
+  draw(dt: number) {
     const { sim, renderer: r } = this;
+    if (this.photo && this.mode === 'play') { this.drawPhoto(); return; }
     this.time += dt;
-    const pose = this.rig.update(sim, dt, this.overlay || this.waiting ? NO_INPUT : input, this.mode === 'play' ? r.warpAmount : 0);
+    const preview = this.ui.preview();
+    if (preview) r.renderPreview(preview, this.time);
+    const flown = sim.state.id === 'warp' || this.autopilot.active || (sim.state instanceof OrbitState && !sim.state.settled);
+    const pose: CameraPose = { ...this.rig.update(sim, dt, this.mode === 'play' ? r.warpAmount : 0, flown), hull: this.hull };
+    if (this.mode === 'play' && this.disk.gas > 0.01) {
+      const a = this.disk.gas * (0.25 + 0.75 * this.disk.deep) * 0.006, T = this.time;
+      pose.q = qMul(pose.q, qMul(qAxis([1, 0, 0], a * (Math.sin(T * 31) + Math.sin(T * 47.3 + 1))), qAxis([0, 1, 0], a * (Math.sin(T * 37.7) + Math.sin(T * 53.1 + 2)))));
+    }
     if (this.mode !== 'play') {
       // The start screen slowly circles the ship.
       this.startYaw += dt * 0.035;
       const a = 0.55 + Math.sin(this.startYaw) * 0.5, s = Math.sin(a / 2), c = Math.cos(a / 2), q = sim.q;
       pose.q = [q[0] * c - q[2] * s, q[1] * c + q[3] * s, q[2] * c + q[0] * s, q[3] * c - q[1] * s];
-      pose.off = qRot(pose.q, [-0.42, 0.24, 1.7]); pose.cockpit = false;
+      pose.off = qRot(pose.q, [-0.42, 0.24, 1.7]);
     }
     r.render(sim, pose, dt, this.time, { ship: this.overlay !== 'map' });
     const w = window.innerWidth, h = window.innerHeight;
@@ -375,7 +464,7 @@ export class Game implements Progress {
   private pace(real: number) {
     this.fps += (1 / real - this.fps) * 0.06; this.worst += (real * 1000 - this.worst) * 0.08;
     const r = this.renderer;
-    if (!this.settings.dynamic || document.hidden || this.mode !== 'play') return;
+    if (!this.settings.dynamic || document.hidden || this.mode !== 'play' || this.photo) return;
     if (this.worst > 18.6) { this.lowFor += real; this.highFor = 0; } else { this.lowFor = 0; this.highFor += real; }
     if (this.lowFor > 0.9) {
       this.lowFor = 0;
@@ -390,11 +479,19 @@ export class Game implements Progress {
 
   /** Describes the scene for the music. Nothing undiscovered is ever mentioned. */
   situation(): Situation {
-    const { sim } = this, st = sim.state, f = sim.fwd;
-    const m: { kind: Situation['kind']; near: number; size: number; score: number } = { kind: 'void', near: 0, size: 0, score: 0 };
+    const { sim } = this, st = sim.state, f = this.aimDir();
+    type Seen = { id: string; kind: Situation['kind']; seed: number; near: number; size: number; score: number; body?: Body };
+    const none: Seen = { id: '', kind: 'void', seed: 0, near: 0, size: 0, score: 0 };
+    let first = none, second = none;
     const see = (o: Obj, d: number, arrive: number) => {
-      const n = clamp((arrive * 1.6) / Math.max(d, 1)), c = d > 0 ? dot(f, mul(sim.relTo(o), 1 / d)) : 1, w = n * (0.35 + 0.65 * smooth(-0.2, 0.6, c));
-      if (w > m.score && n > 0.012) { m.score = w; m.kind = o.type; m.near = Math.sqrt(n); m.size = clamp((Math.log10(Math.max(o.radius, 1)) - 2.5) / 5.5); }
+      const n = clamp((arrive * 1.6) / Math.max(d, 1));
+      if (n <= 0.012) return;
+      const c = d > 0 ? dot(f, mul(sim.relTo(o), 1 / d)) : 1, size = clamp((Math.log10(Math.max(o.radius, 1)) - 2.5) / 5.5);
+      // The closer, larger and better visible object leads; the present leader is not given up for a trifle.
+      const score = n * (0.35 + 0.65 * smooth(-0.2, 0.6, c)) * (0.75 + 0.5 * size) * (o.id === this.leader ? 1.3 : 1);
+      const kind = isSuperHole(o) ? 'superHole' : o.type, big = kind === 'blackHole' || kind === 'superHole' || kind === 'quasar';
+      const e: Seen = { id: o.id, kind, seed: hashStr(o.id), near: Math.sqrt(n), size: kind === 'galaxy' ? 1 : big ? Math.max(size, 0.8) : size, score, body: o.body };
+      if (score > first.score) { second = first; first = e; } else if (score > second.score) second = e;
     };
     const orbit = st instanceof OrbitState ? st : null, sys = sim.system;
     if (sys) for (const b of sys.bodies) { if (!sim.cat.isVisible(b)) continue; const o = sim.cat.bodyObj(sys, b); see(o, len(sim.relTo(o)), b.belt ? b.belt.width : b.arrive); }
@@ -403,15 +500,17 @@ export class Game implements Progress {
       for (const d of dsosNear(g, sim.loc.p, 150)) { const o = sim.cat.dsoObj(d); see(o, dist3(d.pos, sim.loc.p) * KM_PER_LY, o.arrive); }
       if (len(sim.loc.p) > g.radius * 0.9) { const o = sim.cat.galaxyObj(g); see(o, len(sim.loc.p) * KM_PER_LY, o.arrive); }
     } else { const tg = sim.targetObj(); if (tg?.type === 'galaxy') see(tg, len(sim.relTo(tg)), tg.arrive); }
-    if (m.kind === 'blackHole' || m.kind === 'quasar') m.size = Math.max(m.size, 0.8);
-    if (m.kind === 'galaxy') m.size = 1;
+    this.leader = first.id;
     const danger = { none: 0, warning: 0.45, intercept: 0.8, lockout: 0.6 }[sim.danger.phase];
     return {
-      kind: m.kind, near: m.near, size: m.size, speed: clamp(sim.speed / Math.max(sim.scale * 0.8, 1e-6)), warp: this.renderer.warpAmount > 0.1 && (st.id === 'warp' || (orbit && !orbit.settled)) ? clamp(this.renderer.warpAmount * 1.3) : 0,
-      orbit: orbit?.settled ? orbit.time : 0, danger, wormhole: st.id === 'tunnel' ? 1 : 0,
+      kind: first.kind, seed: first.seed, near: first.near, size: first.size,
+      second: second.kind, secondSeed: second.seed, share: first.score > 0 ? clamp((second.score / first.score) * 1.6 - 0.15) * clamp(second.near * 1.5) : 0,
+      flash: first.kind === 'pulsar' && first.body ? flashOf(first.body, sim.relTo(sim.cat.bodyObj(sys!, first.body)), sim.t) : null,
+      speed: clamp(sim.speed / Math.max(sim.scale * 0.8, 1e-6)), warp: this.renderer.warpAmount > 0.1 && (st.id === 'warp' || (orbit && !orbit.settled)) ? clamp(this.renderer.warpAmount * 1.3) : 0,
+      orbit: orbit?.settled ? orbit.time : 0, danger, disk: this.disk.gas * (0.4 + 0.6 * this.disk.deep), wormhole: st.id === 'tunnel' ? 1 : 0,
     };
   }
-  describe(o: Obj) { return { name: objName(o.name), type: t(('type.' + o.type) as never), dist: fmtDist(surfaceDist(o, len(this.sim.relTo(o)))) }; }
 }
 export const surfaceDist = (o: Obj, d: number) => (o.dso || o.galaxy || o.body?.belt ? d : Math.max(0, d - o.radius));
+const systemPos = (s: Sim): V3 => (s.loc.sys ? systemKm(s.cat, s.loc, s.t) : [0, 0, 0]);
 const dist3 = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

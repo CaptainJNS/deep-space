@@ -31,6 +31,9 @@ vec2 sphere(vec3 ro, vec3 rd, float r) {
   h = sqrt(h);
   return vec2(-b - h, -b + h);
 }
+vec3 dirOf(float a, float b) { float z = a * 2.0 - 1.0, f = b * 6.2831853, r = sqrt(max(1.0 - z * z, 0.0)); return vec3(r * cos(f), z, r * sin(f)); }
+// Repeating events at random places: xyz is the place, w runs 0..1 over the lifetime. A new place every time.
+vec4 event(float i, float period, vec3 seed) { float t = uTime / period + i * 0.377 + seed.x, k = floor(t); return vec4(dirOf(hash13(vec3(k, i, seed.y)), hash13(vec3(i + 7.0, k, seed.z))), t - k); }
 mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
 vec3 blackbody(float t) {
   float k = clamp(t, 800.0, 40000.0) / 100.0;
