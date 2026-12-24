@@ -1,0 +1,18 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`universe > matches the recorded generator snapshot (bump GENERATOR_VERSION if this must change) 1`] = `
+[
+  "1.-1290.2.7.0",
+  "whiteDwarf",
+  -25797172,
+  4174106330,
+]
+`;
+
+exports[`universe > matches the recorded generator snapshot (bump GENERATOR_VERSION if this must change) 2`] = `
+[
+  155741321,
+  -215198731,
+  106665086,
+]
+`;

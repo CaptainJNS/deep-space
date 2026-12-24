@@ -1,0 +1,168 @@
+import { len } from '../core/math';
+import { findRoutes, describeStops } from '../navigation/route';
+import { fmtDate, fmtDist, fmtTime, LANGS, lang, num, objName, t, type Key } from '../i18n/i18n';
+import type { Game } from '../game';
+import { PRESET_NAMES } from '../render/presets';
+import { decodeCode, MAX_CODE_CHARS, SaveError, type SaveData } from '../save/codec';
+import { SEARCH_TYPES, type Query } from '../universe/catalog';
+import { MEGA_TYPES } from '../universe/types';
+import { btn, h, setText } from './dom';
+
+type MenuTab = 'saves' | 'graphics' | 'sound' | 'controls' | 'language';
+
+export function langChips(g: Game): HTMLElement {
+  return h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...Object.entries(LANGS).map(([k, d]) =>
+    h('button', { class: 'chip', text: d._name, attr: { type: 'button', role: 'radio', 'aria-checked': String(k === lang()), lang: d._locale }, on: { click: () => g.setLanguage(k) } })));
+}
+
+/** Text field with checking, summary and confirmation. Used by the menu and the start screen. */
+export function loadForm(g: Game): HTMLElement {
+  const area = h('textarea', { attr: { placeholder: t('save.paste'), spellcheck: 'false', maxlength: String(MAX_CODE_CHARS + 10), 'aria-label': t('save.load') } });
+  const out = h('div', { attr: { 'aria-live': 'polite' } });
+  const file = h('input', { attr: { type: 'file', accept: '.dssave,text/plain' }, class: 'off' });
+  const fail = (e: unknown) => {
+    const code = e instanceof SaveError ? e.code : 'corrupt';
+    out.replaceChildren(h('p', { class: 'err', text: `${t(('err.' + code) as Key)} ${t('err.unchanged')}` }));
+  };
+  const check = async () => {
+    try { summary(await decodeCode(area.value)); } catch (e) { fail(e); }
+  };
+  const summary = (d: SaveData) => {
+    const p = g.placeName(d.loc), full = d.kind === 'full';
+    const rows: [Key, string][] = [['save.date', fmtDate(d.date)], ['save.place', [p.main, p.sub].filter(Boolean).join(' · ')]];
+    if (full) rows.push(['save.discoveries', num(d.journal.length)], ['save.visited', num(d.visited.length)], ['save.playTime', fmtTime(d.playTime)]);
+    out.replaceChildren(h('div', { class: 'found' }, h('b', { text: t(full ? 'save.found' : 'save.foundShort') }),
+      h('dl', {}, ...rows.flatMap(([k, v]) => [h('dt', { text: t(k) }), h('dd', { text: v })])), h('p', { text: t(full ? 'save.confirm' : 'save.confirmShort') }),
+      h('div', { class: 'line' }, btn(t(full ? 'save.yes' : 'save.yesShort'), () => { try { g.load(d); } catch (e) { fail(e); } }, 'main'), btn(t('cancel'), () => out.replaceChildren()))));
+    out.querySelector('button')?.focus();
+  };
+  file.addEventListener('change', () => {
+    const f = file.files?.[0]; file.value = '';
+    if (!f) return;
+    if (f.size > MAX_CODE_CHARS) { fail(new SaveError('tooLarge')); return; }
+    void f.text().then((s) => { area.value = s.trim(); void check(); }, fail);
+  });
+  area.addEventListener('input', () => out.replaceChildren());
+  return h('div', {}, area, file, h('div', { class: 'line' }, btn(t('save.check'), () => void check()), btn(t('save.openFile'), () => file.click())), out);
+}
+
+export class Menu {
+  private tab: MenuTab = 'saves';
+  constructor(private g: Game) {}
+  render(): HTMLElement {
+    const g = this.g, tabs: MenuTab[] = ['saves', 'graphics', 'sound', 'controls', 'language'];
+    const pane = h('div', { class: 'pane', attr: { 'data-scroll': '', role: 'tabpanel' } }, this[this.tab]());
+    return h('div', { class: 'veil menu' }, h('div', { class: 'sheet', attr: { role: 'dialog', 'aria-label': t('menu.title') } },
+      h('nav', { attr: { role: 'tablist' } }, h('h2', { text: t('menu.title') }),
+        ...tabs.map((k) => h('button', { class: 'tab', text: t(('menu.' + k) as Key), attr: { type: 'button', role: 'tab', 'aria-selected': String(k === this.tab) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } })),
+        h('button', { class: 'tab', text: t('menu.journal'), attr: { type: 'button' }, on: { click: () => g.open('journal') } }),
+        h('div', { class: 'gap' }),
+        btn(t(document.fullscreenElement ? 'menu.exitFull' : 'start.fullscreen'), () => void g.fullscreen()), btn(t('menu.quit'), () => g.toStart()), btn(t('menu.resume'), () => g.closeOverlay(), 'main')), pane));
+  }
+  private saves(): HTMLElement {
+    const g = this.g, area = h('textarea', { attr: { readonly: '', 'aria-label': t('save.code') } }), size = h('small'), short = h('textarea', { attr: { readonly: '', 'aria-label': t('save.short') } });
+    short.style.height = '62px';
+    void g.code('full').then((c) => { area.value = c; setText(size, t('save.length', { n: num(c.length) })); }); void g.code('short').then((c) => { short.value = c; });
+    const sel = (a: HTMLTextAreaElement, k: 'full' | 'short') => () => { void g.copyCode(k).then((c) => { a.value = c; a.focus(); a.select(); }); };
+    return h('div', {}, h('h3', { text: t('save.title') }), h('p', { text: t('save.auto') }),
+      h('div', { class: 'line' }, btn(t('save.now'), () => { if (!g.saves.save() && g.saves.blocked) g.ui.toast(t('msg.otherTab')); }), g.saves.canUndo && btn(t('save.undo'), () => g.undoLoad())),
+      h('h3', { text: t('save.code') }), h('p', { text: t('save.codeAbout') }), area,
+      h('div', { class: 'line' }, btn(t('save.copy'), sel(area, 'full'), 'main'), btn(t('save.file'), () => void g.code('full').then(download)), size),
+      h('h3', { text: t('save.short') }), h('p', { text: t('save.shortAbout') }), short, h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short'))),
+      h('h3', { text: t('save.load') }), loadForm(g));
+  }
+  private toggle(key: 'autoPreset' | 'dynamic' | 'grain' | 'fps' | 'invertY', label: Key, after?: () => void) {
+    const s = this.g.settings, c = h('input', { attr: { type: 'checkbox', id: 'o-' + key } });
+    c.checked = s[key]; c.addEventListener('change', () => { s[key] = c.checked; this.g.applySettings(); after?.(); });
+    return h('div', { class: 'row' }, h('label', { text: t(label), attr: { for: 'o-' + key } }), c);
+  }
+  private range(key: 'music' | 'effects' | 'sensitivity' | 'bloom', label: Key, min: number, max: number) {
+    const s = this.g.settings, c = h('input', { attr: { type: 'range', min: String(min), max: String(max), step: '0.01', id: 'o-' + key } });
+    c.value = String(s[key]); c.addEventListener('input', () => { s[key] = Number(c.value); this.g.applySettings(); });
+    return h('div', { class: 'row' }, h('label', { text: t(label), attr: { for: 'o-' + key } }), c);
+  }
+  private graphics(): HTMLElement {
+    const g = this.g, note = h('p', { text: '' });
+    const run = (f: () => Promise<void>) => { setText(note, t('gfx.applying')); setTimeout(() => void f().then(() => g.ui.refreshPanels()), 30); };
+    return h('div', {}, h('h3', { text: t('gfx.preset') }),
+      h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...PRESET_NAMES.map((p) => h('button', { class: 'chip', text: t(('gfx.' + p) as Key), attr: { type: 'button', role: 'radio', 'aria-checked': String(p === g.renderer.presetName) }, on: { click: () => run(() => g.setPreset(p, false)) } }))), note,
+      this.toggle('autoPreset', 'gfx.auto', () => { if (g.settings.autoPreset) run(() => g.calibrate()); }), this.toggle('dynamic', 'gfx.dynamic'), this.range('bloom', 'gfx.bloom', 0, 2), this.toggle('grain', 'gfx.grain'), this.toggle('fps', 'gfx.fps'));
+  }
+  private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
+  private controls() {
+    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 'o', 'g', 'm', 'r', 'j', 'v', 'h', 'enter', 'esc', 'p'];
+    return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'));
+  }
+  private language() { return h('div', {}, h('h3', { text: t('menu.language') }), langChips(this.g)); }
+}
+function download(code: string) {
+  const url = URL.createObjectURL(new Blob([code], { type: 'application/octet-stream' }));
+  const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
+  const a = h('a', { attr: { href: url, download: `deep-space-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.dssave` } });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+const typeName = (q: string) => t(('type.' + q) as Key);
+
+export class RoutesPanel {
+  private query: Query = 'any'; private skip = true;
+  constructor(private g: Game) {}
+  render(): HTMLElement {
+    const g = this.g, { sim, route } = g;
+    const skip = h('input', { attr: { type: 'checkbox', id: 'r-skip' } }); skip.checked = this.skip;
+    skip.addEventListener('change', () => { this.skip = skip.checked; g.ui.refreshPanels(); });
+    const options = findRoutes(sim, this.query, this.skip), finds = (MEGA_TYPES as readonly string[]).includes(this.query) || this.query === 'wormhole';
+    const list = options.length ? options.map((o) => h('div', { class: 'opt' }, h('div', {}, h('b', { text: t(('route.' + o.kind) as Key) }), h('small', { text: o.stops.map((s) => objName(s.name)).join(', ') }), h('small', { text: t('route.total', { d: fmtDist(o.km), t: fmtTime(o.seconds) }) })),
+      btn(t('route.use'), () => { g.autopilot.stop(); route.set(o.stops.map((s) => s.id)); g.setTarget(route.current); g.ui.refreshPanels(); }, 'small')))
+      : [h('p', { text: t(finds ? 'route.noneFinds' : 'route.none') })];
+
+    const stops = route.stops.map((id) => sim.cat.lookup(id)), ok = stops.filter((o) => o !== null);
+    const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true);
+    const mine = stops.map((o, i) => o && h('div', { class: `stop ${i < route.index ? 'past' : i === route.index ? 'now' : ''}` }, h('span', { text: String(i + 1) }),
+      h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeName(o.type)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` })),
+      h('div', { class: 'btns' }, ...([['↑', 'route.up', () => route.move(i, -1)], ['↓', 'route.down', () => route.move(i, 1)], ['✕', 'route.remove', () => route.remove(i)]] as const).map(([s, l, f]) =>
+        h('button', { class: 'btn icon', text: s, attr: { type: 'button', 'aria-label': t(l), title: t(l) }, on: { click: () => { f(); g.ui.refreshPanels(); } } })))));
+    return h('div', { class: 'side wide', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('route.title') } },
+      h('header', {}, h('h2', { text: t('route.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
+      h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...SEARCH_TYPES.map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
+      h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list),
+      h('div', {}, h('h3', { text: t('route.mine') }), ...(mine.length ? mine : [h('p', { text: t('route.empty') })]),
+      mine.length > 0 && h('div', {}, h('div', { class: 'dialog-line row' }, btn(t(g.autopilot.active ? 'route.stop' : 'route.start'), () => { g.toggleAutopilot(); if (g.autopilot.active) g.closeOverlay(); }, 'main'), btn(t('route.clear'), () => { g.autopilot.stop(); route.clear(); g.ui.refreshPanels(); })), h('p', { text: t('route.follow') }))));
+  }
+}
+
+export class JournalPanel {
+  private tab: 'finds' | 'visited' = 'finds'; private filter = '';
+  constructor(private g: Game) {}
+  render(): HTMLElement {
+    const g = this.g, { cat } = g.sim, box = h('div');
+    const line = (id: string, find: boolean): HTMLElement | null => {
+      const o = cat.lookup(id); if (!o) return null;
+      const star = o.sys ? cat.lookup(`${o.sys}#0`) : null, link = o.type === 'wormhole' ? cat.links.get(id) ?? [...cat.links].find(([, b]) => b === id)?.[0] : null;
+      const other = link ? cat.lookup(link.split('#')[0] + '#0') : null;
+      const j = g.journal.find((x) => x.id === id);
+      return h('div', { class: `entry ${find ? 'find' : ''}` }, h('div', {}, h('b', { text: objName(o.name) }),
+        h('small', { text: [find && star ? objName(star.name) : typeName(o.type), fmtDist(len(g.sim.relTo(o))), j ? fmtDate(j.date) : ''].filter(Boolean).join(' · ') }),
+        find && h('p', { text: t(('about.' + o.type) as Key) }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeName(other.type)}` }) })),
+      btn(t('map.setTarget'), () => { g.setTarget(id); g.closeOverlay(); }, 'small'));
+    };
+    const fill = () => {
+      const f = this.filter.trim().toLowerCase();
+      const ids = this.tab === 'finds' ? g.journal.map((j) => j.id).reverse() : [...g.sim.visited.keys()].reverse();
+      const rows: HTMLElement[] = [];
+      for (const id of ids) {
+        if (rows.length >= 150) break;
+        const o = cat.lookup(id);
+        if (!o || (f && !`${objName(o.name)} ${typeName(o.type)}`.toLowerCase().includes(f))) continue;
+        const e = line(id, this.tab === 'finds'); if (e) rows.push(e);
+      }
+      box.replaceChildren(...(rows.length ? rows : [h('p', { text: t(this.tab === 'finds' ? 'journal.emptyFinds' : 'journal.emptyVisited') })]));
+    };
+    const search = h('input', { attr: { type: 'text', placeholder: t('journal.filter'), 'aria-label': t('journal.filter'), maxlength: '60' } }); search.value = this.filter;
+    search.addEventListener('input', () => { this.filter = search.value; fill(); });
+    fill();
+    return h('div', { class: 'side', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('journal.title') } }, h('header', {}, h('h2', { text: t('journal.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
+      h('div', { class: 'chips' }, ...(['finds', 'visited'] as const).map((k) => h('button', { class: 'chip', text: `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
+      h('div', { class: 'row' }, search), box);
+  }
+}

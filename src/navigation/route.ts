@@ -1,0 +1,94 @@
+import { len } from '../core/math';
+import type { Sim } from '../flight/sim';
+import { warpTime } from '../flight/tuning';
+import { relKm, type Loc } from '../space/frames';
+import type { Catalog, Query } from '../universe/catalog';
+import type { Obj } from '../universe/types';
+
+export const MAX_STOPS = 10;
+
+/** An ordered list of stops with progress. */
+export class Route {
+  stops: string[] = [];
+  index = 0;
+  get current(): string | null { return this.stops[this.index] ?? null; }
+  get done() { return this.stops.length > 0 && this.index >= this.stops.length; }
+  set(stops: string[]) { this.stops = stops.slice(0, MAX_STOPS); this.index = 0; }
+  add(id: string) { if (this.stops.length < MAX_STOPS && !this.stops.includes(id)) this.stops.push(id); }
+  remove(i: number) {
+    this.stops.splice(i, 1);
+    if (i < this.index) this.index--;
+    this.index = Math.min(this.index, this.stops.length);
+  }
+  move(i: number, by: number) {
+    const j = i + by;
+    if (j < 0 || j >= this.stops.length) return;
+    [this.stops[i], this.stops[j]] = [this.stops[j], this.stops[i]];
+  }
+  clear() { this.stops = []; this.index = 0; }
+}
+
+export interface RouteOption { kind: 'nearest' | 'short' | 'long'; stops: Obj[]; km: number; seconds: number }
+
+export function describeStops(cat: Catalog, from: Loc, stops: Obj[], t: number, scale = 1e4, shortcuts = false): { km: number; seconds: number; legs: number[] } {
+  let at = from, km = 0, seconds = 0;
+  const legs: number[] = [];
+  for (const o of stops) {
+    const to = cat.locOf(o);
+    let d = legDistance(cat, at, o, t), s = warpTime(d, scale, o.arrive || o.radius * 4);
+    if (shortcuts) {
+      const via = wormholeShortcut(cat, at, o, t, scale);
+      if (via && via.seconds < s) { d = via.km; s = via.seconds; }
+    }
+    km += d; seconds += s; legs.push(d);
+    at = to; scale = Math.max((o.arrive || o.radius * 4) * 0.5, 1e3);
+  }
+  return { km, seconds, legs };
+}
+function legDistance(cat: Catalog, at: Loc, o: Obj, t: number) {
+  const d = len(relKm(cat, at, cat.locOf(o), t));
+  return o.body?.belt ? Math.abs(d - o.body.belt.a) : d;
+}
+
+/** Best trip through a wormhole already explored, if any. */
+export function wormholeShortcut(cat: Catalog, from: Loc, to: Obj, t: number, scale = 1e4): { enter: string; exit: string; km: number; seconds: number } | null {
+  let best: { enter: string; exit: string; km: number; seconds: number } | null = null;
+  const target = cat.locOf(to);
+  for (const [a, b] of cat.links) for (const [enter, exit] of [[a, b], [b, a]]) {
+    const oe = cat.resolve(enter), ox = cat.resolve(exit);
+    if (!oe || !ox) continue;
+    const d1 = len(relKm(cat, from, cat.locOf(oe), t)), d2 = len(relKm(cat, cat.locOf(ox), target, t));
+    const s = warpTime(d1, scale, oe.radius) + 9 + warpTime(d2, ox.radius, to.arrive || to.radius * 4);
+    if (!best || s < best.seconds) best = { enter, exit, km: d1 + d2, seconds: s };
+  }
+  return best;
+}
+
+/** Nearest-neighbour ordering starting from the ship. */
+export function orderStops(cat: Catalog, from: Loc, list: Obj[], t: number): Obj[] {
+  const left = [...list], out: Obj[] = [];
+  let at = from;
+  while (left.length) {
+    let bi = 0, bd = Infinity;
+    left.forEach((o, i) => { const d = len(relKm(cat, at, cat.locOf(o), t)); if (d < bd) { bd = d; bi = i; } });
+    const [o] = left.splice(bi, 1);
+    out.push(o); at = cat.locOf(o);
+  }
+  return out;
+}
+
+export function findRoutes(sim: Sim, q: Query, skipVisited: boolean): RouteOption[] {
+  const { cat, t } = sim;
+  const here = sim.loc.sys && sim.loc.body ? `${sim.loc.sys}#${sim.loc.body}` : '';
+  const list = cat.nearest(q, sim.loc, t, MAX_STOPS, (id) => id === here || (skipVisited && sim.visited.has(id)));
+  const mk = (kind: RouteOption['kind'], n: number): RouteOption => {
+    const stops = orderStops(cat, sim.loc, list.slice(0, n), t);
+    const { km, seconds } = describeStops(cat, sim.loc, stops, t, sim.scale, true);
+    return { kind, stops, km, seconds };
+  };
+  if (!list.length) return [];
+  const out = [mk('nearest', 1)];
+  if (list.length >= 3) out.push(mk('short', Math.min(5, list.length)));
+  if (list.length > 5) out.push(mk('long', list.length));
+  return out;
+}

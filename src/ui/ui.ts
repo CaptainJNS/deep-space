@@ -1,0 +1,81 @@
+import './style.css';
+import { fmtDate, fmtTime, num, onLang, t } from '../i18n/i18n';
+import type { Game, Overlay } from '../game';
+import type { SaveData } from '../save/codec';
+import { btn, h, setText, show } from './dom';
+import { Hud } from './hud';
+import { MapUi } from './mapui';
+import { JournalPanel, langChips, loadForm, Menu, RoutesPanel } from './panels';
+
+interface ToastOpt { cls?: string; small?: string; ms?: number; action?: [string, () => void] }
+
+export class Ui {
+  private hud: Hud; private menu: Menu; private routes: RoutesPanel; private journal: JournalPanel; private mapUi: MapUi;
+  private toasts = h('div', { class: 'toasts', attr: { role: 'status' } }); private panel = h('div'); private startBox = h('div'); private modal = h('div');
+  private waiting = h('div', { class: 'resume off', attr: { role: 'button', tabindex: '0' } });
+  private bar = h('i'); private startSave: SaveData | null = null; private loading = true;
+
+  constructor(private root: HTMLElement, private g: Game) {
+    this.hud = new Hud(g); this.menu = new Menu(g); this.routes = new RoutesPanel(g); this.journal = new JournalPanel(g); this.mapUi = new MapUi(g);
+    show(this.hud.root, false);
+    this.waiting.addEventListener('click', () => g.resume());
+    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts);
+    this.renderStart();
+    // Switching the language redraws everything that is on the screen, at once.
+    onLang(() => { this.texts(); this.renderStart(); this.showOverlay(this.g.overlay); this.modal.replaceChildren(); });
+    document.addEventListener('fullscreenchange', () => { if (g.overlay === 'menu') this.refreshPanels(); });
+    this.texts();
+  }
+  private texts() { document.title = t('title'); setText(this.waiting, t('prompt.click')); this.hud.hint(); }
+
+  // ---- Start screen ----
+  progress(v: number) { this.bar.style.setProperty('--v', String(v)); }
+  showStart(save: SaveData | null) { this.loading = false; this.startSave = save; show(this.hud.root, false); this.renderStart(); show(this.startBox, true); }
+  hideStart() { show(this.startBox, false); show(this.hud.root, true); this.modal.replaceChildren(); }
+  private renderStart() {
+    const { g } = this, s = this.startSave;
+    const acts = this.loading
+      ? h('div', {}, h('div', { text: t('start.loading') }), h('div', { class: 'load' }, this.bar))
+      : h('div', { class: 'acts' }, s && btn(t('start.continue'), () => g.play(false), 'main'),
+        btn(t('start.new'), () => (s ? this.confirmNew(s) : g.play(true)), s ? '' : 'main'), btn(t('start.load'), () => this.loadDialog()), btn(t('start.fullscreen'), () => void g.fullscreen()),
+        h('div', { class: 'note', text: s ? t('start.lastSave', { date: fmtDate(s.date), place: g.placeName(s.loc).main }) : t('start.mouse') }));
+    this.startBox.replaceChildren(h('div', { class: 'start' }, h('h1', { text: t('title') }), h('div', { class: 'tag', text: t('tagline') }), acts, h('div', { class: 'foot' }, langChips(g))));
+  }
+  private dialog(title: string, ...body: (HTMLElement | string)[]) {
+    const d = h('div', { class: 'dialog', attr: { role: 'dialog', 'aria-label': title, 'data-scroll': '' } }, h('h2', { text: title }), ...body);
+    this.modal.replaceChildren(h('div', { class: 'veil menu', on: { click: (e) => { if (e.target === e.currentTarget) this.dismiss(); } } }, d));
+    d.querySelector<HTMLElement>('button, textarea')?.focus();
+  }
+  private confirmNew(s: SaveData) {
+    this.dialog(t('start.new'), h('p', { text: t('start.newConfirm', { visited: t('count.objects', { n: num(s.visited.length) }), time: fmtTime(s.playTime) }) }),
+      h('div', { class: 'line' }, btn(t('start.newYes'), () => this.g.play(true), 'main'), btn(t('cancel'), () => this.dismiss())));
+  }
+  private loadDialog() { this.dialog(t('start.load'), h('p', { text: t('save.codeAbout') }), loadForm(this.g)); }
+  /** Closes the topmost dialog. */
+  dismiss(): boolean { const had = this.modal.childElementCount > 0; this.modal.replaceChildren(); return had; }
+
+  // ---- In flight ----
+  showOverlay(o: Overlay) {
+    const keep = this.panel.querySelector('[data-scroll]')?.scrollTop ?? 0;
+    const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'map' ? this.mapUi.render() : null;
+    this.panel.replaceChildren(...(el ? [el] : []));
+    const s = this.panel.querySelector('[data-scroll]'); if (s) s.scrollTop = keep;
+    this.toasts.classList.toggle('low', o === 'map');
+    show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu');
+  }
+  refreshPanels() { const o = this.g.overlay; if (o && o !== 'map') this.showOverlay(o); }
+  setWaiting(on: boolean) { show(this.waiting, on); }
+  setBare(on: boolean) { this.root.classList.toggle('bare', on); }
+  setFps(on: boolean) { this.hud.setFps(on); }
+  holoRect() { return this.hud.holoRect(); }
+  saved() { this.hud.saved(); }
+  hint() { this.hud.hint(); }
+  update(dt: number) { if (this.g.overlay === 'map') this.mapUi.update(); else if (this.g.overlay !== 'menu') this.hud.update(dt); }
+
+  toast(text: string, o: ToastOpt = {}) {
+    const e = h('div', { class: `toast ${o.cls ?? ''}` }, h('div', {}, text, o.small ? h('small', { text: o.small }) : null), o.action && btn(o.action[0], () => { o.action![1](); e.remove(); }, 'small'));
+    this.toasts.append(e);
+    while (this.toasts.childElementCount > 3) this.toasts.firstElementChild!.remove();
+    setTimeout(() => e.remove(), o.ms ?? 3600);
+  }
+}

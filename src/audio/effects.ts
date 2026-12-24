@@ -1,0 +1,45 @@
+import { clamp } from '../core/math';
+import { boom, filter, gain, hit, noiseBuffer, pluck } from './instruments';
+
+export type Cue = 'warning' | 'intercept' | 'lockout' | 'target' | 'arrive' | 'discover' | 'orbit' | 'auto' | 'off' | 'error' | 'warpIn' | 'warpOut' | 'wormhole' | 'bump' | 'click';
+
+/** Ship sounds: engine, warp and signals of the onboard computer. */
+export class Effects {
+  readonly out: GainNode;
+  private hum: GainNode; private humTone: BiquadFilterNode; private osc: OscillatorNode[] = []; private rush: GainNode; private rushTone: BiquadFilterNode; private noise: AudioBuffer;
+  constructor(private ctx: BaseAudioContext, dry: AudioNode, private wet: AudioNode, rnd: () => number = Math.random) {
+    this.out = gain(ctx, 1, dry); this.out.connect(gain(ctx, 0.3, wet));
+    this.noise = noiseBuffer(ctx, 2.5, rnd);
+    this.hum = gain(ctx, 0, this.out); this.humTone = filter(ctx, 'lowpass', 160, 1.2, this.hum);
+    for (const [f, d] of [[41, -5], [41, 6], [61.5, 2]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(gain(ctx, 0.33, this.humTone)); o.start(); this.osc.push(o); }
+    this.rush = gain(ctx, 0, this.out); this.rushTone = filter(ctx, 'bandpass', 300, 0.7, this.rush);
+    const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; n.connect(this.rushTone); n.start();
+  }
+  /** Continuous sounds; `power` and `warp` are 0..1. */
+  update(now: number, power: number, warp: number, tunnel: number) {
+    const p = clamp(power), tc = 0.25;
+    this.hum.gain.setTargetAtTime(0.045 + 0.11 * p + 0.08 * warp, now, tc); this.humTone.frequency.setTargetAtTime(110 + 260 * p + 300 * warp, now, tc);
+    this.osc.forEach((o, i) => o.frequency.setTargetAtTime([41, 41, 61.5][i] * (1 + 0.35 * p + 0.5 * warp), now, 0.6));
+    this.rush.gain.setTargetAtTime(0.012 * p + 0.075 * warp + 0.13 * tunnel, now, 0.4); this.rushTone.frequency.setTargetAtTime(240 + 500 * p + 1300 * warp + 700 * tunnel, now, 0.5);
+  }
+  play(c: Cue, at = this.ctx.currentTime + 0.01, strength = 1) {
+    const { ctx, out } = this, tone = (n: number, d: number, dur: number, level: number, type: OscillatorType = 'triangle') => pluck(ctx, n, at + d, { type, dur, level, cut: 2400, sweep: 1.3, attack: 0.008 }, out);
+    switch (c) {
+      case 'warning': tone(76, 0, 0.16, 0.14); tone(76, 0.22, 0.16, 0.14); break;
+      case 'intercept': tone(69, 0, 0.3, 0.14); tone(64, 0.14, 0.4, 0.14); boom(ctx, at, 70, 40, 0.7, 0.16, out); break;
+      case 'lockout': tone(57, 0, 0.5, 0.16); tone(57.5, 0, 0.5, 0.08); break;
+      case 'target': tone(81, 0, 0.09, 0.08); tone(88, 0.07, 0.16, 0.08); break;
+      case 'arrive': tone(69, 0, 0.5, 0.09); tone(76, 0.11, 0.6, 0.08); tone(81, 0.22, 0.9, 0.07); break;
+      case 'orbit': tone(64, 0, 0.5, 0.08); tone(71, 0.15, 0.9, 0.08); break;
+      case 'auto': tone(72, 0, 0.12, 0.08); tone(76, 0.09, 0.12, 0.08); tone(79, 0.18, 0.24, 0.08); break;
+      case 'off': tone(76, 0, 0.12, 0.08); tone(69, 0.1, 0.25, 0.08); break;
+      case 'error': tone(58, 0, 0.18, 0.1); tone(57, 0.16, 0.26, 0.1); break;
+      case 'click': tone(84, 0, 0.05, 0.05); break;
+      case 'discover': [62, 69, 74, 78, 81, 86].forEach((n, i) => pluck(ctx, n, at + i * 0.16, { type: 'triangle', dur: 2.2, level: 0.10, cut: 3000, sweep: 1.4, attack: 0.012, pan: (i % 2 ? 1 : -1) * 0.35 }, this.wet)); [62, 74, 81].forEach((n, i) => tone(n, i * 0.32, 1.2, 0.07)); break;
+      case 'warpIn': hit(ctx, this.noise, at, { dur: 1.7, level: 0.22, type: 'bandpass', f: 900, q: 0.6, attack: 0.5 }, out); boom(ctx, at + 0.45, 130, 34, 1.8, 0.4, out); break;
+      case 'warpOut': hit(ctx, this.noise, at, { dur: 1.1, level: 0.16, type: 'lowpass', f: 700, q: 0.5, attack: 0.05 }, out); boom(ctx, at, 90, 30, 1.6, 0.34, out); break;
+      case 'wormhole': boom(ctx, at, 160, 27, 4.5, 0.5, out); hit(ctx, this.noise, at, { dur: 3, level: 0.2, type: 'lowpass', f: 1200, q: 0.6, attack: 0.3 }, out); break;
+      case 'bump': boom(ctx, at, 95, 45, 0.5, 0.36 * strength, out); hit(ctx, this.noise, at, { dur: 0.22, level: 0.12 * strength, type: 'lowpass', f: 420, q: 0.8, attack: 0.004 }, out); break;
+    }
+  }
+}
