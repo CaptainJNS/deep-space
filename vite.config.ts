@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /** Inlines the JS and CSS bundles into index.html so the build is one offline file. */
 function singleFile(): Plugin {
@@ -27,9 +27,16 @@ function singleFile(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: './',
-  plugins: [singleFile()],
-  build: { target: 'es2022', assetsInlineLimit: 1e8, modulePreload: false, chunkSizeWarningLimit: 5000 },
-  worker: { format: 'iife' },
+// The debug mode needs `VITE_DEBUG=1` in .env.local (ignored by git) and works in `npm run dev` and
+// `npm run build:local`. The ordinary build goes to the public site, so it never has it.
+export default defineConfig(({ command, mode }) => {
+  const asked = loadEnv(mode, import.meta.dirname, 'VITE_').VITE_DEBUG === '1', local = mode === 'debug';
+  if (command === 'build' && local && !asked) throw new Error('No debug mode: copy .env.example to .env.local and set VITE_DEBUG=1.');
+  return {
+    base: './',
+    plugins: [singleFile()],
+    define: { __DEBUG__: JSON.stringify(asked && mode !== 'test' && (command === 'serve' || local)) },
+    build: { outDir: local ? 'dist-local' : 'dist', target: 'es2022', assetsInlineLimit: 1e8, modulePreload: false, chunkSizeWarningLimit: 5000 },
+    worker: { format: 'iife' },
+  };
 });

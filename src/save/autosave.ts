@@ -29,6 +29,8 @@ export class SaveManager {
   /** True when another tab is saving and this one is not. */
   blocked = false;
   enabled = false;
+  /** The debug mode: nothing that happens now may replace the real progress. */
+  paused = false;
 
   constructor(private game: Game, private store: Store | null, private now: () => number = () => Date.now(), private durable: Durable | null = null) {
     this.seq = this.newest()?.seq ?? 0;
@@ -58,7 +60,7 @@ export class SaveManager {
 
   // ---- Writing ----
   save(): boolean {
-    if (!this.enabled || this.blocked) return false;
+    if (!this.enabled || this.blocked || this.paused) return false;
     this.timer = 0;
     if (!this.claim()) return false;
     const seq = this.seq + 1;

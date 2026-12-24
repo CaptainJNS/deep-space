@@ -4,6 +4,7 @@ import { GameAudio } from './audio/audio';
 import type { Situation } from './audio/situation';
 import { hashStr } from './core/rng';
 import { NO_INPUT, Sim, type FlightInput } from './flight/sim';
+import { DebugMode } from './debug/mode';
 import { placeAtStart } from './flight/start';
 import { OrbitState, TunnelState, WarpState } from './flight/states';
 import { objName, setLang, t, typeLabel } from './i18n/i18n';
@@ -35,7 +36,7 @@ import { Pool } from './worker/pool';
 
 /** A frozen moment with a free camera. */
 export interface Photo { q: Quat; dist: number; ship: boolean; line: boolean; busy: boolean }
-export type Overlay = null | 'menu' | 'map' | 'routes' | 'journal';
+export type Overlay = null | 'menu' | 'map' | 'routes' | 'journal' | 'debug';
 
 function storage(): Store | null {
   try { localStorage.setItem('ds.test', '1'); localStorage.removeItem('ds.test'); return localStorage; } catch { return null; }
@@ -63,6 +64,8 @@ export class Game implements Progress {
   /** Clean screen: nothing but the world. */
   hudHidden = false;
   photo: Photo | null = null;
+  /** Exists only in local builds, see src/debug. */
+  readonly debug = __DEBUG__ ? new DebugMode(this) : null;
   readonly hull = new HullMotion();
   /** Position in an accretion disk, for shaking, sound and light. */
   disk = { gas: 0, deep: 0 };
@@ -148,7 +151,7 @@ export class Game implements Progress {
   resize() { this.renderer.resize(window.innerWidth, window.innerHeight); }
   play(fresh: boolean) {
     this.audio.start();
-    if (fresh) { reset(this); this.saves.stable.reset(); this.rig.snap(this.sim); }
+    if (fresh) { this.debug?.forget(); reset(this); this.saves.stable.reset(); this.rig.snap(this.sim); }
     this.mode = 'play'; this.setClean(false); this.photo = null; this.hull.reset();
     this.saves.start(); this.saves.save();
     this.ui.hideStart();
@@ -286,6 +289,7 @@ export class Game implements Progress {
       return;
     }
     if (a === 'menu' || a === 'map' || a === 'routes' || a === 'journal') { this.open(a); return; }
+    if (a === 'debug') { if (this.debug) this.open(a); return; }
     if (this.overlay && a !== 'autopilot') return;
     switch (a) {
       case 'lock': this.lock(); break;
@@ -372,7 +376,7 @@ export class Game implements Progress {
   }
 
   // ---- Saves ----
-  async code(kind: 'full' | 'short') { return encodeCode(capture(this, this.saves.stable, kind)); }
+  async code(kind: 'full' | 'short') { return encodeCode((kind === 'full' && this.debug?.back) || capture(this, this.saves.stable, kind)); }
   async copyCode(kind: 'full' | 'short'): Promise<string> {
     const c = await this.code(kind);
     try { await navigator.clipboard.writeText(c); this.ui.toast(t('msg.copied')); } catch { this.ui.toast(t('msg.copyFail')); }
@@ -380,12 +384,13 @@ export class Game implements Progress {
   }
   load(d: SaveData) {
     const wasPlaying = this.mode === 'play';
+    this.debug?.end(true);
     const { relocated } = this.saves.load(d);
     this.rig.snap(this.sim, d.view); this.hull.reset(); this.map.selected = null;
     if (!wasPlaying) this.play(false); else { this.saves.save(); this.closeOverlay(); }
     this.ui.toast(t(relocated ? 'msg.relocated' : 'msg.loaded'), { ms: 9000, action: [t('msg.undo'), () => this.undoLoad()] });
   }
-  undoLoad() { if (this.saves.undo()) { this.rig.snap(this.sim); this.saves.save(); this.ui.toast(t('msg.undone')); this.ui.refreshPanels(); } }
+  undoLoad() { this.debug?.end(true); if (this.saves.undo()) { this.rig.snap(this.sim); this.saves.save(); this.ui.toast(t('msg.undone')); this.ui.refreshPanels(); } }
 
   // ---- Frame ----
   private frame = (now: number) => {
