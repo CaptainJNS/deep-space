@@ -1,3 +1,5 @@
+import type { Drum, Voice } from './themes';
+
 /** Building blocks. Every start and stop is ramped, so nothing can click. */
 export function impulse(ctx: BaseAudioContext, seconds: number, damping: number, rnd: () => number): AudioBuffer {
   const n = Math.floor(ctx.sampleRate * seconds), b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -23,6 +25,8 @@ export function noiseBuffer(ctx: BaseAudioContext, seconds: number, rnd: () => n
 export const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export const gain = (ctx: BaseAudioContext, v: number, to?: AudioNode) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
+/** Always two channels: filters, delays and shapers restart, with a click, when a mono input turns into stereo. */
+export const stereo = <T extends AudioNode>(n: T): T => { n.channelCount = 2; n.channelCountMode = 'explicit'; return n; };
 export const filter = (ctx: BaseAudioContext, type: BiquadFilterType, f: number, q: number, to?: AudioNode) => {
   const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q;
   // Coefficients once per 128 samples instead of every sample: inaudible and several times cheaper.
@@ -79,4 +83,139 @@ export function boom(ctx: BaseAudioContext, at: number, f0: number, f1: number, 
   o.frequency.setValueAtTime(f0, at); o.frequency.setTargetAtTime(f1, at, dur * 0.12);
   g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.008); g.gain.setTargetAtTime(0, at + 0.02, dur * 0.3);
   o.connect(g); o.start(at); o.stop(at + dur * 2.8);
+}
+
+const wave = (ctx: BaseAudioContext, partials: number[]) => ctx.createPeriodicWave(new Float32Array([0, ...partials]), new Float32Array(partials.length + 1));
+export interface SungOpt { dur: number; level: number; pan?: number }
+/** Formants of a sung "ah" and "oo". */
+const VOWEL: [number, number, number][][] = [[[720, 6, 1], [1180, 8, 0.55], [2650, 9, 0.22]], [[330, 5, 1], [820, 8, 0.3], [2400, 9, 0.08]]];
+
+/** Instruments that play single notes. Waves are made once; every start and stop is ramped. */
+export class Orchestra {
+  private waves: Record<'piano' | 'organ' | 'box' | 'bell', PeriodicWave>;
+  readonly noise: AudioBuffer;
+  /** Everything sent here is distorted. */
+  private dirt: WaveShaperNode;
+  constructor(private ctx: BaseAudioContext, private rnd: () => number, dirtTo: AudioNode) {
+    this.waves = {
+      piano: wave(ctx, [1, 0.55, 0.28, 0.2, 0.12, 0.08, 0.04, 0.03, 0.02]), organ: wave(ctx, [1, 0.62, 0.42, 0.34, 0.08, 0.2, 0.02, 0.22, 0, 0.05, 0, 0.09, 0, 0, 0, 0.07]),
+      box: wave(ctx, [1, 0.05, 0.02, 0.32, 0, 0.02, 0, 0, 0, 0.06]), bell: wave(ctx, [1, 0.18, 0.05, 0.12, 0, 0.03]),
+    };
+    this.noise = noiseBuffer(ctx, 3, rnd);
+    const curve = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 5.5) * 0.7; }
+    this.dirt = ctx.createWaveShaper(); this.dirt.curve = curve; stereo(this.dirt); this.dirt.connect(filter(ctx, 'lowpass', 2600, 0.5, gain(ctx, 0.42, dirtTo)));
+  }
+  /** A held note: soft start, body and release. */
+  private hold(note: number, at: number, o: { dur: number; level: number; attack: number; release: number; cut: number; q?: number; pan?: number; bend?: number; vibrato?: number }, layers: [OscillatorType | PeriodicWave, number, number][], to: AudioNode, vowel?: number) {
+    const { ctx } = this, g = gain(ctx, 0), f = filter(ctx, 'lowpass', o.cut * 0.5, o.q ?? 0.6), end = at + Math.max(o.dur, o.attack) + o.release * 3.2, body = at + Math.max(o.dur, o.attack);
+    let vib: GainNode | null = null;
+    if (o.vibrato) { const l = ctx.createOscillator(); l.frequency.value = 4.7 + this.rnd() * 0.7; vib = gain(ctx, 0); vib.gain.setValueAtTime(0, at); vib.gain.linearRampToValueAtTime(o.vibrato, at + Math.min(1.1, o.dur * 0.7 + 0.1)); l.connect(vib); l.start(at); l.stop(end); }
+    for (const [w, det, lv] of layers) {
+      const s = ctx.createOscillator(); if (w instanceof PeriodicWave) s.setPeriodicWave(w); else s.type = w;
+      const hz = mtof(note); s.frequency.setValueAtTime(hz * (o.bend ?? 1), at); if (o.bend) s.frequency.setTargetAtTime(hz, at, 0.05);
+      s.detune.value = det; vib?.connect(s.detune); s.connect(gain(ctx, lv, f)); s.start(at); s.stop(end);
+    }
+    f.frequency.setValueAtTime(o.cut * 0.5, at); f.frequency.setTargetAtTime(o.cut, at, o.attack * 0.7); f.frequency.setTargetAtTime(o.cut * 0.45, body, o.release);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(o.level, at + o.attack); g.gain.setTargetAtTime(0, body, o.release * 0.6);
+    if (vowel === undefined) f.connect(g); else for (const [hz, q, lv] of VOWEL[vowel]) { const b = filter(ctx, 'bandpass', hz, q); f.connect(b); b.connect(gain(ctx, lv, g)); }
+    this.place(g, o.pan, to);
+  }
+  private place(g: AudioNode, pan: number | undefined, to: AudioNode) {
+    if (!pan) { g.connect(to); return; }
+    const p = this.ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(to);
+  }
+  /** Sines that ring out separately: glass and metal. */
+  private ring(note: number, at: number, partials: [number, number, number][], level: number, attack: number, pan: number | undefined, to: AudioNode) {
+    const { ctx } = this, sum = gain(ctx, 1); this.place(sum, pan, to);
+    for (const [k, lv, dur] of partials) {
+      const hz = mtof(note) * k; if (hz > ctx.sampleRate * 0.45) continue;
+      const s = ctx.createOscillator(), g = gain(ctx, 0, sum); s.frequency.value = hz;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level * lv, at + attack); g.gain.setTargetAtTime(0, at + attack, dur * 0.3);
+      s.connect(g); s.start(at); s.stop(at + attack + dur * 2.4);
+    }
+  }
+  play(v: Voice, note: number, at: number, o: SungOpt, to: AudioNode) {
+    const { ctx, waves } = this, { level: L, dur, pan } = o, low = Math.max(0.4, Math.min(1.6, (84 - note) / 24));
+    switch (v) {
+      case 'piano': {
+        const d = 1.2 + 2.6 * low;
+        for (const det of [-3, 3.5]) pluck(ctx, note, at, { type: 'sine', wave: waves.piano, dur: d, level: 0.13 * L, cut: 500 + mtof(note) * 2.2, sweep: 2.3, q: 0.3, attack: 0.007, pan, detune: det }, to);
+        hit(ctx, this.noise, at, { dur: 0.05, level: 0.028 * L, type: 'bandpass', f: 380 + mtof(note), q: 1.2, attack: 0.009, pan }, to, this.rnd() * 2); break;
+      }
+      case 'cello': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.16, release: 0.35, cut: 420 + mtof(note) * 4, q: 1.2, pan, vibrato: 14 }, [['sawtooth', -4, 0.5], ['sawtooth', 5, 0.4], ['triangle', 0, 0.35]], to); break;
+      case 'violin': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.28, release: 0.5, cut: 900 + mtof(note) * 2.5, pan, vibrato: 11 }, [['sawtooth', -9, 0.4], ['sawtooth', 8, 0.4], ['sawtooth', 1, 0.3]], to); break;
+      case 'horn': this.hold(note, at, { dur, level: 0.30 * L, attack: 0.14, release: 0.35, cut: 260 + mtof(note) * 2.4, q: 0.9, pan, bend: 0.985 }, [['sawtooth', -5, 0.5], ['sawtooth', 5, 0.5]], to); break;
+      case 'organ': this.hold(note, at, { dur, level: 0.17 * L, attack: 0.045, release: 0.16, cut: 3600, pan }, [[waves.organ, -3, 0.6], [waves.organ, 4, 0.5]], to); break;
+      case 'voice': this.hold(note, at, { dur, level: 0.75 * L, attack: 0.38, release: 0.7, cut: 3400, pan, vibrato: 16 }, [['sawtooth', -8, 0.4], ['sawtooth', 7, 0.4]], to, note > 66 ? 0 : 1); break;
+      case 'glass': this.ring(note, at, [[1, 1, 2.8], [2.76, 0.28, 1.7], [5.4, 0.1, 0.9]], 0.125 * L, 0.012, pan, to); break;
+      case 'bell': this.ring(note, at, [[0.5, 0.35, 3.4], [1, 1, 3], [2.0, 0.42, 2], [3.01, 0.22, 1.4], [4.23, 0.12, 0.9]], 0.085 * L, 0.005, pan, to); break;
+      case 'box': pluck(ctx, note, at, { type: 'sine', wave: waves.box, dur: 1.5, level: 0.19 * L, cut: 6000, sweep: 1.1, attack: 0.004, pan }, to); this.ring(note + 12, at, [[2.4, 1, 0.12]], 0.02 * L, 0.003, pan, to); break;
+      case 'harp': pluck(ctx, note, at, { type: 'triangle', dur: 1.3, level: 0.13 * L, cut: 500 + mtof(note) * 1.8, sweep: 2.6, q: 0.6, attack: 0.006, pan }, to); break;
+      case 'short': for (const det of [-7, 7]) pluck(ctx, note, at, { type: 'sawtooth', dur: Math.min(dur, 0.26), level: 0.055 * L, cut: 900 + mtof(note) * 1.6, sweep: 2.2, attack: 0.012, pan, detune: det }, to); break;
+      case 'saw': pluck(ctx, note, at, { type: 'sawtooth', dur: 0.24, level: 0.075 * L, cut: 700 + mtof(note), sweep: 3, q: 5, attack: 0.005, pan }, to); break;
+      case 'square': pluck(ctx, note, at, { type: 'square', dur: Math.min(0.9, dur * 0.8), level: 0.07 * L, cut: 600 + mtof(note) * 1.4, sweep: 2.4, q: 3, attack: 0.008, pan }, to); break;
+      case 'hollow': {
+        this.hold(note, at, { dur, level: 0.075 * L, attack: 0.22, release: 0.5, cut: 1800, pan, vibrato: 22, bend: 0.97 }, [['sine', 0, 0.9], ['triangle', 3, 0.3]], to);
+        // Breath tuned to the note
+        const s = ctx.createBufferSource(), f = filter(ctx, 'bandpass', mtof(note) * 2, 14), g = gain(ctx, 0); s.buffer = this.noise; s.loop = true;
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.17 * L, at + 0.2); g.gain.setTargetAtTime(0, at + Math.max(dur, 0.25), 0.3); s.connect(f); f.connect(g); this.place(g, pan, to); s.start(at, this.rnd() * 2); s.stop(at + dur + 1.8); break;
+      }
+      case 'reverse': {
+        // A plucked note backwards: swells out of nothing, slides and closes softly.
+        const len = Math.max(0.7, Math.min(dur, 2.2)), g = gain(ctx, 0), f = filter(ctx, 'lowpass', 300, 1.5); this.place(g, pan, to); f.connect(g);
+        f.frequency.setValueAtTime(300, at); f.frequency.exponentialRampToValueAtTime(3200, at + len);
+        g.gain.setValueAtTime(0.0008 * L, at); g.gain.exponentialRampToValueAtTime(0.17 * L, at + len); g.gain.setTargetAtTime(0, at + len, 0.022);
+        for (const [k, det] of [[1, -6], [1, 7], [2, 3]]) { const s = ctx.createOscillator(); s.type = k === 1 ? 'sawtooth' : 'sine'; s.detune.value = det; s.frequency.setValueAtTime(mtof(note) * k * 0.75, at); s.frequency.exponentialRampToValueAtTime(mtof(note) * k, at + len * 0.85); s.connect(gain(ctx, 0.36, f)); s.start(at); s.stop(at + len + 0.25); }
+        break;
+      }
+    }
+  }
+  drum(d: Drum, at: number, L: number, pan: number, to: AudioNode) {
+    const { ctx, noise, rnd } = this, off = rnd() * 2, h = (dur: number, level: number, type: BiquadFilterType, f: number, q: number, attack = 0.002, dst = to) => hit(ctx, noise, at, { dur, level: level * L, type, f, q, attack, pan }, dst, off);
+    switch (d) {
+      case 'kick': boom(ctx, at, 125, 44, 0.42, 0.42 * L, to); h(0.02, 0.10, 'highpass', 2400, 0.7); break;
+      case 'taiko': boom(ctx, at, 96, 40, 1.5, 0.52 * L, to); h(0.12, 0.16, 'lowpass', 520, 0.8, 0.004); break;
+      case 'timpani': boom(ctx, at, 112, 74, 1.3, 0.34 * L, to); h(0.05, 0.05, 'lowpass', 700, 0.8, 0.004); break;
+      case 'tom': boom(ctx, at, 190, 96, 0.5, 0.23 * L, to); h(0.05, 0.06, 'bandpass', 700, 1); break;
+      case 'tick': h(0.022, 0.34, 'bandpass', 6200, 3, 0.003); break;
+      case 'shaker': h(0.07, 0.12, 'highpass', 5200, 0.8, 0.018); break;
+      case 'dust': h(0.012 + rnd() * 0.05, 0.85, 'bandpass', 900 + rnd() * 5200, 4 + rnd() * 5, 0.003); break;
+      case 'rim': h(0.03, 0.75, 'bandpass', 1750 + rnd() * 160, 7, 0.003); boom(ctx, at, 420, 330, 0.06, 0.08 * L, to); break;
+      case 'metal': this.ring(74, at, [[1, 1, 0.5], [1.47, 0.8, 0.42], [2.09, 0.7, 0.35], [2.56, 0.6, 0.3], [3.39, 0.5, 0.22]], 0.05 * L, 0.005, pan, to); h(0.12, 0.07, 'highpass', 4800, 0.8); break;
+      case 'clank': this.ring(50, at, [[1, 1, 0.6], [1.68, 0.8, 0.5], [2.71, 0.6, 0.35], [4.12, 0.4, 0.2]], 0.09 * L, 0.006, pan, to); h(0.04, 0.16, 'bandpass', 1300, 2.5, 0.005); break;
+      case 'crack': boom(ctx, at, 150, 58, 0.34, 0.20 * L, this.dirt); h(0.09, 0.22, 'bandpass', 850, 0.9, 0.006, this.dirt); break;
+    }
+  }
+  /** A cloud of tiny tones with round edges. */
+  grain(note: number, at: number, len: number, level: number, pan: number, to: AudioNode) {
+    const { ctx } = this, s = ctx.createOscillator(), g = gain(ctx, 0); s.type = this.rnd() < 0.7 ? 'sine' : 'triangle'; s.frequency.value = mtof(note); s.detune.value = (this.rnd() - 0.5) * 18;
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + len * 0.5); g.gain.linearRampToValueAtTime(0, at + len); s.connect(g); this.place(g, pan, to); s.start(at); s.stop(at + len + 0.02);
+  }
+  /** Backwards breath of noise and chord that ends exactly at `at + len`. */
+  swell(notes: number[], at: number, len: number, level: number, to: AudioNode) {
+    const { ctx } = this, g = gain(ctx, 0, to), f = filter(ctx, 'lowpass', 160, 1); f.connect(g);
+    f.frequency.setValueAtTime(160, at); f.frequency.exponentialRampToValueAtTime(1500, at + len);
+    g.gain.setValueAtTime(level * 0.004, at); g.gain.exponentialRampToValueAtTime(level, at + len); g.gain.setTargetAtTime(0, at + len, 0.05);
+    for (const n of notes) for (const det of [-9, 8]) { const s = ctx.createOscillator(); s.type = 'sawtooth'; s.frequency.value = mtof(n); s.detune.value = det; s.connect(gain(ctx, 0.5 / notes.length, f)); s.start(at); s.stop(at + len + 0.5); }
+    const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; n.connect(gain(ctx, 0.5, f)); n.start(at, this.rnd() * 2); n.stop(at + len + 0.5);
+  }
+}
+
+/** A tone that falls forever: octaves enter silently at the top and leave silently at the bottom. */
+export class Falling {
+  readonly out: GainNode;
+  private v: { o: OscillatorNode; g: GainNode }[] = [];
+  constructor(ctx: BaseAudioContext, to: AudioNode, private seconds = 34, private octaves = 6) {
+    this.out = gain(ctx, 0, to);
+    for (let i = 0; i < octaves; i++) { const o = ctx.createOscillator(), g = gain(ctx, 0, this.out); o.type = 'triangle'; o.frequency.value = 40; o.connect(g); o.start(); this.v.push({ o, g }); }
+  }
+  update(at: number, dt: number) {
+    const tc = Math.max(0.06, dt * 0.7);
+    this.v.forEach(({ o, g }, i) => {
+      const p = (at / this.seconds + i / this.octaves) % 1, a = Math.sin(Math.PI * p) ** 2;
+      // The jump back to the top happens in silence.
+      if (p < dt / this.seconds * 1.5) o.frequency.setValueAtTime(32 * 2 ** this.octaves, at); else o.frequency.setTargetAtTime(32 * 2 ** (this.octaves * (1 - p)), at, tc);
+      g.gain.setTargetAtTime((a * 0.5) / (1 + (1 - p) * 2.2), at, tc);
+    });
+  }
 }

@@ -1,4 +1,4 @@
-import { len, mul, norm, qLook, qNorm } from '../core/math';
+import { len, mul, norm, qLook, qNorm, type Quat } from '../core/math';
 import { GENERATOR_VERSION, WORLD_SEED } from '../core/rng';
 import type { Autopilot } from '../autopilot/autopilot';
 import { cloneLoc, type Loc } from '../space/frames';
@@ -9,24 +9,24 @@ import type { Route } from '../navigation/route';
 import { getGalaxy } from '../universe/galaxies';
 import { SaveError, type JournalEntry, type SaveData } from './codec';
 
-export interface Game { sim: Sim; route: Route; autopilot: Autopilot; journal: JournalEntry[] }
-type Stable = Pick<SaveData, 'loc' | 'q' | 'speed' | 'worldTime' | 'orbit'>;
+export interface Game { sim: Sim; route: Route; autopilot: Autopilot; journal: JournalEntry[]; /** Where the player is looking. */ rig?: { q: Quat } }
+type Stable = Pick<SaveData, 'loc' | 'q' | 'speed' | 'worldTime' | 'orbit' | 'view'>;
 
 /** Remembers the last state it is safe to resume from: neither a warp nor a tunnel. */
 export class StableTracker {
   private last: Stable | null = null;
-  tick(sim: Sim) {
+  tick(sim: Sim, view?: Quat) {
     const st = sim.state;
     if (st.id === 'cruise' || (st instanceof OrbitState && st.settled)) {
-      this.last = { loc: cloneLoc(sim.loc), q: [...sim.q], speed: st.id === 'cruise' ? sim.speed : 0, worldTime: sim.t, orbit: st instanceof OrbitState ? st.save() : null };
+      this.last = { loc: cloneLoc(sim.loc), q: [...sim.q], speed: st.id === 'cruise' ? sim.speed : 0, worldTime: sim.t, orbit: st instanceof OrbitState ? st.save() : null, view: view && [...view] };
     }
   }
   reset() { this.last = null; }
-  get(sim: Sim): Stable { if (!this.last) this.tick(sim); return this.last ?? { loc: cloneLoc(sim.loc), q: [...sim.q], speed: 0, worldTime: sim.t, orbit: null }; }
+  get(sim: Sim, view?: Quat): Stable { if (!this.last) this.tick(sim, view); return this.last ?? { loc: cloneLoc(sim.loc), q: [...sim.q], speed: 0, worldTime: sim.t, orbit: null }; }
 }
 
 export function capture(g: Game, stable: StableTracker, kind: 'full' | 'short'): SaveData {
-  const s = stable.get(g.sim);
+  const s = stable.get(g.sim, g.rig?.q);
   return {
     kind, seed: WORLD_SEED, generator: GENERATOR_VERSION, date: Date.now(), playTime: g.sim.playTime, limit: g.sim.limit, ...s,
     target: g.sim.target, route: { stops: [...g.route.stops], index: g.route.index, auto: g.autopilot.active },

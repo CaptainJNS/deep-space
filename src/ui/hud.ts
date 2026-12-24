@@ -1,7 +1,7 @@
 import { clamp, len } from '../core/math';
 import { limitFactor, warpTime } from '../flight/tuning';
 import { OrbitState } from '../flight/states';
-import { fmtDist, fmtSpeed, fmtTime, objName, t, type Key } from '../i18n/i18n';
+import { fmtDist, fmtSpeed, fmtTime, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import { surfaceDist, type Game } from '../game';
 import type { Obj } from '../universe/types';
 import { h, setText, show } from './dom';
@@ -12,20 +12,20 @@ interface Mark { root: HTMLElement; name: HTMLElement; info: HTMLElement; id: st
 export class Hud {
   readonly root = h('div', { class: 'hud' });
   private where = h('b'); private whereSub = h('span');
-  private speed = h('div', { class: 'val' }); private state = h('div', { class: 'state' }); private bar = h('i'); private limitText = h('span');
+  private speed = h('div', { class: 'val' }); private state = h('div', { class: 'state' }); private note = h('div', { class: 'note' });
   private holo = h('div', { class: 'holo' }); private holoText = h('span');
-  private hintEl = h('div', { class: 'hint' }); private reticle = h('div', { class: 'reticle' });
+  private hintEl = h('div', { class: 'hint' }); private reticle = h('div', { class: 'reticle' }); private nose = h('div', { class: 'nose' });
   private alert = h('div', { class: 'alert off' }); private alertMain = h('b'); private alertSub = h('span');
   private savedEl = h('div', { class: 'saved' }); private fpsEl = h('div', { class: 'fps off' });
   private layer = h('div'); private marks: Mark[] = [];
-  private hintFor = ''; private hintAge = 0; private savedAge = 9; private tick = 0;
+  private hintFor = ''; private hintAge = 0; private savedAge = 9; private tick = 0; private limit = -1; private limitAge = 9;
 
   constructor(private g: Game) {
     this.alert.append(this.alertMain, this.alertSub);
     this.holo.append(this.holoText);
-    this.root.append(this.layer, this.reticle,
+    this.root.append(this.layer, this.reticle, this.nose,
       h('div', { class: 'where' }, this.where, this.whereSub),
-      h('div', { class: 'speed' }, this.state, this.speed, h('div', { class: 'limit' }, this.bar, this.limitText)),
+      h('div', { class: 'speed' }, this.state, this.speed, this.note),
       this.holo, this.hintEl, this.alert, this.fpsEl, this.savedEl);
     this.alert.setAttribute('role', 'status');
   }
@@ -57,6 +57,19 @@ export class Hud {
     const aim = r.project(g.aimDir());
     show(this.reticle, aim.front && !tunnel && !g.overlay);
     this.reticle.style.transform = `translate(${aim.x * W}px, ${aim.y * H}px)`;
+
+    // A small marker shows where the nose points when the player looks elsewhere.
+    const f = sim.fwd, look = g.aimDir(), apart = f[0] * look[0] + f[1] * look[1] + f[2] * look[2] < 0.9985, np = r.project(f);
+    let nx = (np.x - 0.5) * W, ny = (np.y - 0.5) * H;
+    if (!np.front) { nx = -nx; ny = -ny; }
+    const over = Math.max(Math.abs(nx) / (W / 2 - 22), Math.abs(ny) / (H / 2 - 22), np.front ? 0 : 1e-3), out = !np.front || over > 1;
+    if (out) { nx /= over; ny /= over; }
+    show(this.nose, apart && !tunnel && !g.overlay && !(st instanceof OrbitState && st.settled));
+    this.nose.classList.toggle('out', out);
+    this.nose.style.transform = `translate(${W / 2 + nx}px, ${H / 2 + ny}px)`;
+
+    if (this.limit !== sim.limit) { if (this.limit >= 0 && st.id === 'cruise') this.limitAge = 0; this.limit = sim.limit; }
+    this.limitAge += dt;
 
     let n = 0;
     const put = (o: Obj, cls: string, info: string | null, clampEdge: boolean) => {
@@ -90,7 +103,7 @@ export class Hud {
       }
       const next = g.route.current;
       if (next && !shown.has(next)) { const o = sim.cat.lookup(next); if (o) { shown.add(next); put(o, 'target', null, true); } }
-      if (g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${t(('type.' + g.hover.type) as Key)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
+      if (g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${typeLabel(sim.cat.resolve(g.hover.id) ?? g.hover)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
       // Names of the bodies around
       const sys = sim.system;
       if (sys && st.id !== 'warp') {
@@ -123,17 +136,16 @@ export class Hud {
     else s = t(g.boosting ? 'state.boost' : 'state.cruise');
     setText(this.state, s);
     setText(this.speed, tunnel ? '∞' : fmtSpeed(sim.speed));
-    if (orbit?.settled) {
-      const o = sim.cat.lookup(orbit.target);
-      this.bar.style.setProperty('--v', '0'); show(this.bar, false);
-      setText(this.limitText, o ? `${t('hud.altitude')} ${fmtDist(Math.max(0, orbit.r - (o.body?.belt ? 0 : o.radius)))}` : '');
-    } else { show(this.bar, true); this.bar.style.setProperty('--v', String(sim.limit)); setText(this.limitText, `${t('hud.limit')} ${Math.max(0.1, limitFactor(sim.limit) * 100).toFixed(sim.limit < 0.67 ? 1 : 0)}%`); }
+    let note = '';
+    if (orbit?.settled) { const o = sim.cat.lookup(orbit.target); if (o) note = `${t('hud.altitude')} ${fmtDist(Math.max(0, orbit.r - (o.body?.belt ? 0 : o.radius)))}`; }
+    else if (this.limitAge < 1.1) note = `${t('hud.limit')} ${Math.max(0.1, limitFactor(sim.limit) * 100).toFixed(sim.limit < 0.67 ? 1 : 0)}%`;
+    setText(this.note, note);
     setText(this.fpsEl, `${Math.round(g.fps)} FPS · ${r.size.w}×${r.size.h}`);
     setText(this.savedEl, t('hud.saved'));
 
     let key: Key = 'hint.cruise';
     if (g.autopilot.active) key = 'hint.auto'; else if (orbit) key = 'hint.orbit'; else if (st.id === 'warp') key = 'hint.warp'; else if (g.route.current) key = 'hint.route'; else if (sim.target) key = 'hint.target';
     if (key !== this.hintFor) { this.hintFor = key; this.hintAge = 0; }
-    this.hintAge += 0.1; setText(this.hintEl, t(key)); this.hintEl.classList.toggle('dim', this.hintAge > (key === 'hint.cruise' ? 22 : 12) || tunnel);
+    this.hintAge += 0.1; setText(this.hintEl, t(key).replaceAll(' · ', '\u00a0· ')); this.hintEl.classList.toggle('dim', this.hintAge > (key === 'hint.cruise' ? 22 : 12) || tunnel);
   }
 }

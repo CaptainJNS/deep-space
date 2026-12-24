@@ -10,6 +10,8 @@ export const DISCOVERY_RATE = 1 / 20;
 const WORMHOLE_SHARE = 0.4;
 const DAY = 86400;
 const G_KM = 6.674e-20;
+/** Closest approach to a black hole in units of its radius: just inside the inner edge of the disk. */
+export const HOLE_BOUNDARY = 2.6;
 
 const planetMass = (r: number, giant: boolean) => 5.97e24 * (giant ? Math.pow(r / 71000, 2.2) * 317 : Math.pow(r / R_EARTH, 3.2));
 
@@ -23,15 +25,17 @@ export function starBoundary(type: ObjType, radius: number, temp: number, disk: 
 }
 
 function makeStarBody(sysId: string, key: string, name: string, type: ObjType, temp: number, lum: number, radKm: number, seed: number, disk: boolean, orbit: Orbit | null): Body {
-  const boundary = starBoundary(type, radKm, temp, disk);
+  const clearance = starBoundary(type, radKm, temp, disk);
   const hole = type === 'blackHole' || type === 'quasar';
+  // The ship may enter the disk of a black hole; planets still keep the distance they had before that.
+  const boundary = hole ? radKm * HOLE_BOUNDARY : clearance;
   const compact = type === 'neutron' || type === 'pulsar';
   const r = new Rng(hash(seed, 41));
   const star: StarParams = { temp, lum, type };
   const h: HoleParams | undefined = hole ? { disk, rs: radKm, diskIn: 3, diskOut: 13, jet: type === 'quasar' } : undefined;
   return {
-    id: `${sysId}#${key}`, key, type, name, parent: null, radius: radKm, boundary,
-    arrive: boundary * (compact ? 2.6 : hole ? 1.9 : 2.3), mode: 'blocked', hidden: false, orbit,
+    id: `${sysId}#${key}`, key, type, name, parent: null, radius: radKm, boundary, clearance,
+    arrive: clearance * (compact ? 2.6 : hole ? 1.9 : 2.3), mode: 'blocked', hidden: false, orbit,
     axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([1, 0, 0], r.range(0.1, 0.6))),
     spin: type === 'pulsar' ? TAU / 60 : compact ? TAU / 200 : TAU / (20 * DAY), seed,
     star: hole ? undefined : star, hole: h,
@@ -108,7 +112,7 @@ function planetBody(sysId: string, key: string, name: string, parent: string | n
   const tilt = opt.tilt !== undefined ? (opt.tilt * Math.PI) / 180 : Math.abs(r.gauss()) * 0.35;
   const day = opt.day ?? r.log(0.4, 6);
   return {
-    id: `${sysId}#${key}`, key, type, name, parent, radius, boundary,
+    id: `${sysId}#${key}`, key, type, name, parent, radius, boundary, clearance: boundary,
     arrive: opt.ring ? opt.ring.outer * 1.45 : radius * 2.7, mode: 'blocked', hidden: false, orbit,
     axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([0, 0, 1], tilt)), spin: TAU / (day * DAY), seed: planet.seed, planet, ring: opt.ring,
   };
@@ -163,27 +167,27 @@ function megaBody(sysId: string, type: MegaType, r: Rng, star: Body, host: Body 
   let radius: number, orbit: Orbit | null = null, parent: string | null = null, spin = 0, arrive: number;
   const near = () => {
     parent = host?.key ?? null;
-    const base = host ?? star, a = host ? Math.max(host.radius * r.range(5, 8), host.ring ? host.ring.outer * 2 : 0) : star.boundary * 3.2 + 2e5;
+    const base = host ?? star, a = host ? Math.max(host.radius * r.range(5, 8), host.ring ? host.ring.outer * 2 : 0) : star.clearance * 3.2 + 2e5;
     orbit = mkOrbit(r, a, TAU * Math.sqrt((a * a * a) / (G_KM * (base.planet ? planetMass(base.radius, isGiant(base.planet.kind)) : 2e30))), 0, r.range(0.4, 1.1));
   };
   switch (type) {
     case 'station': radius = r.range(900, 1900); near(); spin = TAU / (2 * DAY); arrive = radius * 3; break;
     case 'gate': radius = r.range(3500, 9000); near(); spin = TAU / (3 * DAY); arrive = radius * 3.2; break;
-    case 'ringworld': radius = star.boundary * r.range(4, 5); spin = TAU / (9 * DAY); arrive = radius * 1.75; break;
-    case 'engine': radius = star.boundary * 3; arrive = radius * 2.6; break;
-    default: radius = star.boundary * r.range(3.4, 4.2); spin = TAU / (30 * DAY); arrive = radius * 2.3;
+    case 'ringworld': radius = star.clearance * r.range(4, 5); spin = TAU / (9 * DAY); arrive = radius * 1.75; break;
+    case 'engine': radius = star.clearance * 3; arrive = radius * 2.6; break;
+    default: radius = star.clearance * r.range(3.4, 4.2); spin = TAU / (30 * DAY); arrive = radius * 2.3;
   }
   return {
-    id: `${sysId}#m0`, key: 'm0', type, name: `@type.${type}`, parent, radius, boundary: radius * 1.03, arrive, mode: 'blocked', hidden: true, orbit,
+    id: `${sysId}#m0`, key: 'm0', type, name: `@type.${type}`, parent, radius, boundary: radius * 1.03, clearance: radius * 1.03, arrive, mode: 'blocked', hidden: true, orbit,
     axis: qMul(qAxis([0, 1, 0], r.range(0, TAU)), qAxis([1, 0, 0], r.range(0.2, 0.9))), spin, seed,
   };
 }
 
 export function wormholeBody(sysId: string, key: string, r: Rng, star: Body, host: Body | null, link?: string): Body {
-  const radius = host ? Math.min(6000, Math.max(1500, host.radius * 0.6)) : Math.min(9e7, Math.max(2500, star.boundary * 0.06));
-  const a = host ? Math.max(host.radius * r.range(6, 9), host.ring ? host.ring.outer * 2.1 : 0) : star.boundary * r.range(3.4, 4.4) + radius * 6;
+  const radius = host ? Math.min(6000, Math.max(1500, host.radius * 0.6)) : Math.min(9e7, Math.max(2500, star.clearance * 0.06));
+  const a = host ? Math.max(host.radius * r.range(6, 9), host.ring ? host.ring.outer * 2.1 : 0) : star.clearance * r.range(3.4, 4.4) + radius * 6;
   return {
-    id: `${sysId}#${key}`, key, type: 'wormhole', name: '@type.wormhole', parent: host?.key ?? null, radius, boundary: 0, arrive: radius * 4.2, mode: 'free', hidden: true,
+    id: `${sysId}#${key}`, key, type: 'wormhole', name: '@type.wormhole', parent: host?.key ?? null, radius, boundary: 0, clearance: 0, arrive: radius * 4.2, mode: 'free', hidden: true,
     orbit: mkOrbit(r, a, 40 * DAY, 0, r.range(-0.4, 0.4)), axis: [0, 0, 0, 1], spin: 0, seed: r.seed(), link,
   };
 }
@@ -209,14 +213,17 @@ export function generateSystem(gal: number, star: StarRec): System {
   else if (real && REAL_PLANETS[real.key]) {
     REAL_PLANETS[real.key].forEach(([sfx, re, au, days, kind], i) => {
       const t = 278 * Math.pow(star.lum, 0.25) / Math.sqrt(au);
-      const a = Math.max(orbitKm(au), main.boundary * (2.2 + i * 0.9));
+      const a = Math.max(orbitKm(au), main.clearance * (2.2 + i * 0.9));
       bodies.push(planetBody(id, String(i + 1), `${name}| ${sfx}`, null, kind, kind, re * R_EARTH, mkOrbit(r, a, days * DAY, 0.02, r.gauss() * 0.01), r, t));
     });
   } else if (!real) addProceduralPlanets(bodies, id, r, star, main, name);
 
-  if (!real && star.sid !== 'c') addDiscovery(bodies, id, star, main);
+  if (!real && star.sid !== 'c') {
+    addDiscovery(bodies, id, star, main);
+    addMorePlanets(bodies, id, star, main, name);
+  }
 
-  const frame = Math.max(SYSTEM_FRAME_LY * KM_PER_LY, main.boundary * 7);
+  const frame = Math.max(SYSTEM_FRAME_LY * KM_PER_LY, main.clearance * 7);
   const sys: System = { id, gal, star, pos: [star.x, star.y, star.z], radius: frame, tilt, bodies, byKey: new Map() };
   for (const b of bodies) {
     if (b.belt) b.axis = tilt;
@@ -244,13 +251,13 @@ function addSol(bodies: Body[], id: string, r: Rng) {
 
 function beltBody(id: string, key: string, name: string, a: number, width: number, icy: boolean, r: Rng): Body {
   return {
-    id: `${id}#${key}`, key, type: 'belt', name, parent: null, radius: a, boundary: 0, arrive: 0, mode: 'free', hidden: false, orbit: null,
+    id: `${id}#${key}`, key, type: 'belt', name, parent: null, radius: a, boundary: 0, clearance: 0, arrive: 0, mode: 'free', hidden: false, orbit: null,
     axis: [0, 0, 0, 1], spin: 0, seed: r.seed(), belt: { a, width, height: width * 0.09, icy },
   };
 }
 function cometBody(id: string, key: string, name: string, radius: number, orbit: Orbit, r: Rng): Body {
   return {
-    id: `${id}#${key}`, key, type: 'comet', name, parent: null, radius, boundary: radius * 1.6, arrive: 26000, mode: 'blocked', hidden: false, orbit,
+    id: `${id}#${key}`, key, type: 'comet', name, parent: null, radius, boundary: radius * 1.6, clearance: radius * 1.6, arrive: 26000, mode: 'blocked', hidden: false, orbit,
     axis: qAxis([1, 0, 0], r.range(0, 1)), spin: TAU / (0.5 * DAY), seed: r.seed(),
   };
 }
@@ -259,7 +266,7 @@ function addProceduralPlanets(bodies: Body[], id: string, r: Rng, star: StarRec,
   const max: Partial<Record<ObjType, number>> = { redDwarf: 6, sunlike: 9, blueStar: 7, redGiant: 4, supergiant: 2, whiteDwarf: 3, neutron: 2, pulsar: 2, blackHole: 2 };
   const n = star.sid === 'c' ? 0 : r.int(0, max[star.type] ?? 0);
   const lum = Math.max(star.lum, 0.0004), snow = 2.7 * Math.sqrt(lum);
-  let au = Math.max(0.12 * Math.sqrt(lum) * r.range(0.6, 1.6), (main.boundary * 2.4 * ORBIT_COMPRESSION) / KM_PER_AU);
+  let au = Math.max(0.12 * Math.sqrt(lum) * r.range(0.6, 1.6), (main.clearance * 2.4 * ORBIT_COMPRESSION) / KM_PER_AU);
   const beltAt = r.chance(0.35) ? r.int(1, Math.max(1, n)) : -1;
   let num = 0, belts = 0;
   for (let i = 0; i < n; i++) {
@@ -281,8 +288,52 @@ function addProceduralPlanets(bodies: Body[], id: string, r: Rng, star: StarRec,
   }
   if (n > 1 && r.chance(0.4)) {
     const a = orbitKm(au * r.range(1.1, 2));
-    const q = Math.max(main.boundary * 3, a * 0.12), e = 1 - q / a;
+    const q = Math.max(main.clearance * 3, a * 0.12), e = 1 - q / a;
     if (e > 0.2) bodies.push(cometBody(id, 'c0', designation2(name), r.range(3, 18), { a, e, incl: r.range(0.2, 2.6), node: r.range(0, TAU), peri: r.range(0, TAU), period: Math.sqrt((au * 1.5) ** 3 / star.mass) * YEAR_S, phase: r.pick([r.range(0, 0.06), r.range(0.94, 1)]) }, r));
+  }
+}
+/** Version 1.1 adds planets on top of those above: [fewest, most] per system that has any, and the limit. */
+const EXTRA_PLANETS: Partial<Record<ObjType, [number, number, number]>> = {
+  redDwarf: [1, 5, 8], sunlike: [2, 5, 12], blueStar: [1, 3, 8], redGiant: [0, 3, 5], supergiant: [0, 3, 4], whiteDwarf: [0, 2, 4],
+};
+/**
+ * Runs after everything else and with its own random numbers, so that the bodies of version 1.0 keep
+ * their places and keys, and old saves stay valid. New planets take the next numbers and free orbits.
+ */
+function addMorePlanets(bodies: Body[], id: string, star: StarRec, main: Body, name: string) {
+  const spec = EXTRA_PLANETS[star.type], planets = bodies.filter((b) => b.planet && !b.parent);
+  if (!spec || !planets.length) return; // empty systems stay empty
+  const r = new Rng(hash(star.seed, 52)), lum = Math.max(star.lum, 0.0004), snow = 2.7 * Math.sqrt(lum);
+  let num = Math.max(...planets.map((b) => +b.key));
+  const count = Math.min(r.int(spec[0], spec[1]), spec[2] - planets.length);
+  // Ranges of distance from the star that are already taken, with satellites and safety margins.
+  const taken: [number, number][] = [[0, main.clearance * 2.3]];
+  const reach = (b: Body) => Math.max(b.boundary * 1.5, ...bodies.filter((x) => x.parent === b.key && x.orbit).map((x) => x.orbit!.a * (1 + x.orbit!.e) + Math.max(x.boundary, x.radius) * 1.5));
+  for (const b of bodies) {
+    if (b.belt) taken.push([b.belt.a - b.belt.width * 1.1, b.belt.a + b.belt.width * 1.1]);
+    else if (b.parent || b.type === 'comet') continue;
+    else if (b.orbit) { const e = reach(b); taken.push([b.orbit.a * (1 - b.orbit.e) - e, b.orbit.a * (1 + b.orbit.e) + e]); }
+    else if (b.key === 'm0') taken.push([0, b.radius * 1.6]);
+  }
+  for (let i = 0; i < count; i++) {
+    taken.sort((a, b) => a[0] - b[0]);
+    const gaps: [number, number][] = [];
+    let top = taken[0][1];
+    for (const [lo, hi] of taken.slice(1)) { if (lo > top * 1.5) gaps.push([top, lo]); top = Math.max(top, hi); }
+    const inside = gaps.length > 0 && r.chance(0.62), u = r.f(), v = r.f();
+    const [lo, hi] = inside ? gaps[Math.floor(u * gaps.length)] : [top, top * 3];
+    const a = inside ? Math.sqrt(lo * hi) * Math.pow(hi / lo, (v - 0.5) * 0.25) : top * (1.25 + 0.75 * u);
+    const au = (a * ORBIT_COMPRESSION) / KM_PER_AU, t = 278 * Math.pow(lum, 0.25) / Math.sqrt(au);
+    const kind = pickKind(r, t, au, snow), giant = isGiant(kind), radius = kindRadius(r, kind);
+    const room = Math.min(a - lo, hi - a), e = Math.min(r.f() * 0.05, (room / a) * 0.2);
+    if (radius * 4 > room) continue; // too tight for this planet
+    const ring = r.chance(giant ? 0.38 : 0.05) && radius * 4 < room ? makeRing(r, radius, giant) : undefined;
+    num++;
+    const p = planetBody(id, String(num), `${name} ${String.fromCharCode(97 + num)}`, null, kind, kind, radius, mkOrbit(r, a, Math.sqrt(au ** 3 / star.mass) * YEAR_S, e, r.gauss() * 0.02), r, t, { ring });
+    bodies.push(p);
+    addMoons(bodies, r, id, p, giant, Math.min(room * 0.4, giant ? 3e6 : 6e5), t);
+    const x = reach(p);
+    taken.push([a * (1 - e) - x, a * (1 + e) + x]);
   }
 }
 const designation2 = (n: string) => `C/${n}`;

@@ -9,7 +9,10 @@ import { generateSystem, wormholeBody } from './system';
 import { MEGA_TYPES, PLANET_TYPES, type Body, type Dso, type Galaxy, type Obj, type ObjType, type StarRec, type System } from './types';
 
 /** What a player can search for: real types plus a few combined ones. */
-export type Query = ObjType | 'ringed' | 'any';
+export type Query = ObjType | 'ringed' | 'any' | 'superHole';
+
+/** Black holes at galaxy centres are a kind of their own for the player. */
+export const isSuperHole = (o: { type: string; star?: StarRec; id: string }) => o.type === 'blackHole' && /\/c#0$/.test(o.id);
 
 const BLOCKED_TYPES = new Set<ObjType>([...MEGA_TYPES, 'wormhole']);
 export const isMega = (t: ObjType) => (MEGA_TYPES as readonly string[]).includes(t);
@@ -178,7 +181,7 @@ export class Catalog {
       .sort((a, b) => a.d - b.d).slice(0, count).map((x) => x.o);
 
     if (q === 'any') {
-      const per = (['blackHole', 'nebula', 'pulsar', 'cluster', 'ringed', 'supergiant', 'remnant', 'earthlike', 'planetaryNebula', 'comet'] as Query[])
+      const per = (['blackHole', 'nebula', 'superHole', 'pulsar', 'cluster', 'ringed', 'supergiant', 'remnant', 'earthlike', 'planetaryNebula', 'comet'] as Query[])
         .map((k) => this.nearest(k, from, t, Math.max(1, Math.ceil(count / 4)), exclude));
       const out: Obj[] = [];
       for (let i = 0; out.length < count && i < count; i++) for (const p of per) if (p[i] && ok(p[i]) && out.length < count) out.push(p[i]);
@@ -186,6 +189,7 @@ export class Catalog {
     }
     if (q === 'galaxy') return sorted(galaxies().filter((g) => g.idx !== from.gal).map((g) => this.galaxyObj(g)).filter(ok));
     if (q === 'quasar') return sorted(galaxies().filter((g) => g.agn).map((g) => this.starObj(g.idx, coreStar(g))).filter(ok));
+    if (q === 'superHole') return sorted(galaxies().filter((g) => !g.agn).map((g) => this.starObj(g.idx, coreStar(g))).filter(ok));
     if (BLOCKED_TYPES.has(q as ObjType)) {
       return sorted([...this.known].map((id) => this.resolve(id)).filter((o): o is Obj => !!o && o.type === q).filter(ok));
     }
@@ -200,7 +204,7 @@ export class Catalog {
     const layers = STAR_LAYERS[q as string];
     if (layers) {
       for (let range = LAYERS[layers[0]].range * 0.5; ; range *= 2) {
-        const list = starsNear(g, p, range, layers).filter((s) => s.type === q).map((s) => this.starObj(g.idx, s)).filter((o) => !exclude(o.id));
+        const list = starsNear(g, p, range, layers).filter((s) => s.type === q && s.sid !== 'c').map((s) => this.starObj(g.idx, s)).filter((o) => !exclude(o.id));
         if (list.length >= count || range > 9000) return sorted(list.filter(ok));
       }
     }
@@ -287,8 +291,15 @@ const STAR_LAYERS: Record<string, number[]> = {
 const d2 = (s: { x: number; y: number; z: number }, p: V3) => (s.x - p[0]) ** 2 + (s.y - p[1]) ** 2 + (s.z - p[2]) ** 2;
 
 
-export const SEARCH_TYPES: Query[] = [
-  'any', 'blackHole', 'pulsar', 'neutron', 'quasar', 'nebula', 'planetaryNebula', 'remnant', 'cluster', 'globular', 'galaxy',
+const OPEN_TYPES: Query[] = [
+  'any', 'blackHole', 'superHole', 'pulsar', 'neutron', 'quasar', 'nebula', 'planetaryNebula', 'remnant', 'cluster', 'globular', 'galaxy',
   'supergiant', 'redGiant', 'blueStar', 'sunlike', 'redDwarf', 'whiteDwarf', 'ringed', ...PLANET_TYPES, 'moon', 'belt', 'comet',
-  ...MEGA_TYPES, 'wormhole',
 ];
+/** Rare kinds stay unnamed until the player finds the first one. */
+export const SECRET_TYPES: ObjType[] = [...MEGA_TYPES, 'wormhole'];
+export const secretsFound = (cat: Catalog): ObjType[] => {
+  const seen = new Set([...cat.known].map((id) => cat.resolve(id)?.type));
+  return SECRET_TYPES.filter((t) => seen.has(t));
+};
+/** Categories offered by the search at the moment. */
+export const searchTypes = (cat: Catalog): Query[] => [...OPEN_TYPES, ...secretsFound(cat)];

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { add, clamp, damp, dot, len, mix, mul, norm, qConj, qRot, smooth, sub, type Quat, type V3 } from '../core/math';
+import { add, clamp, damp, dot, len, mix, mul, norm, qAxis, qConj, qMul, qRot, smooth, sub, type Quat, type V3 } from '../core/math';
 import { cometMaterial, makeBelt, makeRocks, TAIL_KM } from '../bodies/small';
 import { nebulaMaterial } from '../bodies/deep';
 import { holeMaterial, wormholeMaterial } from '../bodies/hole';
@@ -10,6 +10,7 @@ import type { Sim } from '../flight/sim';
 import { TunnelState } from '../flight/states';
 import { galaxyLy, systemKm, universeLy } from '../space/frames';
 import { KM_PER_AU, KM_PER_LY } from '../space/units';
+import { BEAM, diskAt } from '../universe/shapes';
 import { beltDistance, bodyPositions, bodyRotation, generateSystem } from '../universe/system';
 import { realDsoList, realStarList } from '../universe/stars';
 import { ROCK_SPEED } from '../universe/rocks';
@@ -21,8 +22,9 @@ import { boxMesh, COMMON, quadMaterial, quadMesh, SHARED } from './glsl';
 import { Post, TUNNEL_FRAG } from './post';
 import { PRESETS, type Preset, type PresetName } from './presets';
 import { makeDust, makeShip, SHIP_KM } from './ship';
+import type { ShipId } from './ships';
 
-export interface CameraPose { q: Quat; /** Camera position relative to the ship, ship lengths. */ off: V3; cockpit: boolean; /** Ship orientation shown on screen. */ shipQ: Quat; fov: number }
+export interface CameraPose { q: Quat; /** Camera position relative to the ship, ship lengths. */ off: V3; /** Ship orientation shown on screen. */ shipQ: Quat; fov: number; /** Banking and side thrusters. */ hull?: { bank: number; left: number; right: number } }
 interface BodyView { body: Body; mesh: THREE.Object3D; mat: THREE.ShaderMaterial; update?: (t: number) => void; full?: boolean }
 const MAX_FLARES = 96;
 
@@ -44,7 +46,10 @@ export class SpaceRenderer {
   private viewSys: string | null = null;
   private flares: ReturnType<typeof makeFlares>;
   private rocks = makeRocks();
-  readonly ship = makeShip();
+  private ship: ReturnType<typeof makeShip>;
+  private previewShip: ReturnType<typeof makeShip> | null = null; private previewRT: THREE.WebGLRenderTarget | null = null; private previewScene = new THREE.Scene(); private previewCam = new THREE.PerspectiveCamera(26, 1, 0.05, 20); private previewOut = new THREE.Scene(); private previewMat: THREE.ShaderMaterial;
+  /** While a picture is taken: pixel ratio of the screen instead of the preset's. */
+  private still = 0;
   private dust = makeDust();
   private maps = new Map<string, { tex: THREE.CubeTexture; size: number }>();
   private pendingMaps = new Set<string>();
@@ -58,7 +63,8 @@ export class SpaceRenderer {
   /** Star the current system is lit by. */
   light: { dir: V3; col: V3; pos: V3 | null } = { dir: [0.4, 0.5, 0.7], col: [0.3, 0.32, 0.36], pos: null };
 
-  constructor(readonly canvas: HTMLCanvasElement, private pool: Pool, preset: PresetName) {
+  constructor(readonly canvas: HTMLCanvasElement, private pool: Pool, preset: PresetName, ship: ShipId) {
+    this.ship = makeShip(ship);
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: true });
     this.gl.autoClear = false; this.gl.setClearColor(0x000000, 0);
     this.gl.toneMapping = THREE.NoToneMapping;
@@ -69,7 +75,9 @@ export class SpaceRenderer {
     this.flares = makeFlares();
     this.bodies.add(this.flares.mesh);
     this.rocks.meshes.forEach((m) => this.near.add(m));
-    this.front.add(this.ship.group, this.ship.cockpit, this.dust.lines);
+    this.front.add(this.ship.group, this.dust.lines);
+    this.previewMat = quadMaterial('uniform sampler2D uSrc; void main() { vec3 x = texture2D(uSrc, vUv).rgb * 1.15; x = sat((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); gl_FragColor = vec4(pow(x + vec3(0.0012, 0.0016, 0.003), vec3(1.0 / 2.2)), 1.0); }', { uSrc: { value: null } });
+    this.previewOut.add(quadMesh(this.previewMat));
     const px = () => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; return t; };
     this.blackCube = new THREE.CubeTexture([px(), px(), px(), px(), px(), px()] as never); this.blackCube.needsUpdate = true;
     this.tunnelMat = quadMaterial(TUNNEL_FRAG, { uInvView: { value: new THREE.Matrix4() }, uTan: { value: new THREE.Vector2(1, 1) }, uP: { value: 0 }, uFar: { value: this.blackCube }, uFarOn: { value: 0 }, uAxis: { value: new THREE.Vector3(0, 0, -1) } });
@@ -95,7 +103,7 @@ export class SpaceRenderer {
     const mats: THREE.ShaderMaterial[] = [];
     const star = (type: Body['type'], extra: Partial<Body> = {}): Body => ({ ...sol.bodies[0], type, star: { temp: 5000, lum: 1, type }, ...extra });
     for (const k of ['1', '3', '5', '5.1']) mats.push(planetMaterial(sol.byKey.get(k)!, q));
-    mats.push(starMaterial(sol.bodies[0]), starMaterial(star('pulsar')), wormholeMaterial(), cometMaterial());
+    mats.push(starMaterial(sol.bodies[0], q.quality), starMaterial(star('pulsar'), q.quality), wormholeMaterial(), cometMaterial());
     mats.push(holeMaterial(star('blackHole', { hole: { disk: true, rs: 1, diskIn: 3, diskOut: 13, jet: false } }), this.preset.holeSteps));
     for (const type of MEGA_KINDS) mats.push(megaMaterial(star(type)));
     const dso = realDsoList();
@@ -128,14 +136,51 @@ export class SpaceRenderer {
     this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     await this.compile(() => {});
   }
+  setShip(id: ShipId) {
+    if (this.ship.id === id) return;
+    this.front.remove(this.ship.group); this.ship.dispose();
+    this.ship = makeShip(id); this.front.add(this.ship.group);
+  }
+  /** Draws the chosen model, slowly turning, into a canvas of the menu. */
+  renderPreview(out: HTMLCanvasElement, time: number) {
+    const gl = this.gl, ratio = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(out.clientWidth * ratio), h = Math.round(out.clientHeight * ratio), c = this.canvas;
+    if (w < 8 || h < 8 || w > c.width || h > c.height) return;
+    if (this.previewShip?.id !== this.ship.id) { if (this.previewShip) { this.previewScene.remove(this.previewShip.group); this.previewShip.dispose(); } this.previewShip = makeShip(this.ship.id); this.previewScene.add(this.previewShip.group); }
+    this.previewRT ??= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    this.previewRT.setSize(w, h);
+    const p = this.previewShip!, u = p.uniforms, a = time * 0.45, cam = this.previewCam, pix = SHARED.uPix.value;
+    cam.aspect = w / h; cam.position.set(Math.sin(a) * 1.62, 0.62 + 0.35 * Math.sin(time * 0.21), Math.cos(a) * 1.62); cam.lookAt(0, 0, -0.03); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+    // The shader measures distances from the origin, so the camera stays there and the ship moves.
+    p.group.position.copy(cam.position).negate(); p.group.updateMatrixWorld(true);
+    const eye = cam.position.clone(); cam.position.set(0, 0, 0); cam.updateMatrixWorld(true);
+    setV(u.uSun, norm([0.6, 0.55, 0.55])); setV(u.uSunCol, [2.4, 2.3, 2.15]); setV(u.uFill, [0.10, 0.16, 0.30]); setV(u.uFillDir, norm([-0.7, -0.5, 0.2])); setV(u.uSkyCol, [0.07, 0.08, 0.10]); u.uPower.value = 0.45 + 0.1 * Math.sin(time * 1.3); p.puffs(0, 0);
+    SHARED.uTime.value = time; SHARED.uPix.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / h;
+    gl.setRenderTarget(this.previewRT); gl.clear(); gl.render(this.previewScene, cam);
+    SHARED.uPix.value = pix; cam.position.copy(eye);
+    this.previewMat.uniforms.uSrc.value = this.previewRT.texture;
+    gl.setRenderTarget(null); gl.setViewport(0, 0, w / gl.getPixelRatio(), h / gl.getPixelRatio()); gl.render(this.previewOut, this.camera); gl.setViewport(0, 0, c.clientWidth, c.clientHeight);
+    if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+    out.getContext('2d')?.drawImage(c, 0, c.height - h, w, h, 0, 0, w, h);
+  }
+  /** Renders one frame at the full resolution of the screen and returns it as a PNG. */
+  async capture(draw: () => void): Promise<Blob> {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.still = window.devicePixelRatio || 1; this.resize(w, h);
+    let shot: Promise<Blob | null>;
+    try { draw(); shot = new Promise((ok) => this.canvas.toBlob(ok, 'image/png')); } finally { this.still = 0; this.resize(w, h); }
+    draw(); // the screen must not blink
+    const b = await shot;
+    if (!b) throw new Error('no picture');
+    return b;
+  }
   resize(cssW: number, cssH: number) {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = this.still || Math.min(window.devicePixelRatio || 1, 2);
     this.gl.setPixelRatio(ratio); this.gl.setSize(Math.max(1, cssW), Math.max(1, cssH), false);
     this.camera.aspect = Math.max(1, cssW) / Math.max(1, cssH);
     this.applyScale();
   }
   applyScale() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2), want = Math.min(this.preset.pixelRatio, ratio * Math.max(1, this.preset.pixelRatio / 2)) * this.scale;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2), want = this.still || Math.min(this.preset.pixelRatio, ratio * Math.max(1, this.preset.pixelRatio / 2)) * this.scale;
     this.w = Math.max(8, Math.round(this.canvas.clientWidth * want)); this.h = Math.max(8, Math.round(this.canvas.clientHeight * want));
     this.rt.setSize(this.w, this.h); this.bg.resize(this.w, this.h); this.post.resize(this.w, this.h);
   }
@@ -151,7 +196,7 @@ export class SpaceRenderer {
     if (b.belt) { const x = makeBelt(b, this.preset.belt); v = { body: b, mesh: x.mesh, mat: x.mat }; }
     else if (b.type === 'swarm') { const x = makeSwarm(b); x.mesh.onBeforeRender = () => this.gl.clearDepth(); v = { body: b, mesh: x.mesh, mat: x.mat, update: x.update }; }
     else {
-      const mat = b.planet ? planetMaterial(b, this.pq) : b.star ? starMaterial(b) : b.hole ? holeMaterial(b, this.preset.holeSteps) : b.type === 'wormhole' ? wormholeMaterial() : b.type === 'comet' ? cometMaterial() : megaMaterial(b);
+      const mat = b.planet ? planetMaterial(b, this.pq) : b.star ? starMaterial(b, this.preset.planetQ) : b.hole ? holeMaterial(b, this.preset.holeSteps) : b.type === 'wormhole' ? wormholeMaterial() : b.type === 'comet' ? cometMaterial() : megaMaterial(b);
       v = { body: b, mesh: boxMesh(mat), mat };
     }
     this.views.set(b.key, v); this.bodies.add(v.mesh);
@@ -160,7 +205,8 @@ export class SpaceRenderer {
   private surface(b: Body, px: number): { tex: THREE.CubeTexture; size: number } | null {
     const p = b.planet!, have = this.maps.get(b.id), giant = p.kind === 'gasGiant' || p.kind === 'iceGiant';
     if (giant) return null;
-    const want = px > 26 ? this.preset.planetMap : 64;
+    // Bodies without air are seen in full detail, so up close they get a finer map.
+    const want = px > 26 ? (px > 170 && !p.atm ? Math.min(512, this.preset.planetMap * 2) : this.preset.planetMap) : 64;
     if ((!have || have.size < want) && !this.pendingMaps.has(b.id) && this.pendingMaps.size < 3) {
       this.pendingMaps.add(b.id);
       const size = have ? want : 64;
@@ -174,6 +220,16 @@ export class SpaceRenderer {
       }, () => this.pendingMaps.delete(b.id));
     }
     return have ?? null;
+  }
+  /** The ship's place in an accretion disk. */
+  private gas = { gas: 0, deep: 0 }; private gasNear = 0;
+  private updateGas(sim: Sim) {
+    const c = sim.contacts.find((x) => x.body.hole?.disk);
+    if (!c) { this.gas = { gas: 0, deep: 0 }; this.gasNear = 0; return; }
+    this.gas = diskAt(c.body, c.rel, sim.t);
+    // The volumetric gas fades in before the ship touches the disk.
+    const h = c.body.hole!, p = qRot(qConj(bodyRotation(c.body, sim.t)), c.rel), r = Math.hypot(p[0], p[2]) / h.rs, y = Math.abs(p[1]) / h.rs;
+    this.gasNear = smooth(h.diskOut + 5, h.diskOut + 1.5, r) * smooth(5.5, 2.5, y);
   }
   private lightSource(sys: System): Body {
     const main = sys.bodies[0];
@@ -199,12 +255,26 @@ export class SpaceRenderer {
     const bright = (dKm: number) => { const au = Math.max((dKm * 10) / KM_PER_AU, 0.01); return clamp(1.75 * Math.pow(lum / (au * au), 0.10), 0.7, 2.8); };
     this.light = { dir: norm(sRel), col: mul(col0, bright(sDist)), pos: sRel };
 
-    const order = sys.bodies.map((b) => ({ b, rel: relOf(b.key), d: 0 }));
+    const order = sys.bodies.map((b) => ({ b, rel: relOf(b.key), d: 0, veiled: false }));
     for (const o of order) o.d = o.b.belt ? 1e30 : len(o.rel) + (o.b.key === 'm0' && !o.b.orbit ? -o.b.radius * 0.001 : 0);
     order.sort((a, b) => b.d - a.d);
+    // From inside the lens of a black hole its picture covers the whole sky, so distant bodies come after it.
+    const lens = order.find((o) => o.b.hole);
+    const within = !!lens && lens.d < lens.b.radius * 38;
+    if (within) {
+      order.splice(order.indexOf(lens), 1); order.unshift(lens);
+      const q = qConj(bodyRotation(lens.b, t)), from = qRot(q, mul(lens.rel, -1)), h = lens.b.hole!;
+      for (const o of order) {
+        if (o === lens || o.b.belt) continue;
+        const to = qRot(q, norm(o.rel)), k = -from[1] / (Math.abs(to[1]) < 1e-6 ? 1e-6 : to[1]), hit = Math.hypot(from[0] + to[0] * k, from[2] + to[2] * k) / h.rs;
+        const behind = dot(norm(o.rel), norm(lens.rel)) > Math.cos(Math.min(1.4, 3.2 * lens.b.radius / lens.d));
+        if (behind || (h.disk && k > 0 && hit > h.diskIn && hit < h.diskOut)) o.veiled = true;
+      }
+    }
     const used = new Set<string>();
     let n = 10;
-    for (const { b, rel, d } of order) {
+    for (const { b, rel, d, veiled } of order) {
+      if (veiled) continue;
       const R = b.radius, px = R / Math.max(d, R * 1e-3) / pix;
       if (b.belt) {
         const v = this.viewFor(b); used.add(b.key);
@@ -257,8 +327,11 @@ export class SpaceRenderer {
           setV(u.uFillDir, norm(pr)); setV(u.uFill, mul(parent.planet?.tint ?? [1, 1, 1], k));
         }
       } else if (b.type === 'pulsar' || b.type === 'neutron') {
-        setV(u.uMag, qRot(rotQ, [Math.sin(0.62), Math.cos(0.62), 0]));
-      } else if (b.hole) { u.uSky.value = this.skyHere?.ready ? this.skyHere.rt.texture : this.blackCube;
+        setV(u.uMag, qRot(rotQ, BEAM));
+      } else if (b.hole) {
+        u.uSky.value = this.skyHere?.ready ? this.skyHere.rt.texture : this.blackCube;
+        const k = this.gas.gas; u.uInside.value = this.gasNear;
+        if (k > 0) this.light = { ...this.light, col: mul(this.light.col, 1 + 0.6 * this.gas.deep * k) };
       } else if (b.type === 'wormhole') {
         u.uSky.value = this.skyHere?.ready ? this.skyHere.rt.texture : this.blackCube;
         u.uFar.value = this.skyFar?.ready && this.skyFarId === b.id ? this.skyFar.rt.texture : this.blackCube; u.uFarOn.value = 1;
@@ -278,7 +351,7 @@ export class SpaceRenderer {
     if (k < 0.004) return;
     if (s?.type === 'pulsar') {
       // The beam sweeps past the ship.
-      const a = Math.abs(dot(qRot(bodyRotation(b, this.worldTime), [Math.sin(0.62), Math.cos(0.62), 0]), norm(rel)));
+      const a = Math.abs(dot(qRot(bodyRotation(b, this.worldTime), BEAM), norm(rel)));
       const p = 0.55 + 2.2 * Math.pow(a, 14); c[0] *= p; c[1] *= p; c[2] *= p;
     }
     const size = (1.45 + 1.25 * Math.log2(1 + Math.min(f, 3e4) * 2.2)) * (this.h / 900) * (1 + smooth(12, 200, f) * 1.6);
@@ -327,6 +400,7 @@ export class SpaceRenderer {
       this.light = { dir: sim.dir, col: [0.6, 0.9, 1.4], pos: null };
     } else {
       this.bg.render(c, this.rt, v, this.h / 900);
+      this.updateGas(sim);
       this.updateBodies(sim, camKm, time);
       gl.render(this.bodies, c);
       // Asteroids around the ship
@@ -359,14 +433,17 @@ export class SpaceRenderer {
       if (c > 0) shade *= 1 - smooth(1.02, 0.96, (Math.sqrt(1 - c * c) * D) / k.body.radius);
       if (a > best) { best = a; fd = to; const f = clamp(a * a * 1.3) * (0.5 - 0.5 * c) * 0.55; const tint = k.body.planet?.tint ?? [0.6, 0.6, 0.6]; for (let i = 0; i < 3; i++) fill[i] = tint[i] * f * this.light.col[i]; }
     }
+    // Glowing gas lights the hull from all sides.
+    const G = this.light.pos ? this.gas.gas : 0, fl = 0.85 + 0.15 * Math.sin(SHARED.uTime.value * 7.3) * Math.sin(SHARED.uTime.value * 3.1);
+    if (G > 0) for (let i = 0; i < 3; i++) fill[i] += [1.5, 0.72, 0.30][i] * G * (0.5 + this.gas.deep) * fl;
+    setV(u.uSkyCol, [0.012 + 0.55 * G * fl, 0.014 + 0.24 * G * fl, 0.02 + 0.09 * G * fl]);
     setV(u.uSun, this.light.dir); setV(u.uSunCol, mul(this.light.col, shade)); setV(u.uFill, fill); setV(u.uFillDir, fd);
     const warp = st.id === 'warp' || (st.id === 'orbit' && !(st as unknown as { settled: boolean }).settled);
     const drive = st.id === 'orbit' ? 0.25 : clamp(Math.log10(1 + sim.speed / Math.max(sim.scale * 0.02, 1)) * 0.6, 0.04, 1);
     u.uPower.value = mix(u.uPower.value, warp ? 1 : drive, damp(2.5, dt)); u.uWarp.value = this.warpFx;
     const g = this.ship.group;
-    g.visible = visible && !cam.cockpit; this.ship.cockpit.visible = visible && cam.cockpit;
-    g.position.set(-cam.off[0], -cam.off[1], -cam.off[2]); g.quaternion.set(...cam.shipQ);
-    this.ship.cockpit.quaternion.set(...cam.shipQ); this.ship.cockpit.position.set(0, 0, 0);
+    g.visible = visible; this.ship.puffs(cam.hull?.left ?? 0, cam.hull?.right ?? 0);
+    g.position.set(-cam.off[0], -cam.off[1], -cam.off[2]); g.quaternion.set(...qMul(cam.shipQ, qAxis([0, 0, 1], cam.hull?.bank ?? 0)));
     // Dust: the apparent speed is compressed, only the ratio to the surroundings matters.
     const rel = sim.speed / Math.max(sim.scale * 0.37, 1e-6), vis = st.id === 'tunnel' ? 0 : warp ? 26 + 60 * this.warpFx : 14 * Math.pow(clamp(rel, 0, 3), 0.6);
     this.flow = this.flow.map((x, i) => (((x + (sim.dir[i] * vis * dt) / 60) % 1) + 1) % 1) as V3;

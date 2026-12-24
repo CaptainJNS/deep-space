@@ -31,7 +31,7 @@ export class CruiseState implements FlightState {
   constructor(private settling = false) {}
   update(s: Sim, dt: number, input: FlightInput) {
     stepLimit(s, input.steps);
-    s.steer(dt, input);
+    s.steer(dt, input.thrust && input.look ? input.look : null, input.roll);
     // The velocity follows the nose with a delay.
     s.dir = norm(add(mul(s.dir, 1 - damp(2.4, dt)), mul(s.fwd, damp(2.4, dt))), s.fwd);
     const cap = s.cruiseCap(input.boost), local = TUNE.cruiseBrake * s.scale;
@@ -57,7 +57,7 @@ function obstacles(s: Sim, skip?: string): { c: V3; r: number }[] {
   const out: { c: V3; r: number }[] = [];
   for (const c of s.contacts) {
     if (c.body.key === skip) continue;
-    out.push({ c: mul(c.rel, -1), r: c.body.key === 'm0' ? c.body.radius * 1.14 : c.body.boundary * 1.3 });
+    out.push({ c: mul(c.rel, -1), r: c.body.key === 'm0' ? c.body.radius * 1.14 : c.body.hole ? c.body.clearance : c.body.boundary * 1.3 });
   }
   return out;
 }
@@ -271,9 +271,8 @@ export class TunnelState implements FlightState {
   time = 0;
   constructor(readonly from: string, readonly to: string, private finish: (s: Sim) => void) {}
   get progress() { return clamp(this.time / TUNE.tunnelTime); }
-  update(s: Sim, dt: number, input: FlightInput) {
+  update(s: Sim, dt: number) {
     this.time += dt;
-    s.steer(dt, { ...input, yaw: input.yaw * 0.3, pitch: input.pitch * 0.3 });
     if (this.time >= TUNE.tunnelTime) this.finish(s);
   }
 }

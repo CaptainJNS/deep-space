@@ -61,6 +61,8 @@ export interface Body {
   id: string; key: string; type: ObjType; name: Name; parent: string | null;
   /** km */
   radius: number; boundary: number; arrive: number;
+  /** Distance other bodies keep from this one when a system is generated, km. */
+  clearance: number;
   mode: ApproachMode;
   /** Megastructures and wormholes: not shown in the interface until discovered. */
   hidden: boolean;

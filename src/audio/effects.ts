@@ -1,12 +1,12 @@
 import { clamp } from '../core/math';
 import { boom, filter, gain, hit, noiseBuffer, pluck } from './instruments';
 
-export type Cue = 'warning' | 'intercept' | 'lockout' | 'target' | 'arrive' | 'discover' | 'orbit' | 'auto' | 'off' | 'error' | 'warpIn' | 'warpOut' | 'wormhole' | 'bump' | 'click';
+export type Cue = 'warning' | 'intercept' | 'lockout' | 'target' | 'arrive' | 'discover' | 'orbit' | 'auto' | 'off' | 'error' | 'warpIn' | 'warpOut' | 'wormhole' | 'bump' | 'click' | 'shutter';
 
 /** Ship sounds: engine, warp and signals of the onboard computer. */
 export class Effects {
   readonly out: GainNode;
-  private hum: GainNode; private humTone: BiquadFilterNode; private osc: OscillatorNode[] = []; private rush: GainNode; private rushTone: BiquadFilterNode; private noise: AudioBuffer;
+  private hum: GainNode; private humTone: BiquadFilterNode; private osc: OscillatorNode[] = []; private rush: GainNode; private rushTone: BiquadFilterNode; private noise: AudioBuffer; private rumble: GainNode;
   constructor(private ctx: BaseAudioContext, dry: AudioNode, private wet: AudioNode, rnd: () => number = Math.random) {
     this.out = gain(ctx, 1, dry); this.out.connect(gain(ctx, 0.3, wet));
     this.noise = noiseBuffer(ctx, 2.5, rnd);
@@ -14,9 +14,12 @@ export class Effects {
     for (const [f, d] of [[41, -5], [41, 6], [61.5, 2]]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = d; o.connect(gain(ctx, 0.33, this.humTone)); o.start(); this.osc.push(o); }
     this.rush = gain(ctx, 0, this.out); this.rushTone = filter(ctx, 'bandpass', 300, 0.7, this.rush);
     const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; n.connect(this.rushTone); n.start();
+    // Low roar of the gas in an accretion disk
+    this.rumble = gain(ctx, 0, this.out); const low = filter(ctx, 'lowpass', 95, 1.1, this.rumble), n2 = ctx.createBufferSource(); n2.buffer = this.noise; n2.loop = true; n2.playbackRate.value = 0.5; n2.connect(low); n2.start();
   }
   /** Continuous sounds; `power` and `warp` are 0..1. */
-  update(now: number, power: number, warp: number, tunnel: number) {
+  update(now: number, power: number, warp: number, tunnel: number, rumble = 0) {
+    this.rumble.gain.setTargetAtTime(1.1 * rumble, now, 0.35);
     const p = clamp(power), tc = 0.25;
     this.hum.gain.setTargetAtTime(0.045 + 0.11 * p + 0.08 * warp, now, tc); this.humTone.frequency.setTargetAtTime(110 + 260 * p + 300 * warp, now, tc);
     this.osc.forEach((o, i) => o.frequency.setTargetAtTime([41, 41, 61.5][i] * (1 + 0.35 * p + 0.5 * warp), now, 0.6));
@@ -34,6 +37,7 @@ export class Effects {
       case 'auto': tone(72, 0, 0.12, 0.08); tone(76, 0.09, 0.12, 0.08); tone(79, 0.18, 0.24, 0.08); break;
       case 'off': tone(76, 0, 0.12, 0.08); tone(69, 0.1, 0.25, 0.08); break;
       case 'error': tone(58, 0, 0.18, 0.1); tone(57, 0.16, 0.26, 0.1); break;
+      case 'shutter': for (const [d, f] of [[0, 3200], [0.07, 2100]]) hit(ctx, this.noise, at + d, { dur: 0.035, level: 0.2, type: 'bandpass', f, q: 1.4, attack: 0.001 }, out); break;
       case 'click': tone(84, 0, 0.05, 0.05); break;
       case 'discover': [62, 69, 74, 78, 81, 86].forEach((n, i) => pluck(ctx, n, at + i * 0.16, { type: 'triangle', dur: 2.2, level: 0.10, cut: 3000, sweep: 1.4, attack: 0.012, pan: (i % 2 ? 1 : -1) * 0.35 }, this.wet)); [62, 74, 81].forEach((n, i) => tone(n, i * 0.32, 1.2, 0.07)); break;
       case 'warpIn': hit(ctx, this.noise, at, { dur: 1.7, level: 0.22, type: 'bandpass', f: 900, q: 0.6, attack: 0.5 }, out); boom(ctx, at + 0.45, 130, 34, 1.8, 0.4, out); break;
