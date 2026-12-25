@@ -80,7 +80,7 @@ export const TASTE: Record<ColonyKind, Partial<Record<Good, number>>> = {
 export const MARKET = { spread: 0.08, /** Change of a price per lot bought or sold, and the time in which half of it is gone, s. */ step: 0.0032, /** The same for data: they lose their price quickly. */ stepData: 0.06, half: 30 * 60, wave: 0.12, far: 0.18, most: 0.9, /** Income from trade against that from quests. */ limit: 0.7, trophies: 0.3 };
 
 // ---- Colonies (U51, U61) ----
-export const GROWTH = { quests: 3, supplies: [40, 120], /** Credits per hour for the founder by level. */ share: [120, 300, 700], most: 20, name: 24, refound: 60 * 60, evacuate: [15, 30] };
+export const GROWTH = { quests: 3, supplies: [40, 120], /** Credits per hour for the founder by level. */ share: [120, 300, 700], most: 20, name: 24, refound: 60 * 60, /** Colonies this near feel the trouble of a neighbour, light-years. */ near: 400 };
 export const COLONISTS = { small: { people: 200, capsules: 400, equipment: 200 }, large: { people: 350, capsules: 700, equipment: 300 } };
 
 // ---- Perks (U56–U58, U69) ----

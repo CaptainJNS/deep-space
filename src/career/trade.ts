@@ -11,9 +11,11 @@ export class Trade {
   /** Told about goods brought to a colony: they help it grow. */
   onSold: ((c: Colony, good: Good, n: number) => void)[] = [];
   constructor(private c: Career) {}
+  /** Installed by the settlers: how much a disaster is felt here, 0..1. */
+  need: (at: Colony) => number = (at) => (at.burnt ? 1 : 0);
   private mid(at: Colony, good: Good) {
     const { c } = this, y = c.sim.cat.system(at.id); const far = remoteness(y ? (y.gal ? 1500 : fromSun(y.pos)) : 10);
-    return middle(at, good, c.sim.playTime, c.s.traces[at.id] ?? {}, far, at.burnt ? 1 : 0);
+    return middle(at, good, c.sim.playTime, c.s.traces[at.id] ?? {}, far, this.need(at));
   }
   buyAt(at: Colony, good: Good) { return onSale(at, good) ? buyPrice(this.mid(at, good)) : null; }
   sellAt(at: Colony, x: Pick<Stack, 'good' | 'from'>) { return accepts(at, x.from) ? sellPrice(this.mid(at, x.good), x.good, !!x.from && !!at.union) : null; }
