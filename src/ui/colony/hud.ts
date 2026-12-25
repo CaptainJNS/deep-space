@@ -61,7 +61,8 @@ export class ColonyHud {
     for (let i = m; i < this.rings.length; i++) show(this.rings[i], false);
 
     // The X key: what it does here and how far it has come.
-    const d = free ? haul.deed() : null, what = d && !d.no ? d : null; show(this.deed, !!what);
+    // When it cannot be done, the reason stands there instead: the key does not reach the ability of the ship either.
+    const d = free ? haul.deed() : null, what = d && !d.no ? d : null; show(this.deed, !!d); this.deed.classList.toggle('no', !!d?.no); if (d?.no) { setText(this.deedText, k(d.no)); show(this.deedBar, false); show(this.drop, false); }
     if (what) { setText(this.deedText, k(`deed.${what.act}`)); show(this.deedBar, what.long); this.deedFill.style.setProperty('--v', String(clamp(haul.hold))); show(this.drop, what.act === 'drop'); this.dropMark.style.setProperty('--v', String(haul.mark)); }
     if (fight.on) this.armsBar.style.setProperty('--v', String(clamp(fight.weapon === 'laser' ? fight.energy : fight.aiming)));
     if (!slow) return;
@@ -70,7 +71,7 @@ export class ColonyHud {
     setText(this.money, cr(c.s.credits)); setText(this.rank, k(`rank.${c.rank}`)); const next = [...c.s.quests].sort((a, b) => a.due - b.due)[0], left = next ? next.due - sim.playTime : 0;
     show(this.due, !!next); if (next) { setText(this.due, `${questTitle(g, next)} · ${left > 0 ? fmtTime(left) : k('hud.late')}`); this.due.classList.toggle('bad', left < 60); } const l = c.s.loan; show(this.loan, !!l && !l.quest); if (l && !l.quest) { const t0 = l.due - sim.playTime; setText(this.loan, `${k('hud.back')}: ${colonyName(g, l.home)} · ${t0 > 0 ? fmtTime(t0) : k('hud.late')}`); this.loan.classList.toggle('bad', t0 < 60); }
     const wait = x.jump.wait, p = s.type === 'explorer' ? k(antenna.on ? 'perk.explorerOn' : 'perk.explorer') : s.type === 'streamlined' ? (x.jump.to ? k('perk.streamlinedOn') : wait > 0 ? k('perk.streamlinedWait', { t: fmtTime(wait) }) : k('perk.streamlined')) : s.type === 'industrial' ? k('perk.industrial', { a: c.cargo.length, b: DOCKING.places }) : k('perk.fighter'); setText(this.perk, s.type === 'industrial' ? p : `X  ${p}`);
-    const at = c.station(), can = c.canDock && !!at; setText(this.dock, st === 'dock' ? '' : `N  ${can ? k('hud.dock', { name: colonyName(g, at!.c.id) }) : k('hud.call')}`); this.dock.classList.toggle('on', can); show(this.dock, st !== 'dock' && st !== 'tunnel' && !fight.on); show(this.perk, st !== 'tunnel');
+    const at = c.station(), can = c.canDock && !!at; setText(this.dock, st === 'dock' ? '' : `N  ${can ? k('hud.dock', { name: colonyName(g, at!.c.id) }) : k('hud.call')}`); this.dock.classList.toggle('on', can); show(this.dock, st !== 'dock' && st !== 'tunnel' && !fight.on); show(this.perk, st !== 'tunnel' && (!d || s.type === 'industrial'));
     const lesson = free && !fight.on ? x.lesson() : null; show(this.lesson, !!lesson); if (lesson) { setText(this.lessonHead, k('lesson.title')); setText(this.lessonText, k(lesson)); }
 
     // Weapons in a fight, bands of the antenna otherwise.
@@ -79,7 +80,7 @@ export class ColonyHud {
     this.slots.forEach((e, i) => { const y = names[i]; show(e.root, !!y); if (y) { setText(e.t, y.text); setText(e.more, y.more); e.root.classList.toggle('on', y.on); } });
     const heard = listen && antenna.turning <= 0 ? antenna.heard(g.rig.q) : null, fix = heard && heard.level > 0.3 ? heard.fix : null;
     setText(this.armsNote, fight.on ? [fight.waves + fight.wave > 1 ? k('hud.wave', { n: fight.wave, total: fight.wave + fight.waves }) : '', fight.quest && (fight.quest.kind === 'defense' || fight.quest.kind === 'escort') ? `${k('hud.guard')} ${Math.round(fight.guarded * 100)}%` : '', !fight.armed ? k('hud.fleeHint') : fight.target ? k('hud.fireHint') : k('hud.lockHint')].filter(Boolean).join(' · ')
-      : x.quests.scanning ? k('hud.scan') : antenna.scan > 0 ? k('ear.scan') : listen ? (antenna.turning > 0 ? k('ear.turning') : fix ? `${k(`ear.${fix.stage}`, { d: fmtDist(fix.ly * KM_PER_LY) })}${heard!.level > 0.45 && fix.stage !== 'orbit' ? ` · ${k('ear.lock')}` : ''}` : antenna.busy ? k('ear.busy') : antenna.fixes().length ? '' : k('ear.none', { d: fmtDist(antenna.radius * KM_PER_LY) })) : c.daring ? k('hud.charged') : c.danger > 0.5 ? k('hud.heat') : g.colony.uneasy ? k('hud.uneasy') : '');
+      : x.quests.scanning ? k('hud.scan') : antenna.scan > 0 ? k('ear.scan') : listen ? (antenna.turning > 0 ? k('ear.turning') : fix ? `${k(`ear.${fix.stage}`, { d: fmtDist(fix.ly * KM_PER_LY) })}${(g.colony.calls(g.hover) ?? g.sim.target) !== g.sim.target ? ` · ${k('ear.lock')}` : ''}` : antenna.busy ? k('ear.busy') : antenna.fixes().length ? '' : k('ear.none', { d: fmtDist(antenna.radius * KM_PER_LY) })) : c.daring ? k('hud.charged') : c.danger > 0.5 ? k('hud.heat') : g.colony.uneasy ? k('hud.uneasy') : '');
   }
 }
 const colonyOr = (g: Game, id: string) => { const c = g.colony.career.colony(id.split('#')[0]); return c ? colonyName(g, c.id) : ''; };

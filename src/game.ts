@@ -605,7 +605,7 @@ export class Game implements Progress {
     this.slow -= dt;
     if (this.slow <= 0) {
       this.slow = 0.12;
-      this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null;
+      this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null; if (this.colony?.calls(this.hover)) this.hover = null;
       this.audio.setSituation(this.situation(), this.power, Math.max(this.disk.gas * (0.35 + 0.65 * this.disk.deep), sim.director.shield.heat * sim.director.shield.level, this.rumble));
     }
     this.power = clamp(input.thrust ? 0.9 : 0.15 + 0.4 * smooth(0, 2, sim.speed / Math.max(sim.scale * 0.37, 1e-6)));
