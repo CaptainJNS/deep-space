@@ -13,7 +13,7 @@ const CHAIN: QuestKind[] = ['survey', 'colonists', 'medicine', 'defense'];
 /** Life of the colonies: growth, founding, unions, and what disasters do to them. */
 export class Settlers {
   constructor(private c: Career, private quests: Quests, trade: Trade) {
-    quests.onEnd.push((q, how) => this.ended(q, how)); trade.onSold.push((at, _g, n) => { if (at.level < 3) { at.lots += n; this.c.touch(at); this.grow(at); } });
+    trade.need = (at) => this.need(at); quests.onEnd.push((q, how) => this.ended(q, how)); trade.onSold.push((at, _g, n) => { if (at.level < 3) { at.lots += n; this.c.touch(at); this.grow(at); } });
     c.tends.push(() => this.tend()); c.sim.events.on('changed', ({ sys }) => { if (c.sim.rules === c) this.struck(sys); }); c.sim.events.on('omen', ({ rec }) => { if (c.sim.rules === c && isDisaster(rec.kind) && c.colony(rec.sys)) this.warn(rec); });
   }
   private get now() { return this.c.sim.playTime; }
@@ -27,7 +27,7 @@ export class Settlers {
   private ended(q: Quest, how: 'done' | 'failed' | 'given') {
     const { c } = this, f = c.s.founding;
     if (how === 'done') {
-      for (const id of new Set([q.from, q.to])) { const at = c.colony(id); if (!at) continue; at.done++; if (q.kind === 'medicine' || q.kind === 'colonists') at.burnt = false; c.touch(at); this.grow(at); } if (q.kind !== 'survey' || q.chain) this.tell(`news.${q.kind}`, q.to, q.from);
+      for (const id of new Set([q.from, q.to])) { const at = c.colony(id); if (!at) continue; at.done++; if (id === q.to && (q.kind === 'medicine' || q.kind === 'colonists' || q.kind === 'cargo')) at.burnt = false; c.touch(at); this.grow(at); } if (q.kind !== 'survey' || q.chain) this.tell(`news.${q.kind}`, q.to, q.from);
       if (f && q.chain === f.id) this.advance();
     } else if (q.kind === 'defense') { const at = c.colony(q.to); if (at) { at.stall = this.now + 30 * 60; c.touch(at); this.tell('news.raid', at.id); } }
   }
@@ -75,7 +75,11 @@ export class Settlers {
   private way(a: string, b: string) { const { cat } = this.c.sim, p = (id: string) => { const y = cat.system(id)!, g = getGalaxy(y.gal)!.pos; return [y.pos[0] + g[0], y.pos[1] + g[1], y.pos[2] + g[2]]; }, x = p(a), y = p(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
 
   // ---- Disasters ----
-  private warn(rec: EventRec) { this.tell('news.evacuate', rec.sys); this.c.events.emit('note', { key: 'col.evacuate', cue: 'notice' }); }
+  /** Where people are leaving, and since when. */
+  private alarm: { id: string; at: number } | null = null;
+  /** How long an evacuation has been going on, s; null: nobody is leaving. */
+  leaving(id: string): number | null { const a = this.alarm, k = a && a.id === id ? this.now - a.at : -1; return k >= 0 && k < 140 ? k : null; }
+  private warn(rec: EventRec) { this.alarm = { id: rec.sys, at: this.now }; this.tell('news.evacuate', rec.sys); this.c.events.emit('note', { key: 'col.evacuate', cue: 'notice' }); }
   /** The system around a colony has changed: the colony may be burnt or gone. */
   private struck(sys: string) {
     const { c } = this, at = c.colony(sys), y = c.sim.cat.system(sys); if (!y) return;
@@ -84,6 +88,19 @@ export class Settlers {
       if (rec && ((at.body && !host?.planet) || sun)) this.lose(at); else if (rec && host?.was && !host.move && !at.burnt && at.stall !== rec.play + 1) { at.level = Math.max(1, at.level - 1); at.burnt = true; at.done = 0; at.lots = 0; at.stall = rec.play + 1; c.touch(at); this.tell('news.burnt', at.id); c.events.emit('colony', { id: at.id, what: 'burnt' }); }
     }
     this.mend();
+  }
+  /** Colonies near a burnt or lost one: they send help, and what is needed there costs more here too. */
+  private troubled(at: Colony): Colony | null {
+    const { c } = this; let best: Colony | null = null, least = GROWTH.near; for (const x of c.s.colonies) { if (x.id === at.id || !(x.burnt || (x.gone && this.now - x.gone < GROWTH.refound))) continue; const d = this.way(at.id, x.id); if (d < least || (!best && this.closest(x) === at.id)) { least = Math.min(least, d); best = x; } } return best;
+  }
+  /** A colony far from all others is helped by the nearest one. */
+  private closest(x: Colony): string { let id = '', least = Infinity; for (const y of this.c.living()) { if (y.id === x.id || y.burnt) continue; const d = this.way(y.id, x.id); if (d < least) { least = d; id = y.id; } } return id; }
+  need(at: Colony): number { return at.burnt ? 1 : this.troubled(at) ? 0.5 : 0; }
+  /** Medicine, food and equipment for a burnt colony. */
+  help(at: Colony): Offer | null {
+    const { c } = this, to = at.burnt ? null : this.troubled(at); if (!to || to.gone || !c.colony(to.id) || c.hostile(to.union) || c.s.quests.some((q) => q.to === to.id && (q.kind === 'medicine' || q.kind === 'cargo'))) return null;
+    const key = `help:${to.id}:${Math.floor(this.now / QUESTS.renew)}`; if (c.s.taken.includes(key)) return null;
+    const o = this.quests.make(at, c.ship.type === 'industrial' ? 'cargo' : 'medicine', Math.min(2, c.rank), new Rng(hash(hashStr(key), 3)), Infinity, key, to); return o && { ...o, dangerous: false, loan: at.level === 3 && o.ship !== c.ship.type };
   }
   private lose(at: Colony) {
     const { c } = this; at.gone = Math.max(1, this.now); c.touch(at); this.tell('news.lost', at.id); const region = regionOf(c.sim.cat, at.id), home = c.haven(c.sim.loc, (x) => x.level === 3 && x.id !== at.id);

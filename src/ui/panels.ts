@@ -109,7 +109,7 @@ export class Menu {
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
   private world() {
     const { colony, ui } = this.g, { s } = colony.career;
-    return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t('world.about') }), this.toggle('disasters', 'world.disasters'), colony.on && h('div', {}, h('h3', { text: t('world.difficulty') }), h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...(['easy', 'normal', 'none'] as const).map((d) => h('button', { class: 'chip', text: t(`world.${d}`), attr: { type: 'button', role: 'radio', 'aria-checked': String(s.difficulty === d) }, on: { click: () => { colony.setDifficulty(d); ui.refreshPanels(); } } }))), h('p', { text: t('world.colAbout') })));
+    return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t(colony.on ? 'col.world' : 'world.about') }), this.toggle('disasters', 'world.disasters'), colony.on && h('div', {}, h('h3', { text: t('world.difficulty') }), h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...(['easy', 'normal', 'none'] as const).map((d) => h('button', { class: 'chip', text: t(`world.${d}`), attr: { type: 'button', role: 'radio', 'aria-checked': String(s.difficulty === d) }, on: { click: () => { colony.setDifficulty(d); ui.refreshPanels(); } } }))), h('p', { text: t('world.colAbout') })));
   }
   private controls() {
     const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 't', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p', ...(this.g.colony.on ? ['n', 'x', 'digits', 'tab'] : [])];

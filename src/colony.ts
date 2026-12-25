@@ -6,7 +6,7 @@ import { Colonization } from './career/colonization';
 import { DockState } from './career/dock';
 import { WEAPONS, type FightEvent } from './career/fight';
 import { TUNE } from './flight/tuning';
-import { COMBAT } from './career/balance';
+import { COMBAT, DOCK } from './career/balance';
 import { fromSun, portId } from './career/colony';
 import { scenery } from './career/world';
 import { clamp, dot, len, qRight } from './core/math';
@@ -85,8 +85,10 @@ export class ColonyMode {
     const { g, x, career: c } = this, st = g.sim.state;
     if (st instanceof DockState) { if (st.phase === 'stay') this.leave(); else if ((c.s.done.docked ?? 0) > 0 || st.phase === 'out') st.skip(); return; } if (this.dark > 0 || st.id === 'tunnel') return;
     if (x.dock()) { g.autopilot.stop(); this.cue('auto'); g.ui.toast(t('col.docking'), { ms: 4000 }); return; }
-    const near = c.station(); if (near) { this.no(x.fight.on ? 'col.no.dockFight' : !c.welcome(near.c) ? 'col.no.dockHostile' : 'col.no.dockNow'); return; }
-    if (x.fight.on) { this.no('col.no.callFight'); return; } g.open('rescue');
+    const at = c.station(), near = at && at.d < DOCK.range ? at : null; if (x.fight.on) { this.no(near ? 'col.no.dockFight' : 'col.no.callFight'); return; }
+    if (near && c.welcome(near.c)) { this.no('col.no.dockNow'); return; }
+    // A closed station is not a dead end: the rescuers come even there.
+    if (near) this.no('col.no.dockHostile'); g.open('rescue');
   }
   /** The carrying of cargo is only to be looked at. */
   skipLoading() { if (!this.x.loading) return; this.x.loading = null; this.g.ui.refreshPanels(); }

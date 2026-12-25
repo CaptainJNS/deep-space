@@ -50,7 +50,7 @@ export const label = (o: { type: string; id: string; name: Name; body?: Body }) 
 export function num(x: number, digits = 3): string {
   const a = Math.abs(x);
   const d = a >= 1000 ? 0 : Math.max(0, digits - 1 - Math.floor(Math.log10(Math.max(a, 1e-9))));
-  return new Intl.NumberFormat(dict._locale, { maximumFractionDigits: Math.min(d, 3) }).format(x);
+  return new Intl.NumberFormat(dict._locale, { maximumFractionDigits: Math.min(d, 3) }).format(x).replace(/^-/, '−');
 }
 /** Chooses the largest unit whose threshold is reached: [threshold, unit size, name]. */
 const pick = (v: number, steps: [number, number, Key][]): string => {

@@ -20,6 +20,7 @@ export function scenery(x: Colonization, traffic = 1): { list: Craft[]; flashes:
     const rel = sim.relToFrame(PORT), d = len(rel), size = PORT_SIZE[at.level - 1];
     if (d < 40000 && !hidden(rel, size)) {
       list.push({ id: 'port', kind: LEVELS[at.level - 1], side: c.hostile(at.union) ? 'hostile' : 'civil', seed: port.seed, size, p: rel, q: port.axis, power: 0.5, hurt: at.burnt ? 0.5 : 0 });
+      const flee = x.settlers.leaving(at.id); if (flee !== null && d < 90) list.push(...exodus(rel, size, port.seed, flee, traffic));
       if (d < size * 40) list.push(...around(rel, size, at.level, port.seed, sim.playTime, traffic, sim.state instanceof DockState ? sim.state : null, x));
     }
   }
@@ -34,6 +35,15 @@ export function scenery(x: Colonization, traffic = 1): { list: Craft[]; flashes:
 }
 const carried = (t: Thing, i: number): Craft => ({ id: `c${t.id}`, kind: t.kind, side: 'civil', seed: t.seed, size: THING_SIZE[t.kind], p: PLACES[i % PLACES.length], q: i > 1 ? qAxis([0, 0, 1], Math.PI / 2) : [0, 0, 0, 1], power: 0, hurt: 0, carried: true });
 
+/** An evacuation: ships leave the station one after another, faster and faster, all to one side. */
+function exodus(centre: V3, size: number, seed: number, now: number, traffic: number): Craft[] {
+  const out: Craft[] = [], n = Math.round(14 * traffic), kinds: CraftKind[] = ['shuttle', 'liner', 'shuttle', 'hauler', 'shuttle'], main = new Rng(hash(seed, 41)).dir(), every = 22 / n;
+  for (let i = 0; i < n; i++) {
+    const age = (now - i * every) % 22, turn = Math.floor((now - i * every) / 22); if (now < i * every) continue; const r = new Rng(hash(seed, i, 43, turn)), kind = kinds[i % kinds.length], dir = norm(add(main, mul(r.dir(), 0.45))), far = size * 0.7 + 0.06 * age + 0.045 * age * age;
+    out.push({ id: `e${i}`, kind, side: 'civil', seed: r.seed(), size: kind === 'liner' ? 0.34 : kind === 'hauler' ? 0.22 : 0.06, p: add(centre, mul(dir, far)), q: qLook(dir, [0, 1, 0]), power: Math.min(1, 0.4 + age * 0.12), hurt: 0 });
+  }
+  return out;
+}
 /** Shuttles and haulers near a station: they come and go along easy curves, and drones carry the cargo of a docked ship. */
 function around(centre: V3, size: number, level: number, seed: number, now: number, traffic: number, dock: DockState | null, x: Colonization): Craft[] {
   const out: Craft[] = [], n = Math.round([1, 3, 6][level - 1] * traffic), kinds: CraftKind[] = level === 3 ? ['shuttle', 'hauler', 'liner', 'shuttle', 'hauler', 'shuttle'] : ['shuttle', 'hauler', 'shuttle'], big: Partial<Record<CraftKind, number>> = { shuttle: 0.06, hauler: 0.22, liner: 0.34 };
