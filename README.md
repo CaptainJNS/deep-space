@@ -16,6 +16,8 @@ Aim at something, press **F** or the left mouse button to lock it (the right but
 
 Now and then something happens around the ship: visitors, a giant comet, a collision, the explosion of a star. The ship is never harmed. Explosions and collisions can be switched off in the menu, "Events".
 
+Fly low along rings or an accretion disk to glide faster. Pictures from the photo mode are collected in the atlas (**J**, "Atlas") and stay in your browser. The menu, "Saves", copies a link to the place you are at. Some things are not on any map: listen to the music.
+
 ## Develop
 
 ```
@@ -29,12 +31,12 @@ npm run build    # type check, translation check, then dist/index.html
 
 | Folder | What it holds |
 |---|---|
-| `src/universe` | seed, generation, real objects, catalog, terrain height function, collision shapes; megastructures (`mega.ts`, solids in `solids.ts`), consequences of events (`fate.ts`), planets without a star (`rogues.ts`) |
+| `src/universe` | seed, generation, real objects, catalog, terrain height function, collision shapes; megastructures (`mega.ts`, solids in `solids.ts`), consequences of events (`fate.ts`), planets without a star (`rogues.ts`), variants for the atlas (`variants.ts`) |
 | `src/space` | nested coordinates (universe → galaxy → system → object) |
-| `src/flight` | simulation, flight states, approach policy, tuning constants |
-| `src/events` | when events happen, shields, visitors |
+| `src/flight` | simulation, flight states, approach policy, gliding (`skim.ts`), tuning constants |
+| `src/events` | when events happen, shields, visitors, the call of undiscovered structures (`signal.ts`) |
 | `src/autopilot`, `src/portals`, `src/navigation` | route following, wormholes, map and route search |
-| `src/save` | binary format, save code, autosave |
+| `src/save` | binary format, save code, autosave, links to places (`link.ts`), pictures of the atlas (`album.ts`) |
 | `src/audio` | `themes.ts` (themes of objects, ruins and events), conductor, motifs, instruments, ship sounds |
 | `src/bodies`, `src/render` | shaders for each object type, ships (`ships.ts`), camera, background, post-processing, presets |
 | `src/ui`, `src/i18n`, `src/input` | interface, languages, keys |
@@ -57,10 +59,10 @@ The panel lists the nearest megastructures with their design and state, wormhole
 ## Common changes
 
 - **How often discoveries occur:** `DISCOVERY_RATE` in `src/universe/system.ts`.
-- **How often events occur and in which shares:** `GAP` and `SHARES` in `src/events/director.ts`; how long each of them lasts: the constants at the top of `src/universe/fate.ts`.
+- **How often events occur and in which shares:** `GAP`, `FIRST` (the first event of a new journey) and `SHARES` in `src/events/director.ts`; how long each of them lasts: the constants at the top of `src/universe/fate.ts`.
 - **A new design of a megastructure:** its generator in `src/universe/mega.ts`. The picture and the approach boundary are both made from the same solids, so they always match.
 - **Travel times:** `src/flight/tuning.ts`.
-- **Music of an object:** its themes in `SCORE`, `src/audio/themes.ts`: melody, chords, one-bar patterns, instruments, tempo. The tests check that the melody fits the chords and stays below C6. Afterwards even out the loudness: the comment at `GAIN` tells how.
+- **Music of an object:** its themes in `SCORE`, `src/audio/themes.ts`: melody, chords, one-bar patterns, instruments, tempo. The tests check that the melody fits the chords and stays below C6. Afterwards even out the loudness: the comment at `GAIN` tells how. How loud a type is in the game: `WEIGHT` in `src/audio/situation.ts`.
 - **A new ship:** add a model to `src/render/ships.ts` and its name to both languages.
 - **A new language:** copy `src/i18n/lang/en.ts`, translate the values. The build fails if a string is missing.
 - **Save format:** new data goes into a new tagged section in `src/save/codec.ts`. Codes that start with `DS1-` (before events) must keep loading.

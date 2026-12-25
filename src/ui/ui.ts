@@ -1,6 +1,7 @@
 import './style.css';
 import { fmtDate, fmtTime, num, onLang, t } from '../i18n/i18n';
 import type { Game, Overlay, Photo } from '../game';
+import type { Shot } from '../save/album';
 import type { SaveData } from '../save/codec';
 import { btn, h, setText, show } from './dom';
 import { Hud } from './hud';
@@ -53,6 +54,19 @@ export class Ui {
       h('div', { class: 'line' }, btn(t('start.newYes'), () => this.g.play(true), 'main'), btn(t('cancel'), () => this.dismiss())));
   }
   private loadDialog() { this.dialog(t('start.load'), h('p', { text: t('save.codeAbout') }), loadForm(this.g)); }
+  /** A place from the address of the page: the player decides whether to go there. */
+  invite(d: SaveData) {
+    const { g } = this, p = g.placeName(d.loc);
+    this.dialog(t('link.title'), h('p', { text: [p.main, p.sub].filter(Boolean).join(' · ') }), h('p', { text: t('save.confirmShort') }),
+      h('div', { class: 'line' }, btn(t('save.yesShort'), () => { this.dismiss(); try { g.load(d); } catch { this.toast(t('msg.badLink'), { important: true }); } }, 'main'), btn(t('cancel'), () => this.dismiss())));
+  }
+  /** One picture of the atlas. */
+  showShot(s: Shot, name: string, url: string, known: boolean) {
+    const { g } = this, o = s.id ? g.sim.cat.lookup(s.id) : null, seen = !!o && (!o.body || g.sim.cat.isVisible(o.body));
+    this.dialog(name, h('img', { attr: { src: url, alt: name } }), h('p', { text: [s.place !== name && known && (seen || !s.id) ? s.place : '', fmtDate(s.date)].filter(Boolean).join(' · ') }),
+      h('div', { class: 'line' }, seen && btn(t('map.setTarget'), () => { this.dismiss(); g.setTarget(s.id); g.closeOverlay(); }, 'main'), btn(t('close'), () => this.dismiss()), btn(t('atlas.remove'), () => void g.album.remove(s.key).then(() => { this.dismiss(); this.refreshPanels(); }))));
+    this.modal.querySelector('.dialog')?.classList.add('shot');
+  }
   /** Closes the topmost dialog. */
   dismiss(): boolean { const had = this.modal.childElementCount > 0; this.modal.replaceChildren(); return had; }
 

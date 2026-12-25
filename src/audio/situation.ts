@@ -27,5 +27,26 @@ export interface Situation {
   wormhole: number;
   /** Flashes of a pulsar: seconds between them and the time of one of them, on the clock of the listener. */
   flash: { period: number; at: number } | null;
+  /** The end of a warp: seconds left, on the clock of the listener, and what is waiting there. Null when nobody knows. */
+  landing: { at: number; kind: Kind; seed: number } | null;
+  /** 0..1: gliding close above rings or an accretion disk. */
+  skim: number;
+  /** A work of the builders that nobody has found yet is somewhere near: how clearly it is heard, 0..1, and from which side, -1..1. */
+  signal: { level: number; pan: number } | null;
 }
-export const CALM_SPACE: Situation = { kind: 'void', seed: 0, size: 0, near: 0, second: 'void', secondSeed: 0, share: 0, speed: 0, warp: 0, orbit: 0, danger: 0, disk: 0, wormhole: 0, flash: null };
+export const CALM_SPACE: Situation = { kind: 'void', seed: 0, size: 0, near: 0, second: 'void', secondSeed: 0, share: 0, speed: 0, warp: 0, orbit: 0, danger: 0, disk: 0, wormhole: 0, flash: null, landing: null, skim: 0, signal: null };
+
+/** Weight of a theme, dB. The scores are evened out; the world is not: a moon is a whisper next to a black hole. */
+export const WEIGHT: Partial<Record<Kind, number>> = {
+  moon: -4.5, rocky: -4, belt: -3, comet: -2.5, rogue: -4, ice: -2.5, desert: -2.5, ocean: -1.5, earthlike: -1.5, lava: -1, iceGiant: -1, gasGiant: -0.5,
+  redDwarf: -3, whiteDwarf: -2.5, sunlike: -1.5, neutron: -1, redGiant: -0.5, blueStar: -0.5,
+  nebula: -2, planetaryNebula: -2.5, cluster: -3, globular: -2.5, remnant: -1, station: -2.5, swarm: -1, evAliens: -1.5, evComet: -1,
+};
+/** How much of a small dry room and of an endless dark one belongs to a place; the rest is the usual hall. */
+export function roomOf(kind: Kind): { dry: number; vast: number } {
+  if (kind.startsWith('station')) return { dry: 0.9, vast: 0 };
+  if (kind === 'swarm' || kind === 'engine' || kind.startsWith('engine')) return { dry: 0.45, vast: 0 };
+  if (kind === 'blackHole' || kind === 'superHole' || kind === 'quasar' || kind === 'wormhole') return { dry: 0, vast: 0.9 };
+  if (kind === 'galaxy' || kind.startsWith('gate')) return { dry: 0, vast: 0.45 };
+  return { dry: 0, vast: 0 };
+}

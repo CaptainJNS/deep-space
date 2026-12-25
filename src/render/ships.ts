@@ -20,7 +20,10 @@ function paint(g: THREE.BufferGeometry, m: Mat): THREE.BufferGeometry {
   const f = g.index ? g.toNonIndexed() : g, n = f.getAttribute('position').count;
   if (!f.getAttribute('normal')) f.computeVertexNormals();
   const col = new Float32Array(n * 3), k = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { col.set(m.c, i * 3); k.set([m.metal, m.em ?? 0, m.rough ?? 0.45, (m.wear ?? 0) + (m.plain ? 2 : 0)], i * 4); }
+  // The mouth of an engine knows how far each point is from its middle: 2 there, 2.4 at the rim.
+  let em = (_: number) => m.em ?? 0;
+  if (m.em === 2) { f.computeBoundingBox(); const b = f.boundingBox!, p = f.getAttribute('position'), mid = b.getCenter(new THREE.Vector3()), half = b.getSize(new THREE.Vector3()).multiplyScalar(0.5); em = (i) => 2 + 0.4 * Math.min(1, Math.hypot((p.getX(i) - mid.x) / half.x, (p.getY(i) - mid.y) / half.y)); }
+  for (let i = 0; i < n; i++) { col.set(m.c, i * 3); k.set([m.metal, em(i), m.rough ?? 0.45, (m.wear ?? 0) + (m.plain ? 2 : 0)], i * 4); }
   f.setAttribute('color', new THREE.BufferAttribute(col, 3)); f.setAttribute('aK', new THREE.BufferAttribute(k, 4));
   f.deleteAttribute('uv');
   return f;

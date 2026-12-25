@@ -460,7 +460,7 @@ const SCORE: Record<Kind, Draft[]> = {
 };
 /**
  * Corrections of [the theme, its melody]. At the peak, next to the object, every theme measures -16 LUFS within 1 LU and empty space 3.5 LU less;
- * the melody stands 1 to 9 dB above the rest, depending on the kind of theme. Measured by an offline render:
+ * the melody stands 1 to 9 dB above the rest, depending on the kind of theme. The game then adds WEIGHT of `situation.ts`: large things are louder. Measured by an offline render:
  * `node _engine/game.mjs --levels` in deep-space-audio-samples prints this table. Run it after changing a theme.
  */
 const GAIN: Partial<Record<Kind, [number, number][]>> = {

@@ -7,7 +7,8 @@ import { bodyPositions } from '../universe/system';
 import type { Body, Obj } from '../universe/types';
 import { steerAround } from './guard';
 import { hasMovement, type FlightInput, type Sim } from './sim';
-import { limitFactor, TUNE } from './tuning';
+import { SKIM_BOOST } from './skim';
+import { limitFactor, TUNE, warpEta } from './tuning';
 
 export type StateId = 'cruise' | 'warp' | 'orbit' | 'tunnel';
 
@@ -40,7 +41,7 @@ export class CruiseState implements FlightState {
     if (input.thrust) {
       this.settling = false;
       const floor = local * 0.5 * limitFactor(s.limit);
-      if (s.speed < cap) s.speed = Math.min(cap, s.speed + TUNE.cruiseGrow * (input.boost ? TUNE.boost : 1) * Math.max(s.speed, floor) * dt);
+      if (s.speed < cap) s.speed = Math.min(cap, s.speed + TUNE.cruiseGrow * (input.boost ? TUNE.boost : 1) * (1 + SKIM_BOOST * s.skim) * Math.max(s.speed, floor) * dt);
     }
     if (input.brake || (this.settling && s.speed > local * 0.5)) {
       s.speed *= Math.exp(-(TUNE.brake + (s.speed > local * 20 ? 1.5 : 0)) * dt);
@@ -69,8 +70,10 @@ export class WarpState implements FlightState {
   readonly id = 'warp';
   private offset: V3 | null = null;
   progress = 0;
+  /** Seconds until the object fills the view. Infinity until the first step. */
+  eta = Infinity;
   private start = 0;
-  constructor(readonly target: string, /** Without the player holding the key. */ readonly auto: boolean, /** Fly into the object (a wormhole) instead of stopping near it. */ private through = false) {}
+  constructor(readonly target: string, /** Without the player holding the key. */ readonly auto: boolean, /** Fly into the object (a wormhole) instead of stopping near it. */ readonly through = false) {}
   /** Destination relative to the ship, km. */
   private goal(s: Sim, o: Obj): V3 {
     const rel = s.relTo(o), d = len(rel);
@@ -119,6 +122,8 @@ export class WarpState implements FlightState {
     for (const c of s.contacts) cap = Math.min(cap, 3.2 * (Math.max(0, c.d) + 0.1 * c.scale) * (dot(c.rel, s.dir) > 0 ? 1.5 : 1));
     cap *= 0.02 + 0.98 * align;
     const floor = TUNE.warpBrake * 0.6 * Math.min(s.scale, dist);
+    // Until the ship has turned to its goal the clock stands still.
+    this.eta = warpEta(dist, s.speed, floor, full.arrive) + 0.8 * (1 - align);
     s.speed = Math.min(s.speed + TUNE.warpGrow * Math.max(s.speed, floor) * dt, s.speed > cap ? mix(s.speed, cap, damp(12, dt)) : cap);
     s.lateral = mix(s.lateral, 0, damp(4, dt));
     s.decayKick(dt);
@@ -152,6 +157,8 @@ export class OrbitState implements FlightState {
   time = 0;
   constructor(readonly target: string, private restore?: OrbitSave) {}
   get settled() { return this.phase === 'orbit'; }
+  /** The flight that leads into the orbit. */
+  get way(): WarpState | null { return this.phase === 'transfer' ? this.carrier : null; }
 
   /** Belts are followed from inside: the ship circles the star along the belt. */
   private centre(s: Sim, o: Obj): V3 {

@@ -15,6 +15,13 @@ export const TUNE = {
 };
 /** Speed limit setting (0..1) to a multiplier. */
 export const limitFactor = (x: number) => Math.pow(10, -3 * (1 - x));
+/** Seconds until an object fills the view: the speed first grows, then it falls together with the distance left. `floor` is the speed a warp starts with. */
+export function warpEta(dist: number, speed: number, floor: number, arrive: number): number {
+  const b = TUNE.warpBrake, g = TUNE.warpGrow, end = arrive * 0.3, v = Math.max(speed, floor, 1e-9);
+  if (dist <= end) return 0;
+  const grow = Math.max(1, (b * (dist + v / g)) / (v * (1 + b / g))), left = Math.min((v * grow) / b, dist);
+  return Math.log(grow) / g + Math.log(Math.max(1, left / end)) / b;
+}
 /** Estimated warp time in seconds. */
 export function warpTime(distKm: number, startScaleKm: number, arriveKm: number): number {
   const d = Math.max(distKm, 1);

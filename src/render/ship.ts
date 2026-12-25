@@ -8,7 +8,7 @@ export const SHIP_KM = 0.06;
 const VERT = /* glsl */ `attribute vec3 color; attribute vec4 aK; varying vec3 vN, vC, vL, vW, vO; varying vec4 vK;
 void main() { vC = color; vK = aK; vL = position; vO = normal; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAG = COMMON + /* glsl */ `
-uniform vec3 uSun, uSunCol, uFill, uFillDir, uSkyCol; uniform float uPower; varying vec3 vN, vC, vL, vW, vO; varying vec4 vK;
+uniform vec3 uSun, uSunCol, uFill, uFillDir, uSkyCol; uniform float uPower; uniform vec4 uEng[ENGINES]; varying vec3 vN, vC, vL, vW, vO; varying vec4 vK;
 void main() {
   vec3 n = normalize(vN), v = normalize(-vW); if (dot(n, v) < 0.0) n = -n;
   vec3 col = vC; float metal = vK.x, rough = vK.z, wear = vK.w > 1.5 ? 0.0 : vK.w;
@@ -40,9 +40,17 @@ void main() {
   // Reflection of the star's glow, the nearest planet and the sky keeps the shaded side readable.
   c += Fv * uSunCol * pow(sat(dot(r, l)), mix(60.0, 3.0, rough)) * 0.35;
   c += dif * uFill * sat(dot(n, uFillDir) * 0.6 + 0.4) + Fv * uFill * smoothstep(-0.3, 0.8, dot(r, uFillDir)) * 0.8 + (dif * 0.6 + Fv * (0.7 + 0.5 * r.y)) * uSkyCol;
+  // The fire inside lights the walls of the nozzles and whatever is near them.
+  float fire = 0.0; for (int i = 0; i < ENGINES; i++) { vec3 d = vL - uEng[i].xyz + vec3(0.0, 0.0, uEng[i].w * 0.5); float r2 = uEng[i].w * uEng[i].w, w = r2 / (dot(d, d) + r2 * 0.25); fire += w * w; }
+  c += (col * 0.7 + 0.10) * vec3(0.30, 0.55, 1.0) * fire * (0.03 + 0.85 * uPower);
   if (vK.y > 3.5) c = vC * (0.15 + 7.0 * smoothstep(0.93, 1.0, sin(uTime * 2.6)));
   else if (vK.y > 2.5) c = vC * (1.1 + 0.8 * uPower + 0.45 * sin(vL.z * 26.0 - uTime * 3.2));
-  else if (vK.y > 1.5) c = vC * (0.25 + uPower * 3.4);
+  else if (vK.y > 1.5) {
+    // A white-hot core, a darker plate around it and a thin blue ring along the wall. Cold engines only glimmer.
+    float t = sat((vK.y - 2.0) / 0.4), flick = 0.93 + 0.07 * sin(uTime * 31.0 + vL.x * 60.0) * sin(uTime * 17.3 + vL.y * 45.0), swirl = 0.8 + 0.4 * nz(vec3(vL.xy * 90.0, uTime * 1.7)).x;
+    float core = exp(-t * t * mix(16.0, 5.0, uPower)), ring = exp(-pow((t - 0.80) / 0.10, 2.0));
+    c = vC * vC * vec3(0.25, 0.5, 1.0) * (0.10 + 1.7 * uPower) * (1.0 - 0.6 * t) * swirl + vC * ring * (0.16 + 1.9 * uPower) + vec3(1.0, 0.93, 0.86) * core * (0.5 + 8.5 * uPower) * flick;
+  }
   else if (vK.y > 0.5) c = vC * 1.9;
   gl_FragColor = vec4(c, 1.0);
 }`;
@@ -64,9 +72,9 @@ export function makeShip(id: ShipId) {
   const model = buildShip(id);
   const uniforms = {
     ...SHARED, uSun: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uFill: { value: new THREE.Vector3() },
-    uFillDir: { value: new THREE.Vector3(0, -1, 0) }, uSkyCol: { value: new THREE.Vector3(0.012, 0.014, 0.02) }, uPower: { value: 0 }, uWarp: { value: 0 },
+    uFillDir: { value: new THREE.Vector3(0, -1, 0) }, uSkyCol: { value: new THREE.Vector3(0.012, 0.014, 0.02) }, uPower: { value: 0 }, uWarp: { value: 0 }, uEng: { value: model.engines.map((e) => new THREE.Vector4(...e)) },
   };
-  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide }), mats: THREE.Material[] = [mat], geos: THREE.BufferGeometry[] = [model.geometry];
+  const mat = new THREE.ShaderMaterial({ uniforms, defines: { ENGINES: model.engines.length }, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide }), mats: THREE.Material[] = [mat], geos: THREE.BufferGeometry[] = [model.geometry];
   const group = new THREE.Group();
   const hull = new THREE.Mesh(model.geometry, mat); hull.frustumCulled = false; group.add(hull);
   const glow = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } as const;
@@ -87,8 +95,18 @@ export function makeShip(id: ShipId) {
     const list = model.puffs.map(([x, y, z]) => { const j = new THREE.Mesh(cone, m); j.position.set(s * x, y, z); j.scale.set(s * 0.16, 0.10, 0.10); j.frustumCulled = false; j.renderOrder = 6; group.add(j); return j; });
     return { u, list };
   });
+  model.geometry.computeBoundingBox();
+  const b = model.geometry.boundingBox!, hullBox: number[][] = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z]);
   return {
     id, group, uniforms,
+    /** Points around everything that is drawn: hull, flames, jets and, when they are up, shields. */
+    reach(warp: number, shield: readonly number[] | null): number[][] {
+      const out = [...hullBox];
+      for (const [x, y, z, r] of model.engines) { const far = z + (0.22 + r * 11) * (0.35 + 0.75 * uniforms.uPower.value + 1.6 * warp); for (const s of [-1, 1]) out.push([x + s * r, y + s * r, far], [x - s * r, y + s * r, z]); }
+      if (sides.some((s) => s.u.value > 0.01)) for (const [x, y, z] of model.puffs) for (const s of [-1, 1]) out.push([s * (x + 0.16), y + 0.04, z], [s * (x + 0.16), y - 0.04, z]);
+      if (shield) for (let i = 0; i < 8; i++) out.push([(i & 1 ? 1 : -1) * shield[0], (i & 2 ? 1 : -1) * shield[1], (i & 4 ? 1 : -1) * shield[2]]);
+      return out;
+    },
     puffs(left: number, right: number) { [left, right].forEach((v, i) => { sides[i].u.value = v; sides[i].list.forEach((m) => { m.visible = v > 0.01; }); }); },
     dispose() { mats.forEach((m) => m.dispose()); geos.forEach((g) => g.dispose()); },
   };

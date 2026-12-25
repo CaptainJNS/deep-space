@@ -1,7 +1,7 @@
 import { Emitter } from '../core/events';
 import {
   add, angleBetween, clamp, cross, damp, dot, len, mad, mul, norm, qAxis, qFwd, qIdent, qLook, qMul, qNorm, qRight,
-  qSlerp, qTurnToward, qUp, smooth, sub, type Quat, type V3,
+  mix, qSlerp, qTurnToward, qUp, smooth, sub, type Quat, type V3,
 } from '../core/math';
 import { TIME_SCALE } from '../core/time';
 import { Director } from '../events/director';
@@ -19,6 +19,7 @@ import type { Body, Obj, StarRec, System } from '../universe/types';
 import { contactScale, dangerPhase, limitInward, sweep, type Contact, type DangerPhase } from './guard';
 import type { FlightState, StateId, TunnelState } from './states';
 import { CruiseState, OrbitState, WarpState } from './states';
+import { SKIM_BOOST, skimAt } from './skim';
 import { limitFactor, TUNE } from './tuning';
 
 export interface FlightInput {
@@ -73,6 +74,8 @@ export class Sim {
   readonly director: Director;
   /** Speed limit, 0..1. */
   limit = 1;
+  /** 0..1: gliding along rings or a disk, see skim.ts. */
+  skim = 0;
   target: string | null = null;
   state: FlightState = new CruiseState();
   /** Set while the player's hands are off the controls: the ship comes to a stop. */
@@ -121,7 +124,7 @@ export class Sim {
   }
   setTarget(id: string | null) { this.target = id && this.cat.lookup(id) ? id : null; }
   place(loc: Loc, q: Quat) {
-    this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.lateral = 0; this.kick = [0, 0, 0]; this.carry = [0, 0, 0];
+    this.loc = cloneLoc(loc); this.q = [...q]; this.dir = this.fwd; this.speed = 0; this.skim = 0; this.lateral = 0; this.kick = [0, 0, 0]; this.carry = [0, 0, 0];
     this.turnRate = [0, 0, 0]; this.rollRate = 0; this.lastGal = loc.gal;
     this.refresh();
   }
@@ -140,6 +143,7 @@ export class Sim {
     this.follow();
     this.refresh();
     this.director.step(dt);
+    const glide = skimAt(this); this.skim = mix(this.skim, glide, damp(glide > this.skim ? 1.6 : 2.6, dt)); if (this.skim < 1e-4) this.skim = 0;
     this.state.update(this, dt, this.halt ? { ...NO_INPUT, brake: this.state.id === 'cruise' } : input);
     this.slowTimer -= dt;
     if (this.slowTimer <= 0) { this.slowTimer = 0.2; this.observe(); }
@@ -282,7 +286,7 @@ export class Sim {
       }
       cap = Math.min(cap, 6e8 * KM_PER_LY);
     }
-    return K * cap;
+    return K * cap * (1 + SKIM_BOOST * this.skim);
   }
 
   /** Applies the approach policy and moves the ship by velocity × dt. */

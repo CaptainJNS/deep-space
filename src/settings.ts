@@ -6,13 +6,15 @@ import { PRESET_NAMES, type PresetName } from './render/presets';
 export interface Settings {
   lang: string; preset: PresetName; autoPreset: boolean; dynamic: boolean; bloom: number; grain: boolean; fps: boolean;
   music: number; effects: number; sensitivity: number; invertY: boolean; ship: ShipId;
+  /** The preset was measured on this computer: the next launch starts from it. */
+  tuned: boolean;
   /** The advice about the downloads folder has been shown. */
   photoTip: boolean;
   /** Stars may explode and planets may collide near the ship. */
   disasters: boolean;
 }
 const KEY = 'ds.settings';
-const DEFAULTS: Omit<Settings, 'lang'> = { preset: 'medium', autoPreset: true, dynamic: true, bloom: 1, grain: true, fps: false, music: 0.8, effects: 0.65, sensitivity: 1, invertY: false, ship: 'explorer', photoTip: false, disasters: true };
+const DEFAULTS: Omit<Settings, 'lang'> = { preset: 'medium', autoPreset: true, dynamic: true, bloom: 1, grain: true, fps: false, music: 0.8, effects: 0.65, sensitivity: 1, invertY: false, ship: 'explorer', photoTip: false, tuned: false, disasters: true };
 
 export function loadSettings(): Settings {
   let raw: Record<string, unknown> = {};
@@ -23,7 +25,7 @@ export function loadSettings(): Settings {
     lang: typeof raw.lang === 'string' && LANGS[raw.lang] ? raw.lang : detectLang(),
     preset: PRESET_NAMES.includes(raw.preset as PresetName) ? (raw.preset as PresetName) : DEFAULTS.preset,
     autoPreset: f('autoPreset'), dynamic: f('dynamic'), bloom: n('bloom', 0, 2), grain: f('grain'), fps: f('fps'),
-    music: n('music', 0, 1), effects: n('effects', 0, 1), sensitivity: n('sensitivity', 0.2, 3), invertY: f('invertY'), photoTip: f('photoTip'), disasters: f('disasters'),
+    music: n('music', 0, 1), effects: n('effects', 0, 1), sensitivity: n('sensitivity', 0.2, 3), invertY: f('invertY'), photoTip: f('photoTip'), tuned: f('tuned'), disasters: f('disasters'),
     ship: SHIP_IDS.includes(raw.ship as ShipId) ? (raw.ship as ShipId) : DEFAULTS.ship,
   };
 }

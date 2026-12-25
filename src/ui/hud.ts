@@ -136,7 +136,7 @@ export class Hud {
     else if (orbit) s = t(orbit.settled ? 'state.orbit' : 'state.approach');
     else if (st.id === 'warp') s = t('state.warp');
     else if (sim.halt && sim.speed > 0) s = t('state.halt');
-    else s = t(g.boosting ? 'state.boost' : 'state.cruise');
+    else s = t(sim.skim > 0.35 ? 'state.skim' : g.boosting ? 'state.boost' : 'state.cruise');
     setText(this.state, s);
     setText(this.speed, tunnel ? '∞' : fmtSpeed(sim.speed));
     let note = '';

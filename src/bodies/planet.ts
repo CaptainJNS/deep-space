@@ -226,7 +226,9 @@ void main() {
         float shallow = exp(-depth * 34.0);
         surf = mix(vec3(0.010, 0.034, 0.085), uAtmCol * vec3(0.10, 0.36, 0.34), shallow * 0.85);
         relief = 0.0; spec = 1.0 - ice;
-        surf = mix(surf, vec3(0.75, 0.82, 0.88), smoothstep(0.93, 0.96, lat + dn * 0.04 + uFrost));
+        // Sea ice: floes with blue seams between them, rough enough to catch the light.
+        float pack = smoothstep(0.93, 0.96, lat + dn * 0.04 + uFrost), seam = smoothstep(0.16, 0.0, abs(dn + 0.05));
+        surf = mix(surf, mix(vec3(0.44, 0.52, 0.60), vec3(0.13, 0.24, 0.34), seam * 0.75) * (0.85 + 0.35 * sat(0.5 + dn)), pack); relief = 0.045 * pack;
       } else {
         float el = (h - uSea) / max(1.0 - uSea, 0.1);
         float dry = smoothstep(0.50, 0.76, 1.0 - m.y + 0.30 * smoothstep(0.55, 0.25, abs(lat - 0.42) * 2.0 + 0.1) + dn * 0.10);
@@ -234,7 +236,9 @@ void main() {
         surf = mix(surf, uTint2, dry);
         surf = mix(surf, vec3(0.27, 0.23, 0.19), smoothstep(0.28, 0.55, el + dn * 0.06));
         surf = mix(surf, vec3(0.33, 0.34, 0.25) * 0.8, smoothstep(0.62, 0.80, lat));
-        surf = mix(surf, vec3(0.86, 0.89, 0.94), max(ice, smoothstep(0.56, 0.72, el + dn * 0.08)));
+        // Snow is not paper: blue in the hollows, bright on the ridges, so that mountains stay visible under it.
+        float snow = max(ice, smoothstep(0.56, 0.72, el + dn * 0.08));
+        surf = mix(surf, mix(vec3(0.34, 0.42, 0.53), vec3(0.60, 0.63, 0.66), sat(0.45 + dn * 1.1 + (el - 0.15) * 0.8)), snow); relief += 0.03 * snow;
         surf *= 0.85 + 0.3 * sat(0.5 + dn);
       }
       #ifdef CITY
@@ -347,7 +351,7 @@ void main() {
         float cd = dot(cw, uSun);
         float cl2 = sat((cd + 0.12) / 1.12) * (uClouds > 0.99 ? 1.0 + 0.16 * c2 : 1.05 - 0.45 * c2);
         vec3 ct = exp(-uAtmCol * uAtmCol * uAtmDens * 0.22 * min(airmass(1.004, max(cd, -0.05), uAtmH * 0.22), 40.0));
-        vec3 cc = uClouds > 0.99 ? mix(uTint2, uTint, 0.7 + 0.35 * c2) : vec3(0.92, 0.94, 0.97);
+        vec3 cc = uClouds > 0.99 ? mix(uTint2, uTint, 0.7 + 0.35 * c2) : vec3(0.70, 0.72, 0.75);
         col = mix(col, cc * (uSunCol * ct * cl2 * shadowOfRing(cw) + 0.0015), c * (uClouds > 0.99 ? 1.0 : 0.93));
         if (uStorm > 0.0 && cd < 0.12) col += vec3(0.62, 0.74, 1.0) * lightning(cl) * smoothstep(0.35, 0.8, c) * smoothstep(0.12, -0.12, cd) * uStorm * 1.5;
       }

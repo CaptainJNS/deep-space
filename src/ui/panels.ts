@@ -5,9 +5,11 @@ import type { Game } from '../game';
 import { PRESET_NAMES } from '../render/presets';
 import { SHIP_IDS } from '../render/ships';
 import { decodeCode, MAX_CODE_CHARS, SaveError, type SaveData } from '../save/codec';
-import { searchTypes, type Query } from '../universe/catalog';
+import type { Shot } from '../save/album';
+import { isMega, searchTypes, SECRET_TYPES, secretsFound, type Query } from '../universe/catalog';
 import type { EventRec } from '../universe/fate';
-import { MEGA_TYPES } from '../universe/types';
+import { ALL_TYPES, MEGA_TYPES } from '../universe/types';
+import { variantOf, variantsOf } from '../universe/variants';
 import { btn, h, setText } from './dom';
 
 type MenuTab = 'saves' | 'ship' | 'graphics' | 'sound' | 'world' | 'controls' | 'language';
@@ -70,7 +72,7 @@ export class Menu {
       h('div', { class: 'line' }, btn(t('save.now'), () => { if (!g.saves.save() && g.saves.blocked) g.ui.toast(t('msg.otherTab')); }), g.saves.canUndo && btn(t('save.undo'), () => g.undoLoad())),
       h('h3', { text: t('save.code') }), h('p', { text: t('save.codeAbout') }), area,
       h('div', { class: 'line' }, btn(t('save.copy'), sel(area, 'full'), 'main'), btn(t('save.file'), () => void g.code('full').then(download)), size),
-      h('h3', { text: t('save.short') }), h('p', { text: t('save.shortAbout') }), short, h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short'))),
+      h('h3', { text: t('save.short') }), h('p', { text: t('save.shortAbout') }), short, h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short')), btn(t('save.link'), () => void g.copyLink().then((u) => { short.value = u; short.focus(); short.select(); }))),
       h('h3', { text: t('save.load') }), loadForm(g));
   }
   private toggle(key: 'autoPreset' | 'dynamic' | 'grain' | 'fps' | 'invertY' | 'disasters', label: Key, after?: () => void) {
@@ -143,9 +145,42 @@ export class RoutesPanel {
   }
 }
 
-export class JournalPanel {
-  private tab: 'finds' | 'visited' | 'events' = 'finds'; private filter = '';
+/** What has been seen of every kind of thing, and the pictures taken on the way. */
+class Atlas {
+  private urls = new Map<number, string>();
   constructor(private g: Game) {}
+  private url(s: Shot) { let u = this.urls.get(s.key); if (!u) this.urls.set(s.key, (u = URL.createObjectURL(s.jpeg))); return u; }
+  /** A picture made in another journey may show what has not been found in this one. */
+  private open(id?: string | null) { const { cat } = this.g.sim, o = id ? cat.resolve(id) : null; return !o?.body || cat.isVisible(o.body); }
+  private name(s: Shot) { const o = s.id ? this.g.sim.cat.lookup(s.id) : null; return this.open(s.id) && this.open(s.near) ? (o ? objName(o.name) : s.place) : t('atlas.unknown'); }
+  private picture = (s: Shot) => h('button', { class: 'pic', attr: { type: 'button', title: this.name(s), 'aria-label': this.name(s) }, on: { click: () => this.g.ui.showShot(s, this.name(s), this.url(s), this.open(s.near)) } }, h('img', { attr: { src: this.url(s), alt: '', loading: 'lazy' } }));
+  render(box: HTMLElement) {
+    const { g } = this, { cat } = g.sim, seen = new Map<string, { n: number; looks: Set<string> }>(), pics = new Map<string, Shot[]>();
+    for (const id of new Set([...g.sim.visited.keys(), ...g.journal.map((j) => j.id)])) {
+      const o = cat.resolve(id); if (!o || (o.body && !cat.isVisible(o.body))) continue;
+      const e = seen.get(o.type) ?? { n: 0, looks: new Set() }, v = variantOf(o); e.n++; if (v) e.looks.add(v); seen.set(o.type, e);
+    }
+    // Things that are found by chance are listed only after the first one has been found.
+    const secret = new Set<string>(SECRET_TYPES), known = new Set<string>(secretsFound(cat)), types = ALL_TYPES.filter((x) => !secret.has(x) || known.has(x));
+    const cards = h('div', { class: 'atlas' }), all = h('div', { class: 'pics' }), empty = h('p', { text: t('atlas.empty') });
+    const draw = () => cards.replaceChildren(...types.map((type) => {
+      const e = seen.get(type), looks = variantsOf(type, isMega(type)), mine = pics.get(type) ?? [], mega = isMega(type);
+      const name = (v: string) => (mega ? `${t('atlas.design', { n: Number(v[0]) + 1 })}, ${t(`mega.${v.slice(2)}` as Key)}` : t(`look.${v}` as Key));
+      return h('div', { class: `kind ${e ? '' : 'none'}` }, h('b', { text: typeName(type) }), h('small', { text: e ? t('atlas.seen', { n: num(e.n) }) : t('atlas.notYet') }),
+        looks.length > 0 && h('div', { class: `looks ${mega ? 'nine' : ''}` }, ...looks.map((v) => h('span', { class: e?.looks.has(v) ? 'on' : '', text: mega ? '' : name(v), attr: { role: 'img', title: name(v), 'aria-label': `${name(v)}: ${t(e?.looks.has(v) ? 'atlas.yes' : 'atlas.notYet')}` } }))),
+        mine.length > 0 && h('div', { class: 'pics small' }, ...mine.slice(0, 3).map(this.picture)));
+    }));
+    draw(); box.replaceChildren(h('p', { text: t('atlas.about') }), h('h3', { text: t('atlas.types') }), cards, h('h3', { text: t('atlas.shots') }), empty, all);
+    void g.album.all().then((list) => {
+      for (const s of list) { const o = s.id ? cat.resolve(s.id) : null; if (o && (!o.body || cat.isVisible(o.body))) pics.set(o.type, [...(pics.get(o.type) ?? []), s]); }
+      if (list.length) { empty.remove(); all.replaceChildren(...list.map(this.picture)); draw(); }
+    });
+  }
+}
+
+export class JournalPanel {
+  private tab: 'finds' | 'visited' | 'events' | 'atlas' = 'finds'; private filter = ''; private atlas: Atlas;
+  constructor(private g: Game) { this.atlas = new Atlas(g); }
   render(): HTMLElement {
     const g = this.g, { cat } = g.sim, box = h('div');
     const line = (id: string, find: boolean): HTMLElement | null => {
@@ -164,6 +199,7 @@ export class JournalPanel {
         h('p', { text: t(`about.event.${r.kind}`, { a: name(r.a), b: name(r.b) }) })), star && btn(t('map.setTarget'), () => { g.setTarget(star.id); g.closeOverlay(); }, 'small'));
     };
     const fill = () => {
+      if (this.tab === 'atlas') { this.atlas.render(box); return; }
       const f = this.filter.trim().toLowerCase();
       if (this.tab === 'events') {
         const list = [...cat.events].reverse().map((r) => ({ r, text: `${t(`event.${r.kind}`)} ${objName(cat.lookup(`${r.sys}#0`)?.name ?? '')}`.toLowerCase() })).filter((x) => !f || x.text.includes(f)).slice(0, 150).map((x) => happened(x.r));
@@ -182,8 +218,8 @@ export class JournalPanel {
     const search = h('input', { attr: { type: 'text', placeholder: t('journal.filter'), 'aria-label': t('journal.filter'), maxlength: '60' } }); search.value = this.filter;
     search.addEventListener('input', () => { this.filter = search.value; fill(); });
     fill();
-    return h('div', { class: 'side', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('journal.title') } }, h('header', {}, h('h2', { text: t('journal.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
-      h('div', { class: 'chips' }, ...(['finds', 'events', 'visited'] as const).map((k) => h('button', { class: 'chip', text: `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : k === 'events' ? cat.events.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
-      h('div', { class: 'row' }, search), box);
+    return h('div', { class: `side ${this.tab === 'atlas' ? 'broad' : ''}`, attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('journal.title') } }, h('header', {}, h('h2', { text: t('journal.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
+      h('div', { class: 'chips' }, ...(['finds', 'events', 'visited', 'atlas'] as const).map((k) => h('button', { class: 'chip', text: k === 'atlas' ? t('journal.atlas') : `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : k === 'events' ? cat.events.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
+      this.tab !== 'atlas' && h('div', { class: 'row' }, search), box);
   }
 }
