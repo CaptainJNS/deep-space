@@ -1,5 +1,6 @@
 import { detectLang, LANGS } from './i18n/i18n';
 import { MODELS, SHIP_IDS, type ShipId } from './ships/look';
+import type { SaveMode } from './save/autosave';
 import { PRESET_NAMES, type PresetName } from './render/presets';
 
 /** Kept apart from progress: settings never travel with a save (section 8.1). */
@@ -12,9 +13,11 @@ export interface Settings {
   photoTip: boolean;
   /** Stars may explode and planets may collide near the ship. */
   disasters: boolean;
+  /** The mode that was played last. */
+  mode: SaveMode;
 }
 const KEY = 'ds.settings';
-const DEFAULTS: Omit<Settings, 'lang'> = { preset: 'medium', autoPreset: true, dynamic: true, bloom: 1, grain: true, fps: false, music: 0.8, effects: 0.65, sensitivity: 1, invertY: false, ship: 'explorer', model: 0, photoTip: false, tuned: false, disasters: true };
+const DEFAULTS: Omit<Settings, 'lang'> = { preset: 'medium', autoPreset: true, dynamic: true, bloom: 1, grain: true, fps: false, music: 0.8, effects: 0.65, sensitivity: 1, invertY: false, ship: 'explorer', model: 0, photoTip: false, tuned: false, disasters: true, mode: 'explore' };
 
 export function loadSettings(): Settings {
   let raw: Record<string, unknown> = {};
@@ -26,7 +29,7 @@ export function loadSettings(): Settings {
     preset: PRESET_NAMES.includes(raw.preset as PresetName) ? (raw.preset as PresetName) : DEFAULTS.preset,
     autoPreset: f('autoPreset'), dynamic: f('dynamic'), bloom: n('bloom', 0, 2), grain: f('grain'), fps: f('fps'),
     music: n('music', 0, 1), effects: n('effects', 0, 1), sensitivity: n('sensitivity', 0.2, 3), invertY: f('invertY'), photoTip: f('photoTip'), tuned: f('tuned'), disasters: f('disasters'),
-    ship: SHIP_IDS.includes(raw.ship as ShipId) ? (raw.ship as ShipId) : DEFAULTS.ship, model: Math.round(n('model', 0, MODELS - 1)),
+    ship: SHIP_IDS.includes(raw.ship as ShipId) ? (raw.ship as ShipId) : DEFAULTS.ship, model: Math.round(n('model', 0, MODELS - 1)), mode: raw.mode === 'colony' ? 'colony' : 'explore',
   };
 }
 export function saveSettings(s: Settings) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* settings last until the tab closes */ } }

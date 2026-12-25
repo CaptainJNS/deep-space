@@ -6,6 +6,10 @@ import type { Body } from '../universe/types';
 import { DOCK } from './balance';
 import { bayOf, berth, PORT } from './colony';
 
+/** In front of the station, looking at it: where a new game of Colonization begins. */
+export function placeAtPort(sim: Sim, id: string, away = 6) {
+  const y = sim.cat.system(id), b = y?.byKey.get(PORT); if (!y || !b) return; const x = berth(b, away); sim.place({ gal: y.gal, sys: y.id, body: PORT, p: x.p }, qLook(mul(x.p, -1), [0, 1, 0]));
+}
 /** The ship is led to its berth by the station, stays there, and is led out again. The world waits while it stays. */
 export class DockState implements FlightState {
   readonly id = 'dock'; phase: 'in' | 'stay' | 'out' = 'in'; time = 0;

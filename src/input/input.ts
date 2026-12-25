@@ -1,10 +1,10 @@
 import type { FlightInput } from '../flight/sim';
 
-export type Action = 'lock' | 'stop' | 'pick' | 'unlock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'photo' | 'ship' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal' | 'debug';
+export type Action = 'lock' | 'stop' | 'pick' | 'unlock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'photo' | 'ship' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal' | 'debug' | 'dock' | 'perk' | 'next' | 'slot1' | 'slot2' | 'slot3' | 'slot4';
 /** Keys are identified by physical position, so any keyboard layout works. */
 export const BINDINGS: Record<string, Action> = {
   KeyF: 'lock', KeyT: 'stop', KeyO: 'orbit', KeyG: 'autopilot', KeyM: 'map', KeyR: 'routes', KeyC: 'photo', KeyV: 'ship', KeyH: 'hide',
-  Enter: 'fullscreen', NumpadEnter: 'fullscreen', Escape: 'escape', KeyP: 'menu', KeyJ: 'journal', ...(__DEBUG__ ? { KeyB: 'debug' as const } : {}),
+  Enter: 'fullscreen', NumpadEnter: 'fullscreen', Escape: 'escape', KeyP: 'menu', KeyJ: 'journal', KeyN: 'dock', KeyX: 'perk', Tab: 'next', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3', Digit4: 'slot4', ...(__DEBUG__ ? { KeyB: 'debug' as const } : {}),
 };
 const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown']);
 /** An arrow acts as one wheel notch when pressed and as a steady scroll when held. */
@@ -25,6 +25,10 @@ export class Input {
   private dx = 0; private dy = 0; private steps = 0;
   private held: Record<string, number> = {};
   captured = false;
+  /** The left button is held down in flight. */
+  firing = false;
+  /** A key that is held: only those that act while they are down ask for it. */
+  down(code: string) { return this.keys.has(code); }
   private dragging = false; private dragged = 0;
   private noLock = false;
 
@@ -42,10 +46,12 @@ export class Input {
         return;
       }
       const a = BINDINGS[e.code];
-      if (a) { e.preventDefault(); if (!e.repeat) this.onAction(a, e); }
+      // Outside of the flight Tab walks through the buttons as everywhere.
+      if (a === 'next' && !this.captured) return;
+      if (a) { e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.onAction(a, e); } }
     });
     window.addEventListener('keyup', (e) => { this.keys.delete(e.code); delete this.held[e.code]; });
-    window.addEventListener('blur', () => { this.keys.clear(); this.held = {}; });
+    window.addEventListener('blur', () => { this.keys.clear(); this.firing = false; this.held = {}; });
     window.addEventListener('wheel', (e) => {
       if ((e.target as HTMLElement).closest?.('[data-scroll]')) return;
       const n = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100;
@@ -58,10 +64,11 @@ export class Input {
     canvas.addEventListener('mousedown', (e) => {
       if (!this.captured) return;
       if (e.button === 2) this.onAction('unlock', e);
-      if (e.button !== 0) return;
+      if (e.button !== 0) return; this.firing = true;
       if (this.noLock) { this.dragging = true; this.dragged = 0; } else this.onAction('pick', e);
     });
     window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.firing = false;
       // Without a captured cursor the left button also turns the view: only a click in place counts.
       if (e.button === 0 && this.dragging && this.dragged < 5) this.onAction('pick', e);
       this.dragging = false;
@@ -69,7 +76,7 @@ export class Input {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
       const on = document.pointerLockElement === canvas;
-      if (on !== this.captured) { this.captured = on; if (!on) { this.keys.clear(); this.held = {}; } this.onCapture(on); }
+      if (on !== this.captured) { this.captured = on; if (!on) { this.keys.clear(); this.held = {}; this.firing = false; } this.onCapture(on); }
     });
   }
   private addSteps(n: number) { if (!this.onSteps?.(n)) this.steps += n; }
