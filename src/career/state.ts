@@ -64,7 +64,7 @@ export interface State {
   attitude: Record<Union, number>;
   /** Bought looks: they are kept. */
   paints: string[];
-  things: Thing[]; news: News[]; founding: Founding | null;
+  things: Thing[]; /** Large cargo on the docks of the ship, and people picked up on the way. */ cargo: Thing[]; rescued: number; news: News[]; founding: Founding | null;
   /** Finished quests by kind, and other counts. */
   done: Partial<Record<QuestKind | 'fights' | 'towed' | 'founded' | 'wrecked', number>>;
   /** Step of the first ten minutes. */
@@ -82,7 +82,7 @@ export interface State {
 export function freshState(): State {
   return {
     credits: MONEY.start, debt: 0, wreck: 0, reputation: 0, ships: [newShip(1, 'explorer')], active: 1, next: 2, loan: null, colonies: [], traces: {}, seen: {}, quests: [], taken: [],
-    attitude: { commonwealth: 0, frontier: 0, reach: 0 }, paints: [], things: [], news: [], founding: null, done: {}, lesson: 0, port: HOME, jump: 0, earned: 0, traded: 0, data: 0, difficulty: 'normal', met: 0,
+    attitude: { commonwealth: 0, frontier: 0, reach: 0 }, paints: [], things: [], cargo: [], rescued: 0, news: [], founding: null, done: {}, lesson: 0, port: HOME, jump: 0, earned: 0, traded: 0, data: 0, difficulty: 'normal', met: 0,
   };
 }
 
@@ -141,7 +141,7 @@ export function readState(raw: unknown): State {
     credits: int(o.credits, 0, RICH, f.credits), debt: int(o.debt, 0, MONEY.debt, 0), wreck: int(o.wreck, 0, 1e5, 0), reputation: int(o.reputation, 0, 1e5, 0), ships, active: here, next: int(o.next, top, 1e9, top),
     loan: lent && word(lo.home) ? { ship: lent, fuel: num(lo.fuel, 0, 999, 0), hull: num(lo.hull, 0, 999, 0), ammo: [int(ammo[0], 0, 8, 0), int(ammo[1], 0, 2, 0)], home: word(lo.home), quest: int(lo.quest, 0, 1e9, 0), due: num(lo.due, 0, LONG, 0), late: int(lo.late, 0, 1e5, 0) } : null,
     colonies: list(o.colonies, 200, colony), traces: record(o.traces, 200, (x) => byGood<Trace>(x, (y) => [num(y[0], -500, 500, 0), num(y[1], 0, LONG, 0)])), seen: record(o.seen, 200, (x) => ({ at: num(obj(x).at, 0, LONG, 0), list: byGood<[number, number]>(obj(x).list, (y) => [num(y[0], 0, 1e5, 0), num(y[1], 0, 1e5, 0)]) })),
-    quests, taken: list(o.taken, 60, (x) => word(x, 90) || null), attitude: Object.fromEntries(UNIONS.map((u) => [u, num(a[u], -100, 100, 0)])) as State['attitude'], paints: list(o.paints, 400, (x) => word(x, 40) || null), things: list(o.things, 80, thing),
+    quests, taken: list(o.taken, 60, (x) => word(x, 90) || null), attitude: Object.fromEntries(UNIONS.map((u) => [u, num(a[u], -100, 100, 0)])) as State['attitude'], paints: list(o.paints, 400, (x) => word(x, 40) || null), things: list(o.things, 80, thing), cargo: list(o.cargo, 4, thing), rescued: int(o.rescued, 0, 20, 0),
     news: list(o.news, 12, (x) => { const n = obj(x), key = word(n.key, 40), at = word(n.colony); return key && at ? { key, at: num(n.at, 0, LONG, 0), colony: at, other: word(n.other) } : null; }),
     founding: o.founding && word(fo.from) ? { id: int(fo.id, 1, 1e6, 1), step: int(fo.step, 0, 9, 0), from: word(fo.from), sys: word(fo.sys), body: word(fo.body, 12), name: typeof fo.name === 'string' ? tidyName(fo.name) : '', at: num(fo.at, 0, LONG, 0), offers: list(fo.offers, 6, (x) => word(x) || null) } : null,
     done, lesson: int(o.lesson, 0, 99, 0), port: word(o.port) || HOME, jump: num(o.jump, 0, LONG, 0), earned: int(o.earned, 0, RICH, 0), traded: int(o.traded, -RICH, RICH, 0), data: int(o.data, 0, 999, 0), difficulty: one(o.difficulty, ['easy', 'normal', 'none'] as const, 'normal'), met: int(o.met, 0, 1e6, 0),
