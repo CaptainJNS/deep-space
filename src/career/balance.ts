@@ -99,16 +99,18 @@ export const ATTITUDE = { hostile: -30, friend: 30, against: -15, rival: 10, ord
 export const COMBAT = {
   arena: 60, away: 5, most: 8, few: 5, /** How many shoot at the player at the same time. */ atOnce: 3, quiet: 15 * 60, /** Shares of encounters. */ shares: { pirates: 0.45, ai: 0.25, hostile: 0.25, aliens: 0.05 }, alienRank: 3,
   weapons: {
-    laser: { harm: 7, every: 0.16, speed: 120, range: 9, energy: 0.035, recover: 0.16 },
-    missile: { harm: 55, every: 0.9, speed: 1.6, range: 30, count: 8, turn: 2.2 },
-    torpedo: { harm: 320, every: 2.5, speed: 0.9, range: 45, count: 2, turn: 0.7 },
+    laser: { harm: 7, every: 0.16, speed: 120, range: 3.2, energy: 0.035, recover: 0.16 },
+    missile: { harm: 55, every: 0.9, speed: 1.6, range: 9, count: 8, turn: 2.2 },
+    torpedo: { harm: 320, every: 2.5, speed: 0.9, range: 14, count: 2, turn: 0.7 },
   },
+  /** The ships are small: 50 m is 12 points of the screen at 3 km. Fights have to happen close enough to be seen. */
+  reach: 3, meet: [6.5, 8.5], /** Distance to a base at the start, km; growth of damage with every rank. */ base: 13, growth: 0.025,
   /** Strength, damage per shot, seconds between shots, speed in km/s. */
   enemies: {
     interceptor: { shield: 18, hull: 34, harm: 4, every: 0.55, speed: 0.85, turn: 1.5, size: 0.05 },
     heavy: { shield: 60, hull: 110, harm: 9, every: 1.6, speed: 0.4, turn: 0.55, size: 0.16 },
-    turret: { shield: 20, hull: 50, harm: 5, every: 1.8, speed: 0, turn: 0, size: 0.08 },
-    base: { shield: 100, hull: 420, harm: 7, every: 2.6, speed: 0, turn: 0, size: 1.5 },
+    turret: { shield: 20, hull: 50, harm: 4, every: 2, speed: 0, turn: 0, size: 0.08 },
+    base: { shield: 100, hull: 420, harm: 6, every: 2.6, speed: 0, turn: 0, size: 1.5 },
     node: { shield: 60, hull: 90, harm: 5, every: 1.6, speed: 0.55, turn: 0.8, size: 0.12 },
   },
   easy: 0.55,

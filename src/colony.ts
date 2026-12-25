@@ -5,6 +5,7 @@ import { Career } from './career/career';
 import { Colonization } from './career/colonization';
 import { DockState } from './career/dock';
 import { WEAPONS, type FightEvent } from './career/fight';
+import { TUNE } from './flight/tuning';
 import { fromSun, portId } from './career/colony';
 import { scenery } from './career/world';
 import { clamp, dot, len, qRight } from './core/math';
@@ -62,7 +63,7 @@ export class ColonyMode {
   name(id: string) { const c = this.career.colonies.get(id); return c ? objName(c.name) : '?'; }
 
   // ---- Turning the mode on and off ----
-  set(on: boolean) { if (on === this.on) return; this.on = on; const { map } = this.g; if (map) this.chart(on); if (on) this.career.install(); else { this.x.jump.close(); this.x.haul.stop(); this.career.remove(); } this.again(); }
+  set(on: boolean) { if (on === this.on) return; this.on = on; const { map } = this.g; if (map) this.chart(on); if (on) this.career.install(); else { this.x.jump.close(); this.x.haul.stop(); this.career.remove(); this.g.autopilot.linger = TUNE.autopilotOrbit; } this.again(); }
   /** Stations and signals on the map belong to this mode only. */
   chart(on = this.on) {
     const { map } = this.g, { career: c, x } = this; map.ports = on ? () => c.living().map((y) => ({ id: portId(y.id), level: y.level, hostile: c.hostile(y.union), mine: y.mine })) : null;
@@ -115,7 +116,7 @@ export class ColonyMode {
     const was = !!this.x.loading; this.x.idle(dt); if (this.x.loading && !was) this.cue('load'); if (was && !this.x.loading) this.g.ui.refreshPanels(); if (!this.g.overlay) this.g.open('station');
   }
   step(dt: number, input: FlightInput, held: boolean, fire: boolean) {
-    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll();
+    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll(); g.autopilot.linger = x.quests.scanning ? 1e9 : 4;
     if (this.pressed || x.haul.hold) { if (!held) this.pressed = false; x.haul.press2(held && this.pressed, dt); }
     if (fire && x.fight.on && x.fight.armed && x.fight.target) x.fight.fire(look);
     // In front of a map the fight waits.

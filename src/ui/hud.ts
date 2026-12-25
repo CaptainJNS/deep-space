@@ -109,10 +109,12 @@ export class Hud {
       }
       const next = g.route.current;
       if (next && !shown.has(next)) { const o = sim.cat.lookup(next); if (o) { shown.add(next); put(o, 'target', null, true); } }
-      if (g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${typeLabel(sim.cat.resolve(g.hover.id) ?? g.hover)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
+      // In a fight the sky has no names.
+      const calm = !(g.colony.on && g.colony.x.fight.on);
+      if (calm && g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${typeLabel(sim.cat.resolve(g.hover.id) ?? g.hover)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
       // Names of the bodies around
       const sys = sim.system;
-      if (sys && st.id !== 'warp') {
+      if (calm && sys && st.id !== 'warp') {
         const near = sim.loc.body ? sys.byKey.get(sim.loc.body) : undefined, family = near?.parent ?? near?.key;
         for (const b of sys.bodies) {
           if (n > 22 || b.belt || b.nova || !sim.cat.isVisible(b) || shown.has(b.id)) continue;
@@ -150,7 +152,7 @@ export class Hud {
     setText(this.savedEl, t('hud.saved'));
 
     // In Colonization a line of its own tells what the keys do.
-    this.root.classList.toggle('busy', g.colony.on);
+    this.root.classList.toggle('busy', g.colony.on); this.root.classList.toggle('fight', g.colony.on && g.colony.x.fight.on);
     let key: Key = 'hint.cruise';
     if (g.autopilot.active) key = 'hint.auto'; else if (orbit) key = 'hint.orbit'; else if (st.id === 'warp') key = 'hint.warp'; else if (g.route.current) key = 'hint.route'; else if (sim.target) key = 'hint.target';
     if (key !== this.hintFor) { this.hintFor = key; this.hintAge = 0; }

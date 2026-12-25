@@ -10,6 +10,8 @@ export class Autopilot {
   active = false;
   /** Wormhole the ship is heading into on the current leg. */
   shortcut: string | null = null;
+  /** Seconds spent in orbit at every stop. With a deadline running nobody lingers. */
+  linger = TUNE.autopilotOrbit;
   constructor(private sim: Sim, readonly route: Route) {}
 
   toggle(): boolean {
@@ -57,7 +59,7 @@ export class Autopilot {
     const st = sim.state;
     if (st instanceof WarpState && st.target === this.shortcut) return;
     if (!(st instanceof OrbitState) || st.target !== route.current) { this.go(); return; }
-    if (st.settled && st.time >= TUNE.autopilotOrbit) {
+    if (st.settled && st.time >= this.linger) {
       if (route.index >= route.stops.length - 1) { route.index = route.stops.length; this.stop(); return; }
       route.index++;
       this.go();
