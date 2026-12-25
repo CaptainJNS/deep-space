@@ -624,7 +624,7 @@ export class Game implements Progress {
       pose.off = mul(pose.off, this.colony.back);
       // Beside the window of the station the ship moves into the free part of the screen.
       const W = window.innerWidth, k = this.overlay === 'station' && W > 900 ? Math.min(660, W * 0.96) / W : 0; this.aside += (k - this.aside) * Math.min(1, dt * 3.5);
-      if (this.aside > 1e-3) pose.off = [pose.off[0] + this.aside * Math.abs(pose.off[2]) * Math.tan((pose.fov * Math.PI) / 360) * (W / window.innerHeight), pose.off[1], pose.off[2]];
+      if (this.aside > 1e-3) pose.off = add(pose.off, qRot(pose.q, [this.aside * len(pose.off) * Math.tan((pose.fov * Math.PI) / 360) * (W / window.innerHeight), 0, 0]));
     }
     if (this.mode === 'play' && this.disk.gas > 0.01) {
       const a = this.disk.gas * (0.25 + 0.75 * this.disk.deep) * 0.006, T = this.time;

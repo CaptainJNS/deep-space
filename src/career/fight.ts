@@ -46,7 +46,7 @@ export class Fight {
     this.on = true; this.c.fighting = true; this.side = side; this.waves = waves; this.wave = 0; this.quest = quest; this.units = []; this.shots = []; this.flashes = []; this.lock = null; this.pause = 2.5; this.away = 0; this.guarded = 1; this.value = 0; this.energy = 1;
     this.r = new Rng(hash(quest?.seed ?? 0, Math.round(this.c.sim.playTime), 61)); const { sim } = this.c, f = sim.fwd;
     if (quest?.kind === 'escort') for (let i = 0; i < 3; i++) { const v = mul(norm(add(f, mul(this.r.dir(), 0.2))), 0.16); this.add('hauler', 'civil', add(mul(f, 2.2 + i * 0.7), mul(this.side_(f), (i - 1) * 0.7)), i ? this.units[0].v : v); }
-    if (quest?.kind === 'destroy') { const at = add(mul(f, 24), mul(this.r.dir(), 3)); this.add('base', side, at); for (let i = 0; i < 2 + Math.floor(quest.rank / 3); i++) this.add('turret', side, add(at, mul(this.r.dir(), 2.4))); }
+    if (quest?.kind === 'destroy') { const at = add(mul(f, COMBAT.base), mul(this.r.dir(), 2)); this.add('base', side, at); for (let i = 0; i < 2 + Math.floor(quest.rank / 3); i++) this.add('turret', side, add(at, mul(this.r.dir(), 2.4))); }
     if (quest?.kind === 'defense' || (quest?.union && this.c.s.attitude[quest.union] > 30)) this.add('interceptor', 'civil', mul(this.r.dir(), 1.5));
     this.onEvent('wave');
   }
@@ -56,8 +56,8 @@ export class Fight {
     const u: Unit = { id: this.n++, kind, side, seed: this.r.seed(), size: e.size, p, v, q: qLook(norm(mul(p, -1)), [0, 1, 0]), shield: full.shield, hull: full.hull, full, mood: kind === 'hauler' || kind === 'turret' || kind === 'base' ? 'hold' : 'attack', wait: 0, cool: this.r.range(0.5, 2), hit: 0, aside: this.r.dir(), prey: null, power: 0.8 }; if (kind === 'hauler') u.q = qLook(norm(v, [0, 0, -1]), [0, 1, 0]); this.units.push(u); return u;
   }
   private spawn() {
-    const { rank } = this, n = Math.min(this.most - this.foes.length, Math.round(1.5 + (rank * 0.45 + this.wave * 0.6 + (this.quest?.risk ?? 0) * 0.25) * (this.quest?.kind === 'destroy' ? 0.5 : 1))), dir = this.quest?.kind === 'destroy' ? qFwd(this.c.sim.q) : this.r.dir(); this.wave++; this.waves--;
-    for (let i = 0; i < n; i++) { const heavy = (this.wave > 1 || rank > 2) && i === 0 && n > 2, kind: UnitKind = this.side === 'ai' && i === 0 && n > 2 ? 'node' : heavy ? 'heavy' : 'interceptor', u = this.add(kind, this.side, add(mul(dir, this.r.range(9, 13)), mul(this.r.dir(), 1.8))); if (this.convoy.length && this.r.chance(0.55)) u.prey = this.r.pick(this.convoy).id; }
+    const { rank } = this, n = Math.min(this.most - this.foes.length, Math.round(1.5 + (rank * 0.34 + this.wave * 0.55 + (this.quest?.risk ?? 0) * 0.25) * (this.quest?.kind === 'destroy' ? 0.5 : 1))), dir = this.quest?.kind === 'destroy' ? qFwd(this.c.sim.q) : this.r.dir(); this.wave++; this.waves--;
+    for (let i = 0; i < n; i++) { const heavy = (this.wave > 1 || rank > 2) && i === 0 && n > 2, kind: UnitKind = this.side === 'ai' && i === 0 && n > 2 ? 'node' : heavy ? 'heavy' : 'interceptor', u = this.add(kind, this.side, add(mul(dir, this.r.range(COMBAT.meet[0], COMBAT.meet[1])), mul(this.r.dir(), 1.8))); if (this.convoy.length && this.r.chance(0.55)) u.prey = this.r.pick(this.convoy).id; }
     this.onEvent('wave');
   }
   /** Once a second: whether somebody attacks here, by chance or because of a quest. */
@@ -131,10 +131,10 @@ export class Fight {
       u.q = qTurnToward(u.q, want, E.turn * dt); const speed = E.speed * pace * (this.side === 'aliens' && u.side === 'aliens' ? 1.15 : 1), v = mul(f, speed * (0.55 + 0.45 * smooth(-0.2, 0.9, dot(f, want)))); u.v = mad(u.v, sub(v, u.v), 1 - Math.exp(-2.2 * dt)); u.power = pace > 1 ? 1 : 0.75;
       if (u.side === 'ai' && u.kind !== 'node') { const node = this.units.find((x) => x.kind === 'node'); if (node) u.shield = Math.min(u.full.shield, u.shield + dt * 4); }
     } else if (E) u.q = qTurnToward(u.q, norm(rel), 0.6 * dt);
-    u.p = add(u.p, mul(sub(u.v, V), dt)); if (!E || !prey || u.cool > 0 || d > 7 || u.mood === 'retreat' || u.mood === 'cover' || (prey.id === null && !this.turn.has(u.id))) return;
+    u.p = add(u.p, mul(sub(u.v, V), dt)); if (!E || !prey || u.cool > 0 || d > COMBAT.reach || u.mood === 'retreat' || u.mood === 'cover' || (prey.id === null && !this.turn.has(u.id))) return;
     const aim = add(rel, mul(sub(prey.v, u.v), d / SHOT)), off = angleBetween(qFwd(u.q), aim); if (off > (E.speed ? 0.22 : 1.2)) return; u.cool = E.every * this.r.range(0.8, 1.6);
-    const spread = 0.03 + (this.c.s.difficulty === 'easy' ? 0.02 : 0), dir = norm(add(norm(aim), mul(this.r.dir(), spread))), harm = E.harm * (u.side === 'aliens' ? 1.3 : 1) * (this.c.s.difficulty === 'easy' && u.side !== 'civil' ? COMBAT.easy : 1) * (1 + this.rank * 0.05);
-    this.shots.push({ kind: 'bolt', by: u.side, p: [...u.p], v: add(u.v, mul(dir, SHOT)), from: [...u.p], age: 0, life: 9 / SHOT, harm, prey: prey.id, trail: [] }); this.onEvent('enemyShot', len(u.p));
+    const spread = 0.03 + (this.c.s.difficulty === 'easy' ? 0.02 : 0), dir = norm(add(norm(aim), mul(this.r.dir(), spread))), harm = E.harm * (u.side === 'aliens' ? 1.3 : 1) * (this.c.s.difficulty === 'easy' && u.side !== 'civil' ? COMBAT.easy : 1) * (1 + this.rank * COMBAT.growth);
+    this.shots.push({ kind: 'bolt', by: u.side, p: [...u.p], v: add(u.v, mul(dir, SHOT)), from: [...u.p], age: 0, life: (COMBAT.reach * 1.4) / SHOT, harm, prey: prey.id, trail: [] }); this.onEvent('enemyShot', len(u.p));
   }
   private preyOf(u: Unit): { id: number | null; p: V3; v: V3 } | null {
     if (u.kind === 'hauler') return null; if (u.side === 'civil') { const t = this.foes.sort((a, b) => len(sub(a.p, u.p)) - len(sub(b.p, u.p)))[0]; return t ? { id: t.id, p: t.p, v: t.v } : null; }

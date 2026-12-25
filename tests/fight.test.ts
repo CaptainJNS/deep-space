@@ -30,10 +30,11 @@ function battle(type: ShipId, rank: number, kind: 'defense' | 'escort' | 'destro
 }
 describe('fights', () => {
   it('an average pilot wins with the Fighter, and others can get away', () => {
-    const rows: string[] = [];
-    for (const kind of ['defense', 'escort', 'destroy'] as const) for (const rank of [0, 2, 5]) { const all = Array.from({ length: 8 }, (_, i) => battle('fighter', rank, kind, i + 1)), won = all.filter((r) => r.ends === 'won').length, mean = (f: (r: (typeof all)[0]) => number) => all.reduce((s, r) => s + f(r), 0) / all.length; rows.push(`${kind} rank ${rank}: won ${won}/8 [${all.map((r) => r.ends).join()}] ${mean((r) => r.t).toFixed(0)} s hull ${mean((r) => r.hull).toFixed(2)} most ${Math.max(...all.map((r) => r.most))} crates ${mean((r) => r.things).toFixed(1)}`); expect(won, `${kind} rank ${rank}`).toBeGreaterThanOrEqual(rank === 5 ? 3 : 6); }
+    const rows: string[] = [], wins: [string, number, number][] = [];
+    for (const kind of ['defense', 'escort', 'destroy'] as const) for (const rank of [0, 2, 5]) { const all = Array.from({ length: 8 }, (_, i) => battle('fighter', rank, kind, i + 1)), won = all.filter((r) => r.ends === 'won').length, mean = (f: (r: (typeof all)[0]) => number) => all.reduce((s, r) => s + f(r), 0) / all.length; rows.push(`${kind} rank ${rank}: won ${won}/8 [${all.map((r) => r.ends).join()}] ${mean((r) => r.t).toFixed(0)} s hull ${mean((r) => r.hull).toFixed(2)} most ${Math.max(...all.map((r) => r.most))} crates ${mean((r) => r.things).toFixed(1)}`); wins.push([`${kind} rank ${rank}`, won, rank === 5 ? 3 : 6]); }
     for (const type of ['explorer', 'streamlined', 'industrial'] as const) { const all = Array.from({ length: 8 }, (_, i) => battle(type, 1, 'defense', i + 40, true)); expect(all.every((r) => r.ends === 'escaped')).toBe(true); rows.push(`${type} flees: ${all.map((r) => `${r.ends} ${r.t.toFixed(0)}s ${r.hull.toFixed(2)}`).join(' | ')}`); }
     console.log('MARK ' + rows.join('\n'));
+    for (const [what, won, least] of wins) expect(won, what).toBeGreaterThanOrEqual(least);
   }, 120000);
   it('trade alone brings less than quests', () => {
     // The best lots between the two nearest markets of different kinds, bought and sold until the profit is gone, over and over.
