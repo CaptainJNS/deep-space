@@ -4,7 +4,9 @@ import type { MegaType, ObjType } from '../universe/types';
 export type RuinKind = `${MegaType}Ruin` | `${MegaType}Frame`;
 /** Something that happens has a theme of its own while it lasts. */
 export type EventKindOf = 'evAliens' | 'evComet' | 'evImpact' | 'evNova';
-export type Kind = ObjType | 'superHole' | 'void' | RuinKind | EventKindOf;
+/** A fight in Colonization: every enemy has a theme of its own, so that it is recognized before the first shot. */
+export type FightKind = 'fightPirates' | 'fightAi' | 'fightHostile' | 'fightAliens';
+export type Kind = ObjType | 'superHole' | 'void' | RuinKind | EventKindOf | FightKind;
 /** All the music ever learns about the game: a description, not objects. */
 export interface Situation {
   kind: Kind;
