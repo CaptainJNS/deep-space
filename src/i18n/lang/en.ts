@@ -1,5 +1,7 @@
+import colony from '../colony/en';
 /** English strings. To add a language, copy this file, translate the values and keep the keys. */
 const en = {
+  ...colony,
   _name: 'English',
   _locale: 'en',
   title: 'Deep Space',
@@ -52,6 +54,7 @@ const en = {
   'photo.keys': 'Mouse: turn around the ship · Wheel or ↑ ↓: distance · Q E: tilt · V: ship · Space: save the picture · H: hide this line · C: back to the flight',
   'photo.tip': 'Pictures go to the browser’s downloads folder. To get them on the desktop, choose the desktop as the downloads folder once in the browser settings.', 'photo.title': 'Photo mode',
   'menu.ship': 'Ship', 'menu.world': 'Events', 'world.title': 'Events', 'world.disasters': 'Disasters', 'world.about': 'Now and then something happens around the ship. With disasters on, stars may explode and planets may collide. The ship is never harmed, but what is destroyed stays destroyed. Visitors and comets fly by either way.', 'menu.clean': 'Clean screen', 'ship.title': 'Ship model', 'ship.about': 'The models differ only in looks. They all fly the same.',
+  'ship.model': 'Model', 'model.explorer.0': 'Pioneer', 'model.explorer.1': 'Carousel', 'model.explorer.2': 'Listener', 'model.streamlined.0': 'Manta', 'model.streamlined.1': 'Dewdrop', 'model.streamlined.2': 'Needle', 'model.industrial.0': 'Workhorse', 'model.industrial.1': 'Gantry', 'model.industrial.2': 'Ox', 'model.fighter.0': 'Falchion', 'model.fighter.1': 'Swallow', 'model.fighter.2': 'Quadriga',
   'ship.explorer': 'Explorer', 'ship.streamlined': 'Streamlined', 'ship.industrial': 'Industrial', 'ship.fighter': 'Fighter',
   'ship.explorerAbout': 'Modules, radiators and antennas around a truss, with large engines.', 'ship.streamlinedAbout': 'A smooth hull with flowing lines and glowing seams.', 'ship.industrialAbout': 'A worn working hull with exposed pipes, tanks and beams.', 'ship.fighterAbout': 'A narrow predatory silhouette with swept wings.',
 

@@ -15,7 +15,7 @@ import { Route } from './navigation/route';
 import { installPortals } from './portals/portals';
 import { CameraRig, HullMotion, SEAT } from './render/camera';
 import { SHIP_KM } from './render/ship';
-import type { ShipId } from './render/ships';
+import type { ShipLook } from './ships/look';
 import { openDurable } from './save/durable';
 import { lifeNear } from './universe/mega';
 import { boundaryDistance, diskAt, flashOf } from './universe/shapes';
@@ -98,7 +98,7 @@ export class Game implements Progress {
     setLang(this.settings.lang);
     placeAtStart(this.sim); installPortals(this.sim); this.beacon = new Beacon(this.sim);
     const store = storage(); this.saves = new SaveManager(this, store, undefined, openDurable()); this.guard = new LaunchGuard(store, PRESET_NAMES);
-    this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.settings.ship);
+    this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.look());
     this.input = new Input(canvas);
     this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route); this.renderer.extra = this.map.kinds;
     this.ui = new Ui(root, this);
@@ -243,7 +243,9 @@ export class Game implements Progress {
     this.ui.trouble(null); if (this.mode === 'play') this.setWaiting(this.waiting); this.ui.refreshPanels();
     const q = t(('gfx.' + p) as never); this.ui.toast(was.preset === p ? t('msg.back') : t('msg.revived', { name: q }), { ms: 15000, important: true, action: was.preset === p ? undefined : [t('gfx.restore', { name: t(('gfx.' + was.preset) as never) }), () => void this.retry(was)] });
   }
-  setShip(id: ShipId) { this.settings.ship = id; saveSettings(this.settings); this.renderer.setShip(id); }
+  /** The ship as it is drawn. */
+  look(): ShipLook { return { type: this.settings.ship, model: this.settings.model }; }
+  setShip(look: ShipLook) { this.settings.ship = look.type; this.settings.model = look.model; saveSettings(this.settings); this.renderer.setShip(this.look()); }
   setLanguage(code: string) { this.settings.lang = code; saveSettings(this.settings); setLang(code); }
 
   // ---- Starting and stopping ----

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COMMON, SHARED } from './glsl';
-import { buildShip, type ShipId } from './ships';
+import { sameLook, type ShipLook } from '../ships/look';
+import { buildShip } from './ships';
 
 /** Ship length in km. The model uses one unit per ship length. */
 export const SHIP_KM = 0.06;
@@ -68,8 +69,8 @@ void main() {
 }`;
 
 /** The ship with its flames. Units: ship lengths. */
-export function makeShip(id: ShipId) {
-  const model = buildShip(id);
+export function makeShip(look: ShipLook) {
+  const model = buildShip(look.type, look.model);
   const uniforms = {
     ...SHARED, uSun: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uFill: { value: new THREE.Vector3() },
     uFillDir: { value: new THREE.Vector3(0, -1, 0) }, uSkyCol: { value: new THREE.Vector3(0.012, 0.014, 0.02) }, uPower: { value: 0 }, uWarp: { value: 0 }, uEng: { value: model.engines.map((e) => new THREE.Vector4(...e)) },
@@ -98,7 +99,7 @@ export function makeShip(id: ShipId) {
   model.geometry.computeBoundingBox();
   const b = model.geometry.boundingBox!, hullBox: number[][] = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z]);
   return {
-    id, group, uniforms,
+    look, group, uniforms, is: (other: ShipLook) => sameLook(look, other),
     /** Points around everything that is drawn: hull, flames, jets and, when they are up, shields. */
     reach(warp: number, shield: readonly number[] | null): number[][] {
       const out = [...hullBox];

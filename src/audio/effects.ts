@@ -1,7 +1,10 @@
 import { clamp } from '../core/math';
 import { boom, filter, gain, hit, noiseBuffer, pluck } from './instruments';
 
-export type Cue = 'warning' | 'intercept' | 'lockout' | 'target' | 'arrive' | 'discover' | 'orbit' | 'auto' | 'off' | 'error' | 'warpIn' | 'warpOut' | 'wormhole' | 'bump' | 'click' | 'shutter' | 'notice' | 'shieldsUp' | 'shieldsDown' | 'blast';
+export type Cue = 'warning' | 'intercept' | 'lockout' | 'target' | 'arrive' | 'discover' | 'orbit' | 'auto' | 'off' | 'error' | 'warpIn' | 'warpOut' | 'wormhole' | 'bump' | 'click' | 'shutter' | 'notice' | 'shieldsUp' | 'shieldsDown' | 'blast'
+  // Colonization
+  | 'dock' | 'undock' | 'refuel' | 'repair' | 'credits' | 'load' | 'beam' | 'beamDone' | 'clamp' | 'release' | 'antennaOn' | 'antennaOff' | 'scan' | 'scanDone' | 'tow' | 'rank' | 'lowFuel' | 'alarm'
+  | 'laser' | 'missile' | 'torpedo' | 'lockOn' | 'enemyShot' | 'shieldHit' | 'hullHit' | 'explosion';
 
 /** Tones of a triad from `low` upwards: what the ship says is sung in the chord of the music. Without music it is D major. */
 export function ladder(chord: { root: number; pcs: number[] } | null, low: number, n: number): number[] {
