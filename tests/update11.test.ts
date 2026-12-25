@@ -89,9 +89,9 @@ it('engines of a ship do not run into each other', () => {
 
 describe('accretion disks', () => {
   const inside = (id: string) => { const s = mk(), o = s.cat.resolve(id)!; return { s, o, b: o.body! }; };
-  it.each(['0/c#0', '0/r18#0'])('%s can be entered up to 2.6 radii of the hole', (id) => {
+  it.each(['0/c#0', '0/r18#0'])('%s can be entered up to 1.8 radii of the hole', (id) => {
     const { s, o, b } = inside(id), rs = b.hole!.rs;
-    expect(b.boundary / rs).toBeCloseTo(2.6, 5); expect(b.clearance).toBeGreaterThan(b.boundary);
+    expect(b.boundary / rs).toBeCloseTo(1.8, 5); expect(b.clearance).toBeGreaterThan(b.boundary);
     // Straight through the disk toward the hole at full thrust.
     const d = qRot(b.axis, norm([1, 0.02, 0.3] as V3)), q = qLook(mul(d, -1), [0, 1, 0]);
     s.place({ gal: o.gal, sys: o.sys, body: b.key, p: mul(d, b.arrive) }, q);
@@ -102,7 +102,7 @@ describe('accretion disks', () => {
       if (r > 5 && s.danger.phase !== 'none') quiet = false;
     }
     expect(gas).toBeGreaterThan(0.5); expect(quiet).toBe(true);
-    expect(least).toBeGreaterThanOrEqual(2.6 - 1e-6); expect(least).toBeLessThan(3.2);
+    expect(least).toBeGreaterThanOrEqual(1.8 - 1e-6); expect(least).toBeLessThan(2.2);
   });
   it('warp and autopilot stop outside, an orbit can be lowered into the gas', () => {
     const { s, o, b } = inside('0/r18#0'); s.setTarget(o.id); s.setState(new WarpState(o.id, false));

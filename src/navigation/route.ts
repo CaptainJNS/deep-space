@@ -5,7 +5,8 @@ import { relKm, type Loc } from '../space/frames';
 import type { Catalog, Query } from '../universe/catalog';
 import type { Obj } from '../universe/types';
 
-export const MAX_STOPS = 10;
+/** Stops of a route put together by hand, and of one found by the search. */
+export const MAX_STOPS = 30, FOUND_STOPS = 10;
 
 /** An ordered list of stops with progress. */
 export class Route {
@@ -14,7 +15,23 @@ export class Route {
   get current(): string | null { return this.stops[this.index] ?? null; }
   get done() { return this.stops.length > 0 && this.index >= this.stops.length; }
   set(stops: string[]) { this.stops = stops.slice(0, MAX_STOPS); this.index = 0; }
-  add(id: string) { if (this.stops.length < MAX_STOPS && !this.stops.includes(id)) this.stops.push(id); }
+  /** Stops that are still ahead, the current one included. */
+  has(id: string) { return this.stops.indexOf(id, this.index) >= 0; }
+  /** Puts a stop at the end. False when there is no room. One already passed may be visited again. */
+  add(id: string): boolean {
+    if (this.has(id)) return true;
+    this.forget(id); if (!this.room()) return false;
+    this.stops.push(id); return true;
+  }
+  /** Puts a stop before all others that are ahead. When there is no room the last one gives way. */
+  aim(id: string) {
+    if (this.current === id) return;
+    this.forget(id); if (!this.room()) this.stops.pop();
+    this.stops.splice(this.index, 0, id);
+  }
+  private forget(id: string) { const i = this.stops.indexOf(id); if (i >= 0) this.remove(i); }
+  /** Passed stops are dropped first. */
+  private room() { while (this.stops.length >= MAX_STOPS && this.index > 0) this.remove(0); return this.stops.length < MAX_STOPS; }
   remove(i: number) {
     this.stops.splice(i, 1);
     if (i < this.index) this.index--;
@@ -87,7 +104,7 @@ export function orderStops(cat: Catalog, from: Loc, list: Obj[], t: number): Obj
 export function findRoutes(sim: Sim, q: Query, skipVisited: boolean): RouteOption[] {
   const { cat, t } = sim;
   const here = sim.loc.sys && sim.loc.body ? `${sim.loc.sys}#${sim.loc.body}` : '';
-  const list = cat.nearest(q, sim.loc, t, MAX_STOPS, (id) => id === here || (skipVisited && sim.visited.has(id)));
+  const list = cat.nearest(q, sim.loc, t, FOUND_STOPS, (id) => id === here || (skipVisited && sim.visited.has(id)));
   const mk = (kind: RouteOption['kind'], n: number): RouteOption => {
     const stops = orderStops(cat, sim.loc, list.slice(0, n), t);
     const { km, seconds } = describeStops(cat, sim.loc, stops, t, sim.scale, true);

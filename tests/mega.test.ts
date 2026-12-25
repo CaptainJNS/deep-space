@@ -5,7 +5,7 @@ import { hash } from '../src/core/rng';
 import { NO_INPUT, Sim } from '../src/flight/sim';
 import { Catalog } from '../src/universe/catalog';
 import { getGalaxy } from '../src/universe/galaxies';
-import { debrisNear, megaDistance, megaModel, megaParams, megaSpin, MARGIN } from '../src/universe/mega';
+import { debrisNear, megaDistance, megaModel, megaParams, megaSpin, SKIN } from '../src/universe/mega';
 import { partDistance } from '../src/universe/solids';
 import { starsNear } from '../src/universe/stars';
 import { MEGA_TYPES, type Body, type MegaState, type MegaType } from '../src/universe/types';
@@ -38,7 +38,7 @@ describe('megastructures', () => {
       for (let k = 0; k < n; k += Math.max(1, Math.floor(n / 1500))) {
         const [i, j, l] = [m.index[k * 3], m.index[k * 3 + 1], m.index[k * 3 + 2]], c = [0, 1, 2].map((q) => (at(i)[q] + at(j)[q] + at(l)[q]) / 3) as V3, g = model.groups[m.info[i * 4]];
         expect(len(c), name).toBeLessThan(b.type === 'station' || b.type === 'gate' ? 1.28 : 1.135);
-        for (const p of [at(i), c]) { let d = Infinity; for (const o of g.parts) if (len(sub(o.bc, p)) < o.br + 0.02) d = Math.min(d, partDistance(o, p)); expect(d, `${name} ${p}`).toBeLessThan(0.0045); if (!g.ghost) expect(megaDistance(b, p, 0), name).toBeLessThan(-MARGIN * 0.6); }
+        for (const p of [at(i), c]) { let d = Infinity; for (const o of g.parts) if (len(sub(o.bc, p)) < o.br + 0.02) d = Math.min(d, partDistance(o, p)); expect(d, `${name} ${p}`).toBeLessThan(0.0045); if (!g.ghost) expect(megaDistance(b, p, 0), name).toBeLessThan(-SKIN * 0.1); }
         // Normals and winding agree, so that the lit side is the visible one.
         const face = cross(sub(at(j), at(i)), sub(at(l), at(i))), nn: V3 = [m.nor[i * 3], m.nor[i * 3 + 1], m.nor[i * 3 + 2]];
         if (len(face) > 1e-12) expect(dot(norm(face), nn), `${name} winding`).toBeGreaterThan(0.2);
@@ -64,7 +64,7 @@ describe('megastructures', () => {
         tested++;
         const list = grid.get(p.map(cell).join()) ?? []; let best = Infinity;
         for (const k of list) best = Math.min(best, triangle(p, at(m.index[k * 3]), at(m.index[k * 3 + 1]), at(m.index[k * 3 + 2])));
-        expect(best, `${name} stops at ${p}`).toBeLessThan(MARGIN * 1.9);
+        expect(best, `${name} stops at ${p}`).toBeLessThan(SKIN * 2.6);
       }
       expect(tested, name).toBeGreaterThan(20);
     }, 1);

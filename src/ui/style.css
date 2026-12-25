@@ -124,7 +124,7 @@ textarea { height: 92px; resize: vertical; font: 12px/1.4 ui-monospace, "SF Mono
 .opt > div { min-width: 0; } .opt b { font-weight: 500; } .opt small { display: block; color: var(--soft); font-size: 13px; overflow-wrap: anywhere; }
 .stop { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
 .stop.past { opacity: .5; } .stop.now b { color: var(--amber); } .stop b { font-weight: 500; } .stop small { display: block; color: var(--soft); font-size: 12.5px; }
-.stop .btns { display: flex; gap: 3px; }
+.stop .btns { display: flex; gap: 3px; } .opt .btns, .entry .btns { display: flex; flex-direction: column; gap: 5px; flex: none; }
 .entry { padding: 11px 0; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .entry b { font-weight: 500; } .entry small { display: block; color: var(--soft); font-size: 13px; } .entry p { margin-top: 4px; }
 .entry.find b { color: var(--amber); }

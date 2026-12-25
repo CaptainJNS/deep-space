@@ -19,8 +19,10 @@ export const megaSpin = (p: MegaParams) => (p.state === 'intact' ? TAU / (p.turn
 
 /** Materials, see the shader in bodies/mega.ts. */
 export const M = { hull: 0, panel: 1, rib: 2, land: 3, mirror: 4, strip: 5, scaffold: 6, nozzle: 7, city: 8, node: 9, burnt: 10 } as const;
-/** The approach boundary runs this far from every solid surface, in radii. Everything that only moves for show fits below it. */
+/** Everything that only moves for show stays this close to the solid surfaces, in radii. */
 export const MARGIN = 0.014;
+/** The approach boundary runs this far from every solid surface: just above the bulges of the picture, so every opening that looks passable is. */
+export const SKIN = 0.005;
 export const SWARM_PANEL = 0.024;
 
 /** Parts that turn together around an axis of the structure. `ghost`: small carriages that never leave the margin, not solid. */
@@ -551,7 +553,7 @@ const local = (b: Body, rel: V3): V3 => mul(qRot(qConj(b.axis), rel), 1 / b.radi
 export function megaDistance(b: Body, rel: V3, t: number): number {
   const p = local(b, rel); let d = 9;
   for (const g of megaModel(b).groups) if (!g.ghost) d = treeDistance(g.tree, b.spin ? qRot(qAxis(g.axis, -groupAngle(b, g, t)), p) : p, d);
-  return (d - MARGIN) * b.radius;
+  return (d - SKIN) * b.radius;
 }
 
 /** Place and rotation of a piece of debris in the frame of the structure. */

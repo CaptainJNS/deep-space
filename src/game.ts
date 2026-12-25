@@ -1,5 +1,6 @@
 import { add, clamp, dot, len, mul, norm, qAxis, qFwd, qMul, qNorm, qRot, smooth, sub, type Quat, type V3 } from './core/math';
 import { Autopilot } from './autopilot/autopilot';
+import { Course } from './navigation/course';
 import { GameAudio } from './audio/audio';
 import type { Situation } from './audio/situation';
 import { hashStr } from './core/rng';
@@ -52,6 +53,8 @@ export class Game implements Progress {
   readonly sim = new Sim(new Catalog());
   readonly route = new Route();
   readonly autopilot = new Autopilot(this.sim, this.route);
+  /** Target and route together. Everything that changes either of them goes through it. */
+  readonly course = new Course(this.sim, this.route);
   journal: Progress['journal'] = [];
   readonly saves: SaveManager;
   readonly audio = new GameAudio();
@@ -346,6 +349,7 @@ export class Game implements Progress {
     switch (a) {
       case 'lock': this.lock(); break;
       case 'pick': this.lock(false); break;
+      case 'stop': { const o = this.aim(0.05); if (o) this.addStop(o.id); else { ui.toast(t('msg.noTarget')); audio.cue('error'); } break; }
       case 'unlock': if (sim.target) this.unlock(); break;
       case 'orbit': {
         if (sim.state instanceof TunnelState) break;
@@ -368,11 +372,19 @@ export class Game implements Progress {
     this.ui.refreshPanels();
   }
   setTarget(id: string | null) {
-    this.sim.setTarget(id);
+    if (id) this.course.aim(id); else this.course.release();
     const o = this.sim.targetObj();
     this.renderer.preload(o ? this.sim.cat.resolve(o.id) : null);
     if (o) this.audio.cue('target');
     this.ui.hint();
+  }
+  /** Adds a stop to the end of the route. */
+  addStop(id: string) {
+    const o = this.sim.cat.lookup(id); if (!o) return;
+    const known = this.route.has(id);
+    if (!this.course.add(id)) { this.ui.toast(t('route.full')); this.audio.cue('error'); return; }
+    this.ui.toast(t(known ? 'msg.stopKnown' : 'msg.stopAdded', { name: objName(o.name), n: this.route.stops.indexOf(id) - this.route.index + 1 }));
+    this.audio.cue('click'); this.ui.hint();
   }
   /** F also drops the lock when used again; the mouse has a separate button for that. */
   private lock(toggle = true) {
@@ -381,7 +393,7 @@ export class Game implements Progress {
     else if (toggle && this.sim.target) this.unlock();
     else if (!o) { this.ui.toast(t('msg.noTarget')); this.audio.cue('error'); }
   }
-  private unlock() { this.sim.setTarget(null); this.ui.toast(t('msg.targetOff')); }
+  private unlock() { this.course.release(); this.ui.toast(t('msg.targetOff')); }
   /** What O should circle: the target, or the nearest object. */
   private orbitCandidate(): string | null {
     const { sim } = this;
@@ -465,6 +477,8 @@ export class Game implements Progress {
       this.rig.look(dt, free ? input : NO_INPUT);
       const active = free ? { ...input, look: this.rig.q } : NO_INPUT;
       if (active.warp && !this.lastWarp && !this.autopilot.active && (sim.state.id === 'cruise' || sim.state.id === 'orbit')) {
+        // Without a target the way leads to the next stop; from a stop that has been reached, to the one after it.
+        if (!sim.target) this.course.follow(); else if (this.course.there) this.course.next();
         const here = sim.state instanceof OrbitState && sim.state.settled && sim.state.target === sim.target;
         if (here) this.ui.toast(t('msg.targetReached'));
         else if (sim.targetObj()) { sim.setState(new WarpState(sim.target!, false)); this.audio.cue('warpIn'); this.ui.hint(); }
@@ -473,7 +487,7 @@ export class Game implements Progress {
       this.lastWarp = active.warp;
       const before = sim.state.id;
       this.autopilot.update(active);
-      sim.step(dt, active);
+      sim.step(dt, active); this.course.update();
       if (before === 'warp' && sim.state.id === 'cruise') this.audio.cue('warpOut');
       const blow = sim.director.blow(); if (blow) { this.rumble = Math.max(this.rumble, blow); this.audio.cue('blast', blow); }
       this.boosting = active.boost && active.thrust;

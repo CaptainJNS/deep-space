@@ -6,8 +6,8 @@ import type { CameraPose } from './renderer';
 /** Frame of an orbit from which the player looks around: along the orbit and down at the object. */
 const orbitBase = (o: OrbitState): Quat => qLook(norm(add(mul(cross(o.n, o.u), 0.72), mul(o.u, -0.70))), o.u);
 
-/** Place of the camera behind the ship, ship lengths: a little above and to the left, so that the ship stands at the lower right and leaves the middle of the screen to what lies ahead. */
-export const SEAT: V3 = [-0.36, 0.45, 1.72];
+/** Place of the camera behind the ship, ship lengths: a little above and exactly behind, so that the ship stands below the middle of the screen. */
+export const SEAT: V3 = [0, 0.45, 1.72];
 /** Camera circling the ship. In flight the mouse turns only the camera; the ship follows it on thrust. */
 export class CameraRig {
   q: Quat = [0, 0, 0, 1];
@@ -62,7 +62,7 @@ export class CameraRig {
     this.dist += ((orbit ? 1.06 : 1) - this.dist) * damp(2, dt);
     this.fov += (60 + 17 * warp - this.fov) * damp(2.5, dt);
     // In a warp the ship moves closer to the line of flight.
-    const d = this.dist, off: V3 = qRot(this.q, [SEAT[0] * d * (1 - 0.45 * this.pull), SEAT[1] * d, SEAT[2] * d + 0.35 * this.pull]);
+    const d = this.dist, off: V3 = qRot(this.q, [SEAT[0] * d, SEAT[1] * d, SEAT[2] * d + 0.35 * this.pull]);
     return { q: this.q, off, shipQ: sim.q, fov: this.fov };
   }
 }

@@ -11,14 +11,18 @@ export const DISCOVERY_RATE = 1 / 20;
 const WORMHOLE_SHARE = 0.4;
 const DAY = 86400;
 const G_KM = 6.674e-20;
-/** Closest approach to a black hole in units of its radius: just inside the inner edge of the disk. */
-export const HOLE_BOUNDARY = 2.6;
+/**
+ * Two distances around every body. `clearance` is a wide one: orbits of planets are laid out by it and the computer
+ * steers around it; it must never change, or worlds would move. `boundary` is where the ship is really stopped:
+ * right above what is seen. Below: boundaries in radii of the body.
+ */
+export const HULL = { hole: 1.8, neutron: 2.2, whiteDwarf: 1.35, star: 1.22, giant: 1.018, solid: 1.01, comet: 1.25 };
 
 const planetMass = (r: number, giant: boolean) => 5.97e24 * (giant ? Math.pow(r / 71000, 2.2) * 317 : Math.pow(r / R_EARTH, 3.2));
 
 const isGiant = (k: PlanetType) => k === 'gasGiant' || k === 'iceGiant';
 
-export function starBoundary(type: ObjType, radius: number, temp: number, disk: boolean): number {
+export function starClearance(type: ObjType, radius: number, temp: number, disk: boolean): number {
   if (type === 'blackHole' || type === 'quasar') return radius * (disk ? 16 : 7);
   if (type === 'neutron' || type === 'pulsar') return radius * 10;
   if (type === 'whiteDwarf') return radius * 3;
@@ -26,11 +30,10 @@ export function starBoundary(type: ObjType, radius: number, temp: number, disk: 
 }
 
 export function makeStarBody(sysId: string, key: string, name: string, type: ObjType, temp: number, lum: number, radKm: number, seed: number, disk: boolean, orbit: Orbit | null): Body {
-  const clearance = starBoundary(type, radKm, temp, disk);
+  const clearance = starClearance(type, radKm, temp, disk);
   const hole = type === 'blackHole' || type === 'quasar';
-  // The ship may enter the disk of a black hole; planets still keep the distance they had before that.
-  const boundary = hole ? radKm * HOLE_BOUNDARY : clearance;
   const compact = type === 'neutron' || type === 'pulsar';
+  const boundary = radKm * (hole ? HULL.hole : compact ? HULL.neutron : type === 'whiteDwarf' ? HULL.whiteDwarf : HULL.star);
   const r = new Rng(hash(seed, 41));
   const star: StarParams = { temp, lum, type };
   const h: HoleParams | undefined = hole ? { disk, rs: radKm, diskIn: 3, diskOut: 13, jet: type === 'quasar' } : undefined;
@@ -107,8 +110,8 @@ function planetParams(kind: PlanetType, r: Rng, tempK: number, radius: number, l
 }
 
 export function planetBoundary(radius: number, p: PlanetParams) {
-  const boundary = radius * Math.max(isGiant(p.kind) ? 1.045 : 1.028, 1 + (p.atm?.h ?? 0) * 1.45);
-  return { boundary, clearance: boundary };
+  const giant = isGiant(p.kind);
+  return { boundary: radius * (giant ? HULL.giant : HULL.solid), clearance: radius * Math.max(giant ? 1.045 : 1.028, 1 + (p.atm?.h ?? 0) * 1.45) };
 }
 
 function planetBody(sysId: string, key: string, name: string, parent: string | null, kind: PlanetType, type: ObjType, radius: number, orbit: Orbit | null, r: Rng, tempK: number, opt: { look?: string; ring?: Ring; tilt?: number; day?: number } = {}): Body {
@@ -272,7 +275,7 @@ function beltBody(id: string, key: string, name: string, a: number, width: numbe
 }
 function cometBody(id: string, key: string, name: string, radius: number, orbit: Orbit, r: Rng): Body {
   return {
-    id: `${id}#${key}`, key, type: 'comet', name, parent: null, radius, boundary: radius * 1.6, clearance: radius * 1.6, arrive: 26000, mode: 'blocked', hidden: false, orbit,
+    id: `${id}#${key}`, key, type: 'comet', name, parent: null, radius, boundary: radius * HULL.comet, clearance: radius * 1.6, arrive: 26000, mode: 'blocked', hidden: false, orbit,
     axis: qAxis([1, 0, 0], r.range(0, 1)), spin: TAU / (0.5 * DAY), seed: r.seed(),
   };
 }
@@ -323,7 +326,9 @@ function addMorePlanets(bodies: Body[], id: string, star: StarRec, main: Body, n
   const count = Math.min(r.int(spec[0], spec[1]), spec[2] - planets.length);
   // Ranges of distance from the star that are already taken, with satellites and safety margins.
   const taken: [number, number][] = [[0, main.clearance * 2.3]];
-  const reach = (b: Body) => Math.max(b.boundary * 1.5, ...bodies.filter((x) => x.parent === b.key && x.orbit).map((x) => x.orbit!.a * (1 + x.orbit!.e) + Math.max(x.boundary, x.radius) * 1.5));
+  // The numbers of version 1.1: black holes counted by 2.6 radii.
+  const room = (b: Body) => (b.hole ? b.radius * 2.6 : b.clearance);
+  const reach = (b: Body) => Math.max(room(b) * 1.5, ...bodies.filter((x) => x.parent === b.key && x.orbit).map((x) => x.orbit!.a * (1 + x.orbit!.e) + Math.max(room(x), x.radius) * 1.5));
   for (const b of bodies) {
     if (b.belt) taken.push([b.belt.a - b.belt.width * 1.1, b.belt.a + b.belt.width * 1.1]);
     else if (b.parent || b.type === 'comet') continue;

@@ -103,6 +103,8 @@ export function apply(g: Game, d: SaveData): { relocated: boolean } {
   sim.setTarget(d.kind === 'full' ? d.target : null);
   const relocated = restorePlace(sim, d) || d.generator !== GENERATOR_VERSION;
   if (!relocated) sim.speed = Math.min(d.speed, sim.cruiseCap(false));
+  // Saves of earlier versions could have a target apart from the route.
+  if (d.kind === 'full' && sim.target && g.route.current !== sim.target && !(g.route.done && g.route.stops.at(-1) === sim.target)) g.route.aim(sim.target);
   if (d.kind === 'full' && !relocated) {
     if (d.orbit && cat.lookup(d.orbit.id)) {
       const n = len(d.orbit.n) > 0.5 ? norm(d.orbit.n) : ([0, 1, 0] as const);
