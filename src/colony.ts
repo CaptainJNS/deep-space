@@ -21,6 +21,8 @@ import type { SurveyView } from './bodies/survey';
 import { questIcon } from './ui/colony/icons';
 import { cr, questTitle, verdict } from './ui/colony/words';
 
+/** Seconds of play in which the nearest deadline is heard, and of the hymn for a new colony. */
+const HASTE = 90, HYMN = 36;
 const THEMES: Record<string, Kind> = { pirates: 'fightPirates', ai: 'fightAi', hostile: 'fightHostile', aliens: 'fightAliens' };
 /** Colonization as the player meets it: keys, messages, sounds, the camera and the music. The rules themselves live in src/career and know nothing of this. */
 export class ColonyMode {
@@ -31,6 +33,8 @@ export class ColonyMode {
   /** Time left to read a verdict before the autopilot goes on, s. */
   private read = 0;
   private seed = 0; private alarm = 0; private pressed = false;
+  /** Until when the hymn of a new colony is played, ms. */
+  private hymn = 0;
   constructor(private g: Game) {
     const { sim, route } = g, career = this.career = new Career(sim, route), x = this.x = new Colonization(career), e = career.events;
     x.quests.aim = (id) => g.setTarget(id, false);
@@ -59,12 +63,12 @@ export class ColonyMode {
       if (what === 'ready') {
         const v = isScan(q.kind) ? verdict(q) : null, to = t('col.q.report', { to: this.name(q.to) }); this.read = SURVEY.read; this.cue('scanDone');
         g.ui.tell(v ? { icon: questIcon(q.kind), head: title, title: v.head, text: v.text, foot: `${to} · ${sum}${v.found && q.bonus ? ` (${t('col.q.bonus')})` : ''}`, good: v.found } : { icon: questIcon(q.kind), head: title, title: t('col.q.half'), text: to, foot: sum });
-      } else if (what === 'done') { if (!x.docked && g.sim.state.id !== 'dock') { g.ui.track.end(q, `+${sum}`); g.ui.tell({ icon: questIcon(q.kind), head: t('col.q.doneHead'), title, text: t('col.q.paid', { sum }), good: true }); this.cue('arrive'); } }
-      else if (what === 'failed') { g.ui.track.end(q, t('col.q.failedNote'), true); g.ui.toast(t('col.q.failed', { title }), { ms: 8000, important: true }); this.cue('error'); }
+      } else if (what === 'done') { if (!x.docked && g.sim.state.id !== 'dock') { g.ui.track.end(q, `+${sum}`); g.ui.tell({ icon: questIcon(q.kind), head: t('col.q.doneHead'), title, text: t('col.q.paid', { sum }), good: true }); } g.audio.outcome('won'); }
+      else if (what === 'failed') { g.ui.track.end(q, t('col.q.failedNote'), true); g.ui.toast(t('col.q.failed', { title }), { ms: 8000, important: true }); g.audio.outcome('lost'); }
       else if (what === 'late') { g.ui.toast(t('col.q.late', { title }), { ms: 8000, important: true }); this.cue('notice'); } else if (what === 'step') this.cue('scan');
       g.ui.refreshPanels();
     });
-    e.on('colony', ({ id, what }) => { if (what === 'raided') return; const name = this.name(id); g.ui.toast(t(`col.now.${what}` as Key, { name }), { ms: 8000, cls: what === 'grown' || what === 'founded' ? 'find' : '', important: true }); g.ui.refreshPanels(); });
+    e.on('colony', ({ id, what }) => { if (what === 'raided') return; if (what === 'founded' && g.mode === 'play') { this.hymn = performance.now() + HYMN * 1000; g.audio.outcome('founded'); } const name = this.name(id); g.ui.toast(t(`col.now.${what}` as Key, { name }), { ms: 8000, cls: what === 'grown' || what === 'founded' ? 'find' : '', important: true }); g.ui.refreshPanels(); });
     e.on('ship', () => { this.dress(); g.ui.refreshPanels(); });
     e.on('dare', () => { g.ui.toast(t('col.dared'), { ms: 5000 }); });
     e.on('note', ({ key, vars, cue }) => { if (key === 'col.courier') g.autopilot.stop(); g.ui.toast(t(key as Key, vars), { ms: 6500 }); if (cue) this.cue(cue); });
@@ -82,7 +86,7 @@ export class ColonyMode {
     map.echoes = on ? () => (x.antenna.on && x.antenna.turning <= 0 ? x.antenna.fixes().filter((f) => f.stage !== 'orbit').sort((a, b) => b.power - a.power).filter((_f, i, all) => i < 4 || i >= all.length - 2).map((f) => ({ rel: f.rel, spread: f.spread, power: f.power })) : []) : null;
   }
   /** After a load or a new game: nothing of the earlier flight is left. */
-  again() { this.dark = 0; this.bill = null; this.pressed = false; this.x.loading = null; this.x.finished = []; if (this.x.antenna.on) this.x.antenna.toggle(); this.x.fight.stopAll(); this.g.ui?.blackout(false); this.worn = ''; this.dress(); }
+  again() { this.dark = 0; this.hymn = 0; this.bill = null; this.pressed = false; this.x.loading = null; this.x.finished = []; if (this.x.antenna.on) this.x.antenna.toggle(); this.x.fight.stopAll(); this.g.ui?.blackout(false); this.worn = ''; this.dress(); }
   /** A game saved in a dock goes on in the dock. */
   wake() { const y = this.on ? this.career.station() : null; if (y && y.d < y.body.boundary * 0.95 && this.g.sim.state.id !== 'dock') { this.x.moor(y.c.id); this.g.rig.snap(this.g.sim); } }
   setDifficulty(d: 'easy' | 'normal' | 'none') { this.career.s.difficulty = d; if (d === 'none') this.x.fight.stopAll(); }
@@ -166,6 +170,9 @@ export class ColonyMode {
   situation(s: Situation): Situation {
     const { x, g } = this; if (!this.on) return s;
     if (x.fight.on) { const c = this.career; return { ...s, kind: THEMES[x.fight.side], seed: this.seed, near: 1, size: 1, second: 'void', share: 0, landing: null, signal: null, danger: clamp(1 - c.ship.hull / c.traits.hull) * 0.8 }; }
+    if (performance.now() < this.hymn) return { ...s, kind: 'founding', seed: 0, near: 1, size: 1, second: 'void', share: 0, landing: null, signal: null };
+    // The clock stands still at a station, and a quest that is late has nothing to hurry for.
+    const left = x.docked ? [] : this.career.s.quests.map((q) => q.due - g.sim.playTime).filter((d) => d > 0), haste = left.length ? clamp(1 - Math.min(...left) / HASTE) : 0; s = { ...s, haste };
     const h = x.antenna.on && !x.antenna.turning ? x.antenna.heard(g.rig.q) : null; if (!h) return s; const { rel } = h.fix, voice = ({ mega: 'builders', life: 'life', exoplanets: 'exoplanets', minerals: 'minerals' } as const)[x.antenna.band];
     return { ...s, signal: { level: h.level, pan: clamp(dot(rel, qRight(g.rig.q)) / Math.max(len(rel), 1e-9), -1, 1), voice } };
   }
