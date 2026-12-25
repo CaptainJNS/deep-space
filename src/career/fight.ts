@@ -28,9 +28,10 @@ export class Fight {
   lock: number | null = null; weapon: Weapon = 'laser'; energy = 1; aiming = 0; most: number = COMBAT.most;
   /** Installed by the game. */
   onEvent: (e: FightEvent, near?: number) => void = () => {};
+  private turn = new Set<number>(); private get rank() { return this.quest?.rank ?? Math.min(2, this.c.rank); }
   private r = new Rng(1); private n = 1; private pause = 0; private fired = 0; private value = 0; private away = 0; private arrivals = ''; private quietUntil = 0;
   constructor(private c: Career, private quests: Quests, private haul: Haul) {
-    c.rooms.push(() => (this.on ? Math.max(2.6, this.nearest()) : Infinity)); c.onTow.push(() => { this.quietUntil = c.sim.playTime + 300; this.end(); }); quests.onEnd.push((q) => { if (q === this.quest && this.on) this.end(); });
+    c.rooms.push(() => (this.on ? Math.max(2.6, Math.min(this.nearest(), this.foes.length ? Infinity : 4)) : Infinity)); c.onTow.push(() => { this.quietUntil = c.sim.playTime + 300; this.end(); }); quests.onEnd.push((q) => { if (q === this.quest && this.on) this.end(); });
   }
   get foes() { return this.units.filter((u) => u.side !== 'civil'); }
   get convoy() { return this.units.filter((u) => u.kind === 'hauler'); }
@@ -45,17 +46,17 @@ export class Fight {
     this.on = true; this.c.fighting = true; this.side = side; this.waves = waves; this.wave = 0; this.quest = quest; this.units = []; this.shots = []; this.flashes = []; this.lock = null; this.pause = 2.5; this.away = 0; this.guarded = 1; this.value = 0; this.energy = 1;
     this.r = new Rng(hash(quest?.seed ?? 0, Math.round(this.c.sim.playTime), 61)); const { sim } = this.c, f = sim.fwd;
     if (quest?.kind === 'escort') for (let i = 0; i < 3; i++) { const v = mul(norm(add(f, mul(this.r.dir(), 0.2))), 0.16); this.add('hauler', 'civil', add(mul(f, 2.2 + i * 0.7), mul(this.side_(f), (i - 1) * 0.7)), i ? this.units[0].v : v); }
-    if (quest?.kind === 'destroy') { const at = add(mul(f, 24), mul(this.r.dir(), 3)); this.add('base', side, at); for (let i = 0; i < 2 + Math.min(2, quest.rank); i++) this.add('turret', side, add(at, mul(this.r.dir(), 2.4))); }
+    if (quest?.kind === 'destroy') { const at = add(mul(f, 24), mul(this.r.dir(), 3)); this.add('base', side, at); for (let i = 0; i < 2 + Math.floor(quest.rank / 3); i++) this.add('turret', side, add(at, mul(this.r.dir(), 2.4))); }
     if (quest?.kind === 'defense' || (quest?.union && this.c.s.attitude[quest.union] > 30)) this.add('interceptor', 'civil', mul(this.r.dir(), 1.5));
     this.onEvent('wave');
   }
   private side_(f: V3): V3 { return norm(cross(f, [0, 1, 0]), perp(f)); }
   private add(kind: Unit['kind'], side: Side, p: V3, v: V3 = [0, 0, 0]): Unit {
-    const e = kind === 'hauler' ? { shield: 60, hull: 160, size: 0.22 } : COMBAT.enemies[kind], easy = this.c.s.difficulty === 'easy' && side !== 'civil' ? 0.7 : 1, k = side === 'aliens' ? 1.6 : side === 'hostile' ? 1.2 : 1, grow = side === 'civil' ? 1.4 : 1 + (this.quest?.rank ?? Math.min(3, this.c.rank)) * 0.12, full = { shield: e.shield * k * grow * easy, hull: e.hull * k * grow * easy };
+    const e = kind === 'hauler' ? { shield: 60, hull: 160, size: 0.22 } : COMBAT.enemies[kind], easy = this.c.s.difficulty === 'easy' && side !== 'civil' ? 0.7 : 1, k = side === 'aliens' ? 1.6 : side === 'hostile' ? 1.2 : 1, grow = side === 'civil' ? 1.4 : 1 + this.rank * 0.08, full = { shield: e.shield * k * grow * easy, hull: e.hull * k * grow * easy };
     const u: Unit = { id: this.n++, kind, side, seed: this.r.seed(), size: e.size, p, v, q: qLook(norm(mul(p, -1)), [0, 1, 0]), shield: full.shield, hull: full.hull, full, mood: kind === 'hauler' || kind === 'turret' || kind === 'base' ? 'hold' : 'attack', wait: 0, cool: this.r.range(0.5, 2), hit: 0, aside: this.r.dir(), prey: null, power: 0.8 }; if (kind === 'hauler') u.q = qLook(norm(v, [0, 0, -1]), [0, 1, 0]); this.units.push(u); return u;
   }
   private spawn() {
-    const rank = this.quest?.rank ?? Math.min(2, this.c.rank), n = Math.min(this.most - this.foes.length, Math.round(1.6 + rank * 0.55 + this.wave * 0.7 + (this.quest?.risk ?? 0) * 0.3)), dir = this.quest?.kind === 'destroy' ? qFwd(this.c.sim.q) : this.r.dir(); this.wave++; this.waves--;
+    const { rank } = this, n = Math.min(this.most - this.foes.length, Math.round(1.5 + (rank * 0.45 + this.wave * 0.6 + (this.quest?.risk ?? 0) * 0.25) * (this.quest?.kind === 'destroy' ? 0.5 : 1))), dir = this.quest?.kind === 'destroy' ? qFwd(this.c.sim.q) : this.r.dir(); this.wave++; this.waves--;
     for (let i = 0; i < n; i++) { const heavy = (this.wave > 1 || rank > 2) && i === 0 && n > 2, kind: UnitKind = this.side === 'ai' && i === 0 && n > 2 ? 'node' : heavy ? 'heavy' : 'interceptor', u = this.add(kind, this.side, add(mul(dir, this.r.range(9, 13)), mul(this.r.dir(), 1.8))); if (this.convoy.length && this.r.chance(0.55)) u.prey = this.r.pick(this.convoy).id; }
     this.onEvent('wave');
   }
@@ -108,6 +109,8 @@ export class Fight {
     const { c } = this, { sim } = c, V = sim.velocity(), W = COMBAT.weapons; for (const f of this.flashes) if (f.kind === 'burst') f.p = sub(f.p, mul(V, dt));
     if (sim.state.id === 'warp' || sim.state.id === 'tunnel' || sim.state.id === 'dock') { this.escape(); return; } this.fired -= dt; this.energy = Math.min(1, this.energy + W.laser.recover * dt);
     const t = this.target, seen = t && angleBetween(t.p, qFwd(look)) < 0.32 && len(t.p) < W[this.weapon === 'torpedo' ? 'torpedo' : 'missile'].range; this.aiming = clamp(this.aiming + (seen ? dt / (this.weapon === 'torpedo' ? 2 : 1) : -dt * 2));
+    // Only a few of them attack the player at the same time, the rest wait for their turn.
+    this.turn = new Set(this.foes.filter((u) => u.prey === null).sort((a, b) => len(a.p) - len(b.p)).slice(0, COMBAT.atOnce + (this.rank > 3 ? 1 : 0)).map((u) => u.id));
     for (const u of this.units) this.move(u, dt, V); this.fly(dt, V);
     // A station and a convoy hold out only for so long.
     if (this.quest?.kind === 'defense') { this.guarded = Math.max(0, this.guarded - dt * 0.0016 * this.foes.length); if (!this.guarded) { this.lose(); return; } } if (this.quest?.kind === 'escort') { this.guarded = this.convoy.reduce((s, u) => s + (u.hull + u.shield) / (u.full.hull + u.full.shield), 0) / 3; if (!this.convoy.length) { this.lose(); return; } }
@@ -128,9 +131,9 @@ export class Fight {
       u.q = qTurnToward(u.q, want, E.turn * dt); const speed = E.speed * pace * (this.side === 'aliens' && u.side === 'aliens' ? 1.15 : 1), v = mul(f, speed * (0.55 + 0.45 * smooth(-0.2, 0.9, dot(f, want)))); u.v = mad(u.v, sub(v, u.v), 1 - Math.exp(-2.2 * dt)); u.power = pace > 1 ? 1 : 0.75;
       if (u.side === 'ai' && u.kind !== 'node') { const node = this.units.find((x) => x.kind === 'node'); if (node) u.shield = Math.min(u.full.shield, u.shield + dt * 4); }
     } else if (E) u.q = qTurnToward(u.q, norm(rel), 0.6 * dt);
-    u.p = add(u.p, mul(sub(u.v, V), dt)); if (!E || !prey || u.cool > 0 || d > 7 || u.mood === 'retreat' || u.mood === 'cover') return;
+    u.p = add(u.p, mul(sub(u.v, V), dt)); if (!E || !prey || u.cool > 0 || d > 7 || u.mood === 'retreat' || u.mood === 'cover' || (prey.id === null && !this.turn.has(u.id))) return;
     const aim = add(rel, mul(sub(prey.v, u.v), d / SHOT)), off = angleBetween(qFwd(u.q), aim); if (off > (E.speed ? 0.22 : 1.2)) return; u.cool = E.every * this.r.range(0.8, 1.6);
-    const spread = 0.012 + (this.c.s.difficulty === 'easy' ? 0.02 : 0), dir = norm(add(norm(aim), mul(this.r.dir(), spread))), harm = E.harm * (u.side === 'aliens' ? 1.3 : 1) * (this.c.s.difficulty === 'easy' && u.side !== 'civil' ? COMBAT.easy : 1) * (1 + (this.quest?.rank ?? 0) * 0.06);
+    const spread = 0.03 + (this.c.s.difficulty === 'easy' ? 0.02 : 0), dir = norm(add(norm(aim), mul(this.r.dir(), spread))), harm = E.harm * (u.side === 'aliens' ? 1.3 : 1) * (this.c.s.difficulty === 'easy' && u.side !== 'civil' ? COMBAT.easy : 1) * (1 + this.rank * 0.05);
     this.shots.push({ kind: 'bolt', by: u.side, p: [...u.p], v: add(u.v, mul(dir, SHOT)), from: [...u.p], age: 0, life: 9 / SHOT, harm, prey: prey.id, trail: [] }); this.onEvent('enemyShot', len(u.p));
   }
   private preyOf(u: Unit): { id: number | null; p: V3; v: V3 } | null {
