@@ -3,6 +3,7 @@ import { add, clamp, damp, dot, len, mix, mul, norm, qAxis, qMul, qRot, smooth, 
 import { makeShield, SHIELD_SIZE } from '../bodies/fx';
 import { makeSimple } from '../bodies/simple';
 import { makeRocks } from '../bodies/small';
+import type { Craft, Flash } from '../space/craft';
 import type { Sim } from '../flight/sim';
 import { TunnelState } from '../flight/states';
 import { visitorPlan } from '../events/aliens';
@@ -15,6 +16,7 @@ import type { Obj } from '../universe/types';
 import type { Pool } from '../worker/pool';
 import { Background, type Front, type SkyCube, type Viewpoint } from './background';
 import { Assets, BodySet, setV, type Light, type Scenery } from './bodyset';
+import { CraftSet } from './craftset';
 import { quadMaterial, quadMesh, SHARED } from './glsl';
 import { allKinds, kindsOf, nebulaKind } from './kinds';
 import { drawParts, split } from './portions';
@@ -61,6 +63,10 @@ export class SpaceRenderer {
   private dust = makeDust(); private shield = makeShield(); 
   /** Nucleus of a giant comet, made when the first one appears. */
   private giant: ReturnType<typeof makeRocks> | null = null; private giantScene = new THREE.Scene();
+  /** Stations, ships, cargo and shots to draw, relative to the ship. Null: there are none, as in Exploration. */
+  things: { list: Craft[]; flashes: Flash[] } | null = null;
+  /** Made when the first of them appears. */
+  craft: CraftSet | null = null;
   private skyHere: SkyCube | null = null; private skyFar: SkyCube | null = null; private skyFarId = '';
   private skyHereKey = '';
   private blackCube: THREE.CubeTexture;
@@ -117,7 +123,7 @@ export class SpaceRenderer {
   preparePreset(name: PresetName) {
     this.presetName = name; this.preset = PRESETS[name]; this.scale = 1; this.vram.budget = megabytes(this.preset.memory);
     for (const t of [this.rt, this.shipRT, this.edged]) t?.dispose(); this.rt = this.makeTarget(0); this.shipRT = this.makeTarget(this.preset.msaa); this.edged = null; this.vram.drop('edges');
-    this.bg.setPreset(this.preset); this.assets.preset = this.preset;
+    this.bg.setPreset(this.preset); this.assets.preset = this.preset; this.craft?.setPreset(this.preset);
     if (this.rocks.detail !== this.preset.rock) { this.near.remove(...this.rocks.meshes); this.rocks.dispose(); this.rocks = makeRocks(undefined, this.preset.rock); this.near.add(...this.rocks.meshes); }
     this.clean();
   }
@@ -255,7 +261,9 @@ export class SpaceRenderer {
     }
     const near = rocks.length > 0 && at.speed < ROCK_SPEED && this.shaders.ready(this.rocks.meshes[0]);
     this.near.visible = near;
-    const target = this.canvasFor(near || !!huge || this.here.edges, dt);
+    // In a tunnel only the docked cargo is seen, in the light of the tunnel.
+    const crafts = this.placeThings(camKm, dt, time) && !tunnel;
+    const target = this.canvasFor(near || !!huge || this.here.edges || (crafts && this.craft!.solid), dt);
     this.bg.render(c, target, v, this.h / 900, at.loc.sys ? 0 : sim.speed / KM_PER_LY);
     drawParts(gl, this.here.scene, c, target, split(this.here.load));
     if (near) {
@@ -272,6 +280,7 @@ export class SpaceRenderer {
         this.giant.update([{ p: rel, r: 40, seed: 0, axis: [0.3, 0.9, 0.2], spin: 0.012 }], [0, 0, 0], time); gl.clearDepth(); gl.render(this.giantScene, c);
       }
     }
+    if (crafts) { gl.clearDepth(); gl.render(this.craft!.scene, c); }
     if (tunnel) {
       // The walls lie over the place where the ship will come out; at the end nothing is left of them.
       this.exitShown = tunnel.to; this.exitView = v;
@@ -285,6 +294,13 @@ export class SpaceRenderer {
     this.effects(sim, at, dt);
     this.post.render(target);
     this.shaders.work();
+  }
+  /** Puts stations, ships and shots in their places. They are lit like the ship was a frame ago: shade and light of the nearest planet are the same. */
+  private placeThings(cam: V3, dt: number, time: number): boolean {
+    if (!this.things) { if (this.craft) { this.craft.carried.visible = false; this.craft.bounds = []; } return false; }
+    const u = this.ship.uniforms, v = (x: THREE.Vector3): V3 => [x.x, x.y, x.z]; if (!this.craft) { this.craft = new CraftSet(this.shaders, this.preset, this.vram); this.front.add(this.craft.carried); }
+    this.craft.update(this.things.list, this.things.flashes, { cam, sun: this.light.dir, sunCol: v(u.uSunCol.value), fill: v(u.uFill.value), fillDir: v(u.uFillDir.value), sky: v(u.uSkyCol.value), time, dt });
+    return this.craft.scene.visible;
   }
   private canvasFor(edges: boolean, dt: number): THREE.WebGLRenderTarget {
     if (!edges || !this.preset.msaa) { this.plain += dt; if (this.edged && this.plain > 8) { this.edged.dispose(); this.edged = null; this.vram.drop('edges'); } return this.rt; }
@@ -336,7 +352,9 @@ export class SpaceRenderer {
   /** Draws the ship into a picture of its own. Only the part of the screen it covers is computed. */
   private sharpShip(visible: boolean, dt: number) {
     const u = this.post.ship; u.uShipOn.value = visible ? 1 : 0; if (!visible) return;
-    const { gl, camera: c } = this, box = this.ship.reach(this.warpFx, shellOf(this.shield.group)), g = this.ship.group, th = Math.tan((c.fov * Math.PI) / 360), inv = c.quaternion.clone().invert(), p = new THREE.Vector3();
+    // Docked cargo belongs to the same picture and makes it larger.
+    const load = this.craft; if (load?.bounds.length) { load.carried.position.copy(this.ship.group.position); load.carried.quaternion.copy(this.ship.group.quaternion); }
+    const { gl, camera: c } = this, box = [...this.ship.reach(this.warpFx, shellOf(this.shield.group)), ...(load?.bounds ?? [])], g = this.ship.group, th = Math.tan((c.fov * Math.PI) / 360), inv = c.quaternion.clone().invert(), p = new THREE.Vector3();
     let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
     for (const b of box) {
       p.set(b[0], b[1], b[2]).applyQuaternion(g.quaternion).add(g.position).applyQuaternion(inv);

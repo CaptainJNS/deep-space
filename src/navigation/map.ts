@@ -12,11 +12,12 @@ import type { MapNodeData } from '../worker/protocol';
 import type { Pool } from '../worker/pool';
 import type { Route } from './route';
 
-export type Category = 'stars' | 'compact' | 'planets' | 'deep' | 'galaxies' | 'finds';
-export const CATEGORIES: Category[] = ['stars', 'compact', 'planets', 'deep', 'galaxies', 'finds'];
+export type Category = 'colonies' | 'stars' | 'compact' | 'planets' | 'deep' | 'galaxies' | 'finds';
+export const CATEGORIES: Category[] = ['colonies', 'stars', 'compact', 'planets', 'deep', 'galaxies', 'finds'];
 const has = (l: readonly string[], t: string) => l.includes(t);
 export function categoryOf(t: string): Category {
   if (t === 'galaxy') return 'galaxies';
+  if (t === 'port') return 'colonies';
   if (t === 'wormhole' || t === 'rogue' || has(MEGA_TYPES, t)) return 'finds';
   if (has(COMPACT_TYPES, t)) return 'compact';
   if (has(PLANET_TYPES, t) || has(SMALL_TYPES, t)) return 'planets';
@@ -27,7 +28,7 @@ const COLORS: Partial<Record<ObjType, V3>> = {
   neutron: [0.6, 0.8, 1], pulsar: [0.45, 0.85, 1], blackHole: [1, 0.55, 0.2], quasar: [0.8, 0.9, 1], nebula: [1, 0.45, 0.62], planetaryNebula: [0.4, 0.95, 0.85], remnant: [0.95, 0.6, 0.9],
   cluster: [0.7, 0.85, 1], globular: [1, 0.85, 0.6], galaxy: [0.86, 0.85, 1], gasGiant: [0.95, 0.75, 0.5], iceGiant: [0.5, 0.8, 1], earthlike: [0.4, 0.9, 0.6], ocean: [0.35, 0.7, 1], ice: [0.8, 0.92, 1], lava: [1, 0.4, 0.2], desert: [0.95, 0.68, 0.4], rocky: [0.72, 0.68, 0.64], moon: [0.6, 0.6, 0.62], comet: [0.6, 1, 0.85], belt: [0.7, 0.62, 0.5],
 };
-const FIND_COL: V3 = [1, 0.9, 0.45];
+const FIND_COL: V3 = [1, 0.9, 0.45], COLONY_COL: V3 = [0.45, 0.95, 0.72], HOSTILE_COL: V3 = [1, 0.4, 0.25];
 
 export interface MapNode { id: string; type: string; name: string; rel: V3; col: V3; size: number; rank: number; x: number; y: number; visible: boolean; visited: boolean }
 /** The four scales of section 5, as viewing distances in km. */
@@ -46,6 +47,10 @@ export class MapView {
   private cloudGal = -9; private cloudBusy = false;
   nodes: MapNode[] = [];
   filters = new Set<Category>(CATEGORIES);
+  /** Stations of the colonies, in Colonization only. */
+  ports: (() => { id: string; level: number; hostile: boolean; mine: boolean }[]) | null = null;
+  /** What the antenna hears: directions and how wide they are, rad. Drawn in the corner hologram. */
+  echoes: (() => { rel: V3; spread: number; power: number }[]) | null = null;
   /** Viewing distance, km, and its smoothed value. */
   dist: number = SCALES.local; private shown = SCALES.local as number;
   yaw = 0.6; pitch = 0.62;
@@ -114,12 +119,13 @@ export class MapView {
       const c = categoryOf(type);
       if (!compact && !this.filters.has(c) && id !== this.selected && id !== sim.target) return;
       seen.add(id);
-      const col = c === 'finds' ? FIND_COL : COLORS[type as ObjType] ?? [0.8, 0.8, 0.85];
+      const col = c === 'finds' ? FIND_COL : c === 'colonies' ? COLONY_COL : COLORS[type as ObjType] ?? [0.8, 0.8, 0.85];
       out.push({ id, type, name, rel, col: mul(col, k), size, rank, x: 0, y: 0, visible: false, visited: sim.visited.has(id) });
     };
     const obj = (o: Obj, size: number, rank: number, k = 1) => push(o.id, o.type, o.name, sim.relTo(o), size, rank, k);
     // Always present: the target and the route.
     for (const id of [sim.target, this.selected, ...this.route.stops]) { const o = id ? cat.lookup(id) : null; if (o) obj(o, 11, 100); }
+    if (this.ports && (!compact || ly > 0.05)) for (const p of this.ports()) { const o = cat.lookup(p.id); if (!o) continue; const d = len(sim.relTo(o)); if (d > D * 3 && !compact) continue; if (compact && d > D * 1.6) continue; obj(o, compact ? 7 : 8 + p.level, p.mine ? 88 : 72 + p.level * 3); const n = out[out.length - 1]; if (n?.id === p.id && p.hostile) n.col = [...HOSTILE_COL]; }
     const sys = sim.system, kSys = smooth(2, 0.05, ly);
     if (sys && kSys > 0) {
       for (const b of sys.bodies) {
@@ -211,6 +217,11 @@ export class MapView {
       const o = sim.cat.lookup(id); if (!o) continue;
       const p = at(sim.relTo(o)); const f = (v: V3) => (len(v) > 8 ? mul(v, 8 / len(v)) : v);
       line(f(from), f(p), [1, 0.62, 0.3], 0.75); from = p;
+    }
+    // A sector the antenna hears something in: a cone from the ship
+    if (opt.compact && this.echoes) for (const e of this.echoes()) {
+      const n = norm(e.rel), a = norm(cross(n, Math.abs(n[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(n, a), w = Math.tan(Math.min(1.1, Math.max(0.05, e.spread))), R = 1 / Math.hypot(1, w), c: V3 = [0.45, 0.95, 0.72], k0 = 0.25 + 0.55 * e.power, rim = (i: number): V3 => mul(add(n, mul(add(mul(a, Math.cos(i * 0.2618)), mul(b, Math.sin(i * 0.2618))), w)), R);
+      for (let i = 0; i < 24; i++) { line(rim(i), rim(i + 1), c, k0); if (i % 6 === 0) line([0, 0, 0], rim(i), c, 0.05, k0 * 0.8); }
     }
     // Ship: a small arrow
     const s = at([0, 0, 0]), F = sim.fwd, R = norm(cross(F, sim.up())), z = opt.compact ? 0.085 : 0.05;

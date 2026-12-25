@@ -1,0 +1,84 @@
+import { DOCKING } from '../../career/balance';
+import { BANDS } from '../../career/ear';
+import { WEAPONS } from '../../career/fight';
+import { clamp, len, type V3 } from '../../core/math';
+import type { Game } from '../../game';
+import { fmtDist, fmtTime } from '../../i18n/i18n';
+import { KM_PER_LY } from '../../space/units';
+import { h, setText, show } from '../dom';
+import { colonyName, cr, k, questTitle } from './words';
+
+interface Pin { root: HTMLElement; name: HTMLElement; info: HTMLElement; shield: HTMLElement; hull: HTMLElement }
+const bar = (cls: string) => { const i = h('i'), n = h('b'), t = h('span'); return { root: h('div', { class: `gauge ${cls}` }, t, h('div', {}, i), n), i, n, t }; };
+
+/** The part of the flight display that only Colonization has. */
+export class ColonyHud {
+  readonly root = h('div', { class: 'col off' });
+  private shield = bar('shield'); private hull = bar('hull'); private fuel = bar('fuel'); private perk = h('div', { class: 'perk' }); private dock = h('div', { class: 'perk' });
+  private money = h('b'); private rank = h('span'); private due = h('div', { class: 'due' }); private loan = h('div', { class: 'due' });
+  private deed = h('div', { class: 'deed off' }); private deedText = h('span'); private deedBar = h('div', { class: 'load' }); private deedFill = h('i'); private drop = h('div', { class: 'drop off' }); private dropMark = h('i');
+  private arms = h('div', { class: 'arms off' }); private slots: { root: HTMLElement; n: HTMLElement; t: HTMLElement; more: HTMLElement }[] = []; private armsNote = h('small'); private armsBar = h('i'); private armsLoad: HTMLElement;
+  private lesson = h('div', { class: 'lesson off' }); private lessonText = h('span'); private lessonHead = h('b'); private hurt = h('div', { class: 'hurt' });
+  private layer = h('div'); private pins: Pin[] = []; private rings: HTMLElement[] = [];
+  private tick = 0; private lastHull = -1; private lastShield = -1; private flash = 0; private soft = 0;
+  constructor(private g: Game) {
+    for (let i = 0; i < 4; i++) { const n = h('kbd', { text: String(i + 1) }), t = h('span'), more = h('b'), root = h('div', { class: 'slot' }, n, t, more); this.slots.push({ root, n, t, more }); }
+    this.armsLoad = h('div', { class: 'load' }, this.armsBar); this.arms.append(h('div', { class: 'slots' }, ...this.slots.map((s) => s.root)), this.armsLoad, this.armsNote);
+    this.deedBar.append(this.deedFill); this.drop.append(this.dropMark); this.deed.append(h('div', {}, h('kbd', { text: 'X' }), this.deedText), this.deedBar, this.drop); this.lesson.append(this.lessonHead, this.lessonText);
+    this.root.append(this.hurt, this.layer, h('div', { class: 'purse' }, this.money, this.rank, this.due, this.loan), h('div', { class: 'vitals' }, this.dock, this.perk, this.shield.root, this.hull.root, this.fuel.root), this.arms, this.deed, this.lesson);
+  }
+  private pin(i: number): Pin {
+    let p = this.pins[i]; if (p) return p; const name = h('span'), info = h('small'), shield = h('i'), hull = h('i'), root = h('div', { class: 'pin' }, h('em'), h('div', {}, name, info, h('div', { class: 'life' }, shield, hull)));
+    p = { root, name, info, shield, hull }; this.pins.push(p); this.layer.append(root); return p;
+  }
+  update(dt: number) {
+    const { g } = this, on = g.colony.on; show(this.root, on); if (!on) return; const { x, career: c } = g.colony, { sim } = g, r = g.renderer, W = window.innerWidth, H = window.innerHeight, { haul, fight, antenna } = x, st = sim.state.id, s = c.ship, tr = c.traits, free = !g.overlay && st !== 'tunnel';
+    this.tick -= dt; const slow = this.tick <= 0; if (slow) this.tick = 0.12;
+    // A blow is seen at the edges of the screen: cold when the shield took it, hot when the hull did.
+    if (this.lastHull >= 0) { if (s.hull < this.lastHull - 0.2) this.flash = Math.min(1, this.flash + 0.35 + (this.lastHull - s.hull) / 40); if (s.shield < this.lastShield - 1.5) this.soft = Math.min(1, this.soft + 0.25); } this.lastHull = s.hull; this.lastShield = s.shield;
+    this.flash = Math.max(s.hull < tr.hull * 0.25 ? 0.22 + 0.1 * Math.sin(sim.playTime * 5) : 0, this.flash - dt * 1.6); this.soft = Math.max(0, this.soft - dt * 2.2); this.hurt.style.setProperty('--h', this.flash.toFixed(3)); this.hurt.style.setProperty('--s', (this.soft * (1 - this.flash)).toFixed(3));
+
+    // Marks in the sky: enemies, those who are defended, and everything that can be picked up or handled.
+    let n = 0; const f = (H / 2) / Math.tan((r.camera.fov * Math.PI) / 360);
+    const put = (rel: V3, cls: string, size: number, name: string, info: string, life: { shield: number; hull: number; full: { shield: number; hull: number } } | null, edge: boolean) => {
+      const p = r.project(rel), m = this.pin(n); let x0 = p.x * W, y0 = p.y * H, out = false; const pad = 40;
+      if (!p.front || x0 < pad || x0 > W - pad || y0 < pad || y0 > H - pad) { if (!edge) return; let dx = x0 - W / 2, dy = y0 - H / 2; if (!p.front) { dx = -dx; dy = -dy; if (Math.hypot(dx, dy) < 1) dy = 1; } const q = Math.min((W / 2 - pad) / Math.max(Math.abs(dx), 1e-6), (H / 2 - pad) / Math.max(Math.abs(dy), 1e-6)); x0 = W / 2 + dx * q; y0 = H / 2 + dy * q; out = true; m.root.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`); }
+      n++; show(m.root, true); const c0 = `pin ${cls}${out ? ' edge' : ''}`; if (m.root.className !== c0) m.root.className = c0; m.root.style.transform = `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`; m.root.style.setProperty('--r', `${clamp((size / Math.max(len(rel), 1e-3)) * f * 0.75, 11, H * 0.3).toFixed(1)}px`);
+      setText(m.name, name); setText(m.info, info); show(m.shield.parentElement!, !!life && !out); if (life) { m.shield.style.setProperty('--v', String(clamp(life.shield / Math.max(1, life.full.shield)))); m.hull.style.setProperty('--v', String(clamp(life.hull / Math.max(1, life.full.hull)))); }
+    };
+    if (free) {
+      const locked = fight.target; for (const u of fight.foes) { const me = u === locked; put(u.p, me ? 'foe locked' : 'foe', u.size, me ? k(`foe.${u.kind}`) : '', me ? fmtDist(len(u.p)) : '', me ? u : null, true); } for (const u of fight.convoy) put(u.p, 'ally', u.size, k('foe.hauler'), '', u, true);
+      const near = haul.deed(); for (const y of haul.near) if (!y.x.fixed) put(y.rel, near?.thing === y.x ? 'thing on' : 'thing', 0.06, k(`thing.${y.x.kind}`), fmtDist(y.d), null, y.d < 60 && !fight.on); const o = c.cargo.some((y) => y.kind === 'module') ? haul.outlines().sort((a, b) => a.d - b.d)[0] : null; if (o) put(o.rel, 'thing on', 0.12, k('thing.place'), fmtDist(o.d), null, true);
+      if (haul.courier && !haul.courier.done) put(haul.courier.p, 'thing on', 0.07, k('thing.courier'), fmtDist(len(haul.courier.p)), null, true); if (x.jump.to) { const w = x.jump.rel(); if (len(w) > 0) put(w, 'thing on', 1, k('type.wormhole'), colonyOr(g, x.jump.to), null, true); }
+    }
+    for (let i = n; i < this.pins.length; i++) show(this.pins[i].root, false);
+
+    // What the antenna hears: a wide ring far away, a smaller one closer, a mark at the end.
+    let m = 0; if (free && antenna.on && antenna.turning <= 0) for (const x0 of antenna.fixes()) {
+      const p = r.project(x0.rel); if (!p.front) continue; const e = this.rings[m] ?? this.layer.appendChild(h('div', { class: 'ring' })); this.rings[m] = e; m++; const rad = x0.spread ? clamp(Math.tan(Math.min(1.2, x0.spread)) * f, 16, H * 0.7) : 18; e.className = `ring ${x0.stage}${x0.signal.quest ? ' quest' : ''}`; e.style.transform = `translate(${(p.x * W).toFixed(1)}px, ${(p.y * H).toFixed(1)}px)`; e.style.setProperty('--r', `${rad.toFixed(1)}px`); e.style.opacity = String(0.25 + 0.6 * clamp(x0.power));
+    }
+    for (let i = m; i < this.rings.length; i++) show(this.rings[i], false);
+
+    // The X key: what it does here and how far it has come.
+    const d = free ? haul.deed() : null, what = d && !d.no ? d : null; show(this.deed, !!what);
+    if (what) { setText(this.deedText, k(`deed.${what.act}`)); show(this.deedBar, what.long); this.deedFill.style.setProperty('--v', String(clamp(haul.hold))); show(this.drop, what.act === 'drop'); this.dropMark.style.setProperty('--v', String(haul.mark)); }
+    if (fight.on) this.armsBar.style.setProperty('--v', String(clamp(fight.weapon === 'laser' ? fight.energy : fight.aiming)));
+    if (!slow) return;
+
+    for (const [b, a, full, key] of [[this.shield, s.shield, tr.shield, 'shield'], [this.hull, s.hull, tr.hull, 'hull'], [this.fuel, s.fuel, tr.tank, 'fuel']] as const) { setText(b.t, k(`col.${key}`)); setText(b.n, String(Math.max(0, Math.round(a)))); b.i.style.setProperty('--v', String(clamp(a / full))); b.root.classList.toggle('low', a < full * (key === 'shield' ? 0.12 : 0.25)); }
+    setText(this.money, cr(c.s.credits)); setText(this.rank, k(`rank.${c.rank}`)); const next = [...c.s.quests].sort((a, b) => a.due - b.due)[0], left = next ? next.due - sim.playTime : 0;
+    show(this.due, !!next); if (next) { setText(this.due, `${questTitle(g, next)} · ${left > 0 ? fmtTime(left) : k('hud.late')}`); this.due.classList.toggle('bad', left < 60); } const l = c.s.loan; show(this.loan, !!l && !l.quest); if (l && !l.quest) { const t0 = l.due - sim.playTime; setText(this.loan, `${k('hud.back')}: ${colonyName(g, l.home)} · ${t0 > 0 ? fmtTime(t0) : k('hud.late')}`); this.loan.classList.toggle('bad', t0 < 60); }
+    const wait = x.jump.wait, p = s.type === 'explorer' ? k(antenna.on ? 'perk.explorerOn' : 'perk.explorer') : s.type === 'streamlined' ? (x.jump.to ? k('perk.streamlinedOn') : wait > 0 ? k('perk.streamlinedWait', { t: fmtTime(wait) }) : k('perk.streamlined')) : s.type === 'industrial' ? k('perk.industrial', { a: c.cargo.length, b: DOCKING.places }) : k('perk.fighter'); setText(this.perk, s.type === 'industrial' ? p : `X  ${p}`);
+    const at = c.station(), can = c.canDock && !!at; setText(this.dock, st === 'dock' ? '' : `N  ${can ? k('hud.dock', { name: colonyName(g, at!.c.id) }) : k('hud.call')}`); this.dock.classList.toggle('on', can); show(this.dock, st !== 'dock' && !fight.on);
+    const lesson = free ? x.lesson() : null; show(this.lesson, !!lesson); if (lesson) { setText(this.lessonHead, k('lesson.title')); setText(this.lessonText, k(lesson)); }
+
+    // Weapons in a fight, bands of the antenna otherwise.
+    const listen = antenna.on && !fight.on, scan = x.quests.scanning ? x.quests.scan : antenna.scan; show(this.arms, free && (fight.on || listen || scan > 0 || c.danger > 0.5 || c.daring || g.colony.uneasy)); show(this.armsLoad, fight.on ? fight.armed : scan > 0 || c.danger > 0.5); if (!fight.on) this.armsBar.style.setProperty('--v', String(clamp(scan > 0 ? scan : c.danger / 8)));
+    const names = fight.on && fight.armed ? WEAPONS.map((w, i) => ({ text: k(`weapon.${w}`), on: fight.weapon === w, more: i ? String(s.ammo[i - 1]) : '' })) : listen ? BANDS.map((b) => ({ text: k(`band.${b}`), on: antenna.band === b, more: '' })) : [];
+    this.slots.forEach((e, i) => { const y = names[i]; show(e.root, !!y); if (y) { setText(e.t, y.text); setText(e.more, y.more); e.root.classList.toggle('on', y.on); } });
+    const heard = listen && antenna.turning <= 0 ? antenna.heard(g.rig.q) : null, fix = heard && heard.level > 0.3 ? heard.fix : null;
+    setText(this.armsNote, fight.on ? [fight.waves + fight.wave > 1 ? k('hud.wave', { n: fight.wave, total: fight.wave + fight.waves }) : '', fight.quest && (fight.quest.kind === 'defense' || fight.quest.kind === 'escort') ? `${k('hud.guard')} ${Math.round(fight.guarded * 100)}%` : '', !fight.armed ? k('hud.fleeHint') : fight.target ? k('hud.fireHint') : k('hud.lockHint')].filter(Boolean).join(' · ')
+      : x.quests.scanning ? k('hud.scan') : antenna.scan > 0 ? k('ear.scan') : listen ? (antenna.turning > 0 ? k('ear.turning') : fix ? `${k(`ear.${fix.stage}`, { d: fmtDist(fix.ly * KM_PER_LY) })}${heard!.level > 0.45 && fix.stage !== 'orbit' ? ` · ${k('ear.lock')}` : ''}` : antenna.busy ? k('ear.busy') : antenna.fixes().length ? '' : k('ear.none', { d: fmtDist(antenna.radius * KM_PER_LY) })) : c.daring ? k('hud.charged') : c.danger > 0.5 ? k('hud.heat') : g.colony.uneasy ? k('hud.uneasy') : '');
+  }
+}
+const colonyOr = (g: Game, id: string) => { const c = g.colony.career.colony(id.split('#')[0]); return c ? colonyName(g, c.id) : ''; };

@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const dir = new URL('../src/i18n/lang/', import.meta.url);
-/** A language is its file in lang/ together with the one of the same name in colony/. */
+/** A language is its file in lang/ together with the one of the same name in colony/ and its stories. */
 const load = (f) => {
   const out = new Map();
-  for (const path of [f, '../colony/' + f]) read(path, out);
+  for (const path of [f, '../colony/' + f, '../colony/story.' + f]) read(path, out);
   return out;
 };
 const read = (f, out) => {
