@@ -16,14 +16,14 @@ export const TUNE = {
 /** Speed limit setting (0..1) to a multiplier. */
 export const limitFactor = (x: number) => Math.pow(10, -3 * (1 - x));
 /** Seconds until an object fills the view: the speed first grows, then it falls together with the distance left. `floor` is the speed a warp starts with. */
-export function warpEta(dist: number, speed: number, floor: number, arrive: number, pace = 1): number {
-  const b = TUNE.warpBrake * pace, g = TUNE.warpGrow * pace, end = arrive * 0.3, v = Math.max(speed, floor, 1e-9);
+export function warpEta(dist: number, speed: number, floor: number, arrive: number, pace = 1, push = 1): number {
+  const b = TUNE.warpBrake * pace, g = TUNE.warpGrow * pace * push, end = arrive * 0.3, v = Math.max(speed, floor, 1e-9);
   if (dist <= end) return 0;
   const grow = Math.max(1, (b * (dist + v / g)) / (v * (1 + b / g))), left = Math.min((v * grow) / b, dist);
   return Math.log(grow) / g + Math.log(Math.max(1, left / end)) / b;
 }
-/** Estimated warp time in seconds. `pace`: speed of the ship against the ordinary one. */
-export function warpTime(distKm: number, startScaleKm: number, arriveKm: number, pace = 1): number {
+/** Estimated warp time in seconds. `pace`, `push`: speed of the ship against the ordinary one and what is left of its acceleration. */
+export function warpTime(distKm: number, startScaleKm: number, arriveKm: number, pace = 1, push = 1): number {
   const d = Math.max(distKm, 1);
-  return Math.max(3, (Math.log(Math.max(1, d / Math.max(startScaleKm, 1e3))) / TUNE.warpGrow + Math.log(Math.max(1, d / Math.max(arriveKm, 1e3))) / TUNE.warpBrake) / pace + 2);
+  return Math.max(3, (Math.log(Math.max(1, d / Math.max(startScaleKm, 1e3))) / (TUNE.warpGrow * push) + Math.log(Math.max(1, d / Math.max(arriveKm, 1e3))) / TUNE.warpBrake) / pace + 2);
 }

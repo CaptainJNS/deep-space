@@ -54,14 +54,14 @@ export class Route {
 
 export interface RouteOption { kind: 'nearest' | 'short' | 'long'; stops: Obj[]; km: number; seconds: number }
 
-export function describeStops(cat: Catalog, from: Loc, stops: Obj[], t: number, scale = 1e4, shortcuts = false, pace = 1): { km: number; seconds: number; legs: number[] } {
+export function describeStops(cat: Catalog, from: Loc, stops: Obj[], t: number, scale = 1e4, shortcuts = false, pace = 1, push = 1): { km: number; seconds: number; legs: number[] } {
   let at = from, km = 0, seconds = 0;
   const legs: number[] = [];
   for (const o of stops) {
     const to = cat.locOf(o);
-    let d = legDistance(cat, at, o, t), s = warpTime(d, scale, o.arrive || o.radius * 4, pace);
+    let d = legDistance(cat, at, o, t), s = warpTime(d, scale, o.arrive || o.radius * 4, pace, push);
     if (shortcuts) {
-      const via = wormholeShortcut(cat, at, o, t, scale, pace);
+      const via = wormholeShortcut(cat, at, o, t, scale, pace, push);
       if (via && via.seconds < s) { d = via.km; s = via.seconds; }
     }
     km += d; seconds += s; legs.push(d);
@@ -75,14 +75,14 @@ function legDistance(cat: Catalog, at: Loc, o: Obj, t: number) {
 }
 
 /** Best trip through a wormhole already explored, if any. */
-export function wormholeShortcut(cat: Catalog, from: Loc, to: Obj, t: number, scale = 1e4, pace = 1): { enter: string; exit: string; km: number; seconds: number } | null {
+export function wormholeShortcut(cat: Catalog, from: Loc, to: Obj, t: number, scale = 1e4, pace = 1, push = 1): { enter: string; exit: string; km: number; seconds: number } | null {
   let best: { enter: string; exit: string; km: number; seconds: number } | null = null;
   const target = cat.locOf(to);
   for (const [a, b] of cat.links) for (const [enter, exit] of [[a, b], [b, a]]) {
     const oe = cat.resolve(enter), ox = cat.resolve(exit);
     if (!oe || !ox) continue;
     const d1 = len(relKm(cat, from, cat.locOf(oe), t)), d2 = len(relKm(cat, cat.locOf(ox), target, t));
-    const s = warpTime(d1, scale, oe.radius, pace) + 9 + warpTime(d2, ox.radius, to.arrive || to.radius * 4, pace);
+    const s = warpTime(d1, scale, oe.radius, pace, push) + 9 + warpTime(d2, ox.radius, to.arrive || to.radius * 4, pace, push);
     if (!best || s < best.seconds) best = { enter, exit, km: d1 + d2, seconds: s };
   }
   return best;
@@ -107,7 +107,7 @@ export function findRoutes(sim: Sim, q: Query, skipVisited: boolean): RouteOptio
   const list = cat.nearest(q, sim.loc, t, FOUND_STOPS, (id) => id === here || (skipVisited && sim.visited.has(id)));
   const mk = (kind: RouteOption['kind'], n: number): RouteOption => {
     const stops = orderStops(cat, sim.loc, list.slice(0, n), t);
-    const { km, seconds } = describeStops(cat, sim.loc, stops, t, sim.scale, true, sim.pace);
+    const { km, seconds } = describeStops(cat, sim.loc, stops, t, sim.scale, true, sim.pace, sim.push);
     return { kind, stops, km, seconds };
   };
   if (!list.length) return [];

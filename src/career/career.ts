@@ -213,7 +213,7 @@ export class Career implements Rules {
     this.events.emit('money', { sum: -cost, why: 'repair' }); return n;
   }
   /** Ordinary time of a warp between two places for a ship of this pace, s, with turning and manoeuvres. */
-  timeFor(ly: number, pace: number) { return warpTime(Math.max(ly * KM_PER_LY, 3e7), 2e4, 2e4, pace) + 30; }
+  timeFor(ly: number, pace: number, push = 1) { return warpTime(Math.max(ly * KM_PER_LY, 3e7), 2e4, 2e4, pace, push) + 22; }
   loanLimit(ly: number, pace: number) { return Math.max(LOAN.least, LOAN.back * this.timeFor(ly, pace)); }
   goto(id: string) { return isPort(id) ? id : portId(sysOf(id)); }
 }
