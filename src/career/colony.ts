@@ -69,7 +69,7 @@ export function portBody(c: Colony, sys: System): Body | null {
   const a = Math.min(Math.max(near, host?.ring ? host.ring.outer * 1.16 : 0), host ? Math.max(host.radius * 1.7, Math.min(...moons, Infinity) * 0.86) : Infinity);
   return {
     id: portId(sys.id), key: PORT, type: 'port', name: c.name, parent: host?.key ?? null, radius: size / 2, boundary: size * 0.62, clearance: size * 2, arrive: size * 2.6, mode: 'blocked', hidden: false,
-    orbit: { a, e: 0, incl: r.range(-0.12, 0.12), node: r.range(0, 6.28), peri: 0, period: Math.max(86400 * 30, (6.2832 * a * TIME_SCALE) / DRIFT), phase: r.f() }, axis: stationTurn(r), spin: 0, seed: r.seed(), port: { level: c.level, kind: c.kind },
+    orbit: { a, e: 0, incl: r.range(-0.12, 0.12), node: r.range(0, 6.28), peri: 0, period: Math.max(86400 * 30, (6.2832 * a * TIME_SCALE) / DRIFT), phase: r.f() }, axis: stationTurn(r), spin: 0, seed: r.seed(), over: true, port: { level: c.level, kind: c.kind },
   };
 }
 const stationTurn = (r: Rng): Quat => qMul(qAxis([0, 1, 0], r.range(0, 6.28)), qAxis([1, 0, 0], r.range(-0.15, 0.15)));

@@ -24,6 +24,7 @@ export const isMega = (t: ObjType) => (MEGA_TYPES as readonly string[]).includes
  * The only way for the interface to look things up. Undiscovered megastructures and wormholes are
  * filtered out here, so no panel can reveal them by accident.
  */
+const NOTHING: readonly Body[] = [];
 export class Catalog {
   private systems = new Lru<string, System>(1500);
   private objs = new Lru<string, Obj>(4000);
@@ -51,18 +52,18 @@ export class Catalog {
   recsOf(id: string): EventRec[] { return this.held(id)?.fate?.recs ?? this.changes.get(id) ?? []; }
   /** A system as it was left, without bringing it up to date. */
   held(id: string) { return this.systems.get(id); }
-  /** Stations laid over the world by the rules of Colonization: the one that belongs to a system now, always the same object while nothing changes. */
-  ports: ((s: System) => Body | null) | null = null;
+  /** What Colonization lays over the world: stations and short-lived wormholes. Gives the same objects while nothing changes. */
+  over: ((s: System) => readonly Body[]) | null = null;
   private dress(s: System): System {
-    const want = this.ports?.(s) ?? null, have = s.byKey.get('p0') ?? null; if (want === have) return s;
-    s.bodies = s.bodies.filter((b) => b !== have); s.byKey = new Map(s.byKey); s.byKey.delete('p0');
-    if (want) { s.bodies = [...s.bodies, want]; s.byKey.set(want.key, want); }
-    return s;
+    const want = this.over?.(s) ?? NOTHING, have = s.bodies.filter((b) => b.over); if (want.length === have.length && want.every((b, i) => b === have[i])) return s;
+    s.bodies = [...s.bodies.filter((b) => !b.over), ...want]; s.byKey = new Map(s.bodies.map((b) => [b.key, b])); return s;
   }
+  /** Where the wormholes opened by the player lead. */
+  readonly opened = new Map<string, string>();
   private attach(s: System) {
     const old = s.star.nova ?? s.fate?.star.nova, recs = [...(old !== undefined ? [{ sys: s.id, kind: 'nova' as const, at: old - NOVA.flash * TIME_SCALE, seed: (s.fate?.star ?? s.star).seed, play: 0, date: 0 }] : []), ...(this.changes.get(s.id) ?? [])];
     if (!recs.length) return;
-    s.fate = { recs, base: s.fate?.base ?? s.bodies.filter((b) => !b.port), star: s.fate?.star ?? s.star, stage: '' };
+    s.fate = { recs, base: s.fate?.base ?? s.bodies.filter((b) => !b.over), star: s.fate?.star ?? s.star, stage: '' };
     evolve(s, this.now); breathe(s, this.now);
   }
   private fresh(s: System): System { if (s.fate) { if (stageAt(s.fate, this.now) !== s.fate.stage) evolve(s, this.now); breathe(s, this.now); } return this.dress(s); }
@@ -134,7 +135,7 @@ export class Catalog {
   }
   /** The other side of a wormhole: the stored link or, for an unexplored one, the place the seed dictates. */
   wormholeExit(id: string): string | null {
-    const direct = this.links.get(id);
+    const direct = this.links.get(id) ?? this.opened.get(id);
     if (direct) return direct;
     for (const [a, b] of this.links) if (b === id) return a;
     const from = this.system(id.split('#')[0]);

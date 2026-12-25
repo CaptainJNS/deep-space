@@ -9,7 +9,9 @@ export type Job =
   | { kind: 'stars'; gal: number; p: V3; amount: number; speedLy: number; /** World time, and stars that shine differently from what the seed says. */ t: number; now: { sid: string; lum: number; temp: number }[] }
   | { kind: 'mega'; body: Body }
   | { kind: 'mapLocal'; gal: number; p: V3 }
-  | { kind: 'mapGalaxy'; gal: number; count: number };
+  | { kind: 'mapGalaxy'; gal: number; count: number }
+  /** The antenna listens around a place. */
+  | { kind: 'signals'; gal: number; p: V3; band: string; radius: number };
 
 export interface StarField {
   gal: number; anchor: V3; count: number;
@@ -30,4 +32,5 @@ export type Result = {
   mega: MeshData;
   mapLocal: { nodes: MapNodeData[]; background: Float32Array };
   mapGalaxy: { pos: Float32Array };
+  signals: { list: { sys: string; key: string; p: V3; power: number }[] };
 };

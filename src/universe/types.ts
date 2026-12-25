@@ -84,6 +84,8 @@ export interface Body {
   star?: StarParams; planet?: PlanetParams; hole?: HoleParams; ring?: Ring; mega?: MegaParams;
   belt?: { a: number; width: number; height: number; icy: boolean };
   /** Station of a colony: its level 1..3 and what the colony lives by. */
+  /** Laid over the world by the rules of a mode, not made by the generator. */
+  over?: true;
   port?: { level: number; kind: string };
   /** For known exits: id of the wormhole body on the other side. */
   link?: string;

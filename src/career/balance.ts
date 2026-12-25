@@ -14,7 +14,7 @@ export const UPGRADES = {
   price: [600, 1800, 5000], /** Part of the price that comes back when a level is taken off. */ back: 0.5, most: 6,
   engine: { speed: 0.07, thrust: 0.10 }, tank: { volume: 0.10, fighter: 0.05, push: 0.03 }, shield: { strength: 0.10, wait: 1 }, perk: { gain: 0.10, recovery: 0.05 }, cabin: { push: 0.03 },
 };
-export const HANGAR = { model: 500, delivery: 300, /** Selling a bought ship. */ resale: 0.6, paint: { hull: 400, accent: 200, glow: 300, pattern: 600, mark: 200, emblem: 1500 }, detail: { antenna: 500, fins: 800, fairing: 1200, lamps: 600, block: 900, mast: 700, rails: 1500, dome: 3000 } };
+export const HANGAR = { model: 500, delivery: 300, /** One missile, one torpedo. */ ammo: [30, 120], paint: { hull: 400, accent: 200, glow: 300, pattern: 600, mark: 200, emblem: 1500 }, detail: { antenna: 500, fins: 800, fairing: 1200, lamps: 600, block: 900, mast: 700, rails: 1500, dome: 3000 } };
 
 // ---- Fuel (U48) ----
 export const FUEL = {
@@ -45,7 +45,7 @@ export const MONEY = { start: 500, bill: 500, share: 0.1, debt: 3000, withheld: 
 
 // ---- Reputation (U55) ----
 export const RANKS = {
-  at: [0, 100, 250, 450, 700, 1000], discount: [0, 0.04, 0.08, 0.12, 0.16, 0.20], rate: [800, 1300, 2000, 3000, 4500, 7000],
+  at: [0, 100, 250, 450, 700, 1000], discount: [0, 0.04, 0.08, 0.12, 0.16, 0.20], rate: [420, 680, 1050, 1550, 2350, 3600],
   /** Reach of quests, light years; Infinity leads to other galaxies. */
   reach: [100, 1000, 60000, Infinity, Infinity, Infinity],
 };
@@ -85,7 +85,7 @@ export const COLONISTS = { small: { people: 200, capsules: 400, equipment: 200 }
 
 // ---- Perks (U56–U58, U69) ----
 export const ANTENNA = { radius: [1000, 1250, 1500, 2000], turn: 5, signals: 12, area: 100, scan: 15 };
-export const JUMP = { hold: 12, fuel: 40, recharge: 10 * 60, /** Free space around the ship, in sizes of a body. */ room: 3 };
+export const JUMP = { charge: 1.5, hold: 12, fuel: 40, recharge: 10 * 60, /** Free space around the ship, in sizes of a body. */ room: 3 };
 export const DOCKING = { range: 0.3, beam: 0.5, hold: 2.5, transfer: 0.3, transferTime: 5, places: 4, /** Loss of acceleration and extra fuel with full docks. */ slow: 0.5, fuel: 1 };
 export const DOCK = { range: 60, time: 10, load: [5, 10] };
 

@@ -5,7 +5,7 @@ import { HOME, settle, tidyName, type Colony } from './colony';
 import type { Trace, Traces } from './economy';
 import { newShip, stackVolume, SYSTEMS, topLevel, traits, type Ship, type Stack } from './ships';
 
-export const QUEST_KINDS = ['survey', 'worlds', 'minerals', 'mega', 'parcel', 'vip', 'medicine', 'cargo', 'module', 'colonists', 'tow', 'passenger', 'defense', 'escort', 'destroy', 'patrol', 'supplies', 'peace'] as const;
+export const QUEST_KINDS = ['survey', 'worlds', 'minerals', 'mega', 'parcel', 'vip', 'medicine', 'cargo', 'module', 'colonists', 'tow', 'passenger', 'defense', 'escort', 'destroy', 'patrol', 'peace'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 export interface Quest {
   id: number; kind: QuestKind;
@@ -30,8 +30,10 @@ export interface Quest {
   spoiled: number; bonus: number;
   /** A part of the chain of founding a colony: its number, 0 otherwise. */
   chain: number;
-  /** The ship that was lent for it. */
+  /** The ship was lent for it. */
   loan: boolean;
+  /** Handed over to a ship in flight, not at the station. */
+  flight: boolean;
 }
 export interface Loan {
   /** The ship itself, what it had when it was lent, and the colony it goes back to. */
@@ -117,7 +119,7 @@ function quest(v: unknown): Quest | null {
   return {
     id: int(o.id, 1, 1e9, 1), kind, ship: maybe(o.ship, SHIP_IDS), rank: int(o.rank, 0, 5, 0), urgent: o.urgent === true, seed: int(o.seed, 0, 4294967295, 0), text: int(o.text, 0, 99, 0), from, to, target: word(o.target) || null,
     pay: num(o.pay, 0, 60000, 0), limit: num(o.limit, 0, 1e6, 600), fuel: num(o.fuel, 0, 1000, 0), risk: int(o.risk, 0, 3, 0), union: maybe(o.union, UNIONS), against: maybe(o.against, UNIONS), volume: num(o.volume, 0, 1000, 0), units: int(o.units, 0, 4, 0), seats: int(o.seats, 0, 20, 0),
-    fragile: o.fragile === true, dangerous: o.dangerous === true, taken: num(o.taken, 0, LONG, 0), due: num(o.due, 0, LONG, 0), step: int(o.step, 0, 9, 0), count: int(o.count, 0, 99, 0), spoiled: num(o.spoiled, 0, 1, 0), bonus: num(o.bonus, 0, QUESTS.drop, 0), chain: int(o.chain, 0, 1e6, 0), loan: o.loan === true,
+    fragile: o.fragile === true, dangerous: o.dangerous === true, taken: num(o.taken, 0, LONG, 0), due: num(o.due, 0, LONG, 0), step: int(o.step, 0, 9, 0), count: int(o.count, 0, 99, 0), spoiled: num(o.spoiled, 0, 1, 0), bonus: num(o.bonus, 0, QUESTS.drop, 0), chain: int(o.chain, 0, 1e6, 0), loan: o.loan === true, flight: o.flight === true,
   };
 }
 const v3 = (v: unknown): V3 => { const a = Array.isArray(v) ? v : []; return [0, 1, 2].map((i) => num(a[i], -1e9, 1e9, 0)) as V3; };
