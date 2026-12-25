@@ -1,15 +1,15 @@
 import type { Mat, V } from '../../render/kit';
 import type { Build, Forge } from './forge';
-import { CELLS, COAL, FLAME_CIVIL, FOIL, GLASS, GREY, HALL, HAZARD, L_AMBER, L_GREEN, L_RED, L_WARM, L_WHITE, light, nozzle, PALE, PANEL, paintOf, PARK, ribs, rooms, STEEL, WHITE } from './paints';
+import { CELLS, COAL, FLAME_CIVIL, FOIL, GLASS, GREY, HALL, HAZARD, L_AMBER, L_GREEN, L_RED, L_WARM, L_WHITE, light, nozzle, PALE, PANEL, paintOf, PARK, rooms, STEEL, WHITE } from './paints';
 
 const tau = Math.PI * 2, ORANGE = paintOf([0.62, 0.20, 0.04]), BLUE = paintOf([0.05, 0.16, 0.36]), TEAL = paintOf([0.05, 0.27, 0.27]), SAND = paintOf([0.52, 0.42, 0.27]);
-const CARGO: V[] = [[0.50, 0.11, 0.03], [0.05, 0.17, 0.38], [0.50, 0.34, 0.05], [0.08, 0.27, 0.16], [0.42, 0.42, 0.40], [0.26, 0.06, 0.05]];
+export const CARGO: V[] = [[0.50, 0.11, 0.03], [0.05, 0.17, 0.38], [0.50, 0.34, 0.05], [0.08, 0.27, 0.16], [0.42, 0.42, 0.40], [0.26, 0.06, 0.05]];
 
 /**
  * The open bay every station has on its nose: a lit hall behind a striped frame, its mouth at z = -0.5 on the axis, `w` by `h`, `d` deep.
  * Guide lights run in from the frame, small ships stand at the walls.
  */
-function bay(k: Forge, w: number, h: number, d: number, wall: Mat, z = -0.5) {
+export function bay(k: Forge, w: number, h: number, d: number, wall: Mat, z = -0.5) {
   const t = h * 0.16, zc = z + d / 2, u = h * 0.06;
   for (const s of [-1, 1]) {
     k.box(w + t * 2, t, d, [0, s * (h + t) / 2, zc], wall, t * 0.3); k.box(t, h, d, [(s * (w + t)) / 2, 0, zc], wall, t * 0.2);
@@ -38,7 +38,7 @@ const ribsAround = (k: Forge, r: number, z: number[], m: Mat, t = 0.0025, seg = 
 /** A closed cylinder with cut edges and rows of windows between two bands. */
 function can(k: Forge, r: number, z0: number, z1: number, wall: Mat, win: Mat, seg = 28) { const b = r * 0.28, l = z1 - z0; k.lathe([[r * 0.35, z0], [r * 0.72, z0], [r, z0 + b], [r, z0 + l * 0.3], [r, z0 + l * 0.7], [r, z1 - b], [r * 0.72, z1], [r * 0.35, z1]], [wall, wall, wall, win, wall, wall, wall], seg); ribsAround(k, r, [z0 + l * 0.29, z0 + l * 0.71], GREY, r * 0.03, seg); }
 /** A tank with round ends in straps. */
-function tank(k: Forge, r: number, l: number, at: V, m: Mat) { const e = r * 0.55, z0 = at[2] - l / 2, z1 = at[2] + l / 2; k.move(at[0], at[1], 0, () => { k.lathe([[0.001, z0], [r * 0.6, z0 + e * 0.22], [r, z0 + e], [r, z1 - e], [r * 0.6, z1 - e * 0.22], [0.001, z1]], m, 20, true); ribsAround(k, r, [z0 + l * 0.32, z0 + l * 0.68], COAL, r * 0.035, 20); }); }
+export function tank(k: Forge, r: number, l: number, at: V, m: Mat) { const e = r * 0.55, z0 = at[2] - l / 2, z1 = at[2] + l / 2; k.move(at[0], at[1], 0, () => { k.lathe([[0.001, z0], [r * 0.6, z0 + e * 0.22], [r, z0 + e], [r, z1 - e], [r * 0.6, z1 - e * 0.22], [0.001, z1]], m, 20, true); ribsAround(k, r, [z0 + l * 0.32, z0 + l * 0.68], COAL, r * 0.035, 20); }); }
 function dishOn(k: Forge, r: number, at: V, tilt: [number, number]) { k.dish(r, at, tilt, WHITE); k.strut([at[0] * 0.55, at[1] * 0.55, at[2]], at, r * 0.07, STEEL); }
 /** Radiators: thin bright plates on a pipe, standing along the axis. */
 function cooler(k: Forge, r0: number, r1: number, z0: number, z1: number, n: number) { const w = (r1 - r0) / n; k.strut([r0 * 0.4, 0, (z0 + z1) / 2], [r1, 0, (z0 + z1) / 2], w * 0.07, STEEL); for (let i = 0; i < n; i++) { k.box(w * 0.9, w * 0.05, z1 - z0, [r0 + w * (i + 0.5), 0, (z0 + z1) / 2], PANEL); for (let j = 1; j < 5; j++) k.box(w * 0.86, w * 0.075, (z1 - z0) * 0.012, [r0 + w * (i + 0.5), 0, z0 + ((z1 - z0) * j) / 5], GREY); } }
@@ -98,7 +98,7 @@ export const settlementA: Build = function* (k) {
   k.lathe([[0.055, -0.415], [0.075, -0.415], [0.082, -0.405], [0.082, -0.375], [0.070, -0.360], [0.046, -0.350]], [WHITE, WHITE, win, WHITE, GREY], 32); k.move(0, 0.037, -0.455, () => k.clutter(0.09, 0.06, 18, [0.004, 0.030], [0.006, 0.02], [win, WHITE, GREY, win])); k.strut([0.02, 0.04, -0.45], [0.02, 0.115, -0.45], 0.0009, STEEL); k.lamp([0.02, 0.117, -0.45], L_RED, 0.0022, 1); yield;
   // Two piers with freighters right behind the head
   k.move(0, 0, -0.388, () => { for (const s of [-1, 1]) { k.turn('y', (s * Math.PI) / 2, () => k.truss(0.08, 0.255, 0.008, 12, STEEL, 0.0010)); for (let i = 0; i < 3; i++) for (const q of [-1, 1]) if (k.r.chance(0.8)) { const x = s * (0.115 + i * 0.055); mini(k, [x, q * 0.026, 0], q > 0 ? 0.085 : 0.07, i === 1 ? 1 : 2); k.strut([x, 0, 0], [x, q * 0.018, 0], 0.002, STEEL); } k.lamp([s * 0.262, 0, 0], s > 0 ? L_GREEN : L_RED, 0.0025); } }); yield;
-  can(k, 0.050, -0.352, 0.13, WHITE, win, 32); ribsAround(k, 0.050, [-0.28, -0.22, 0.02, 0.07], GREY, 0.0022); k.lathe([[0.0505, -0.265], [0.052, -0.265], [0.052, -0.235], [0.0505, -0.235]], TEAL, 32); k.around(10, (i) => k.turn('y', 0, () => k.box(0.008, 0.010, 0.03 + 0.02 * (i % 3), [0.052, 0, -0.30 + 0.03 * (i % 4)], i % 2 ? win : GREY))); yield;
+  can(k, 0.050, -0.352, 0.13, WHITE, win, 32); ribsAround(k, 0.050, [-0.28, -0.22, 0.02, 0.07], GREY, 0.0022); k.lathe([[0.0505, -0.265], [0.052, -0.265], [0.052, -0.235], [0.0505, -0.235]], TEAL, 32); k.around(10, (i) => k.box(0.008, 0.010, 0.03 + 0.02 * (i % 3), [0.052, 0, -0.30 + 0.03 * (i % 4)], i % 2 ? win : GREY)); yield;
   k.spin(1, () => { livingRing(k, 0.40, -0.10, 0.085, 0.052, 6, WHITE, win); }); yield;
   k.spin(1, () => { spokesOf(k, 6, 0.05, 0.352, -0.10, 0.0092, WHITE, win); k.lathe([[0.053, -0.150], [0.066, -0.142], [0.066, -0.058], [0.053, -0.050]], [GREY, win, GREY], 32); k.lathe([[0.186, -0.104], [0.192, -0.104], [0.192, -0.096], [0.186, -0.096], [0.186, -0.104]], STEEL, 48); }); yield;
   k.spin(1, () => k.around(36, (i) => { const h = 0.004 + 0.016 * k.r.f() * k.r.f() + (i % 6 === 3 ? 0.008 : 0); if (i % 6) k.box(h, 0.011, 0.018, [0.347 - h / 2, 0, -0.10 + (k.r.f() - 0.5) * 0.03], i % 2 ? win : WHITE); }, 0.04)); yield;
@@ -147,7 +147,7 @@ export const developedA: Build = function* (k) {
   const z0 = -0.285, z1 = 0.165, R = 0.170, n = 6;
   k.spin(1, () => { k.lathe([[0.062, z0 - 0.030], [0.120, z0 - 0.022], [R - 0.012, z0 - 0.006], [R, z0], [R, z0 + 0.028]], [dark, win, wall, win], 72); k.lathe([[R, z1 - 0.028], [R, z1], [R - 0.012, z1 + 0.006], [0.120, z1 + 0.022], [0.055, z1 + 0.030]], [win, wall, win, dark], 72); }); yield;
   for (let i = 0; i < n * 2; i++) { const a: [number, number] = [(i / (n * 2)) * tau, ((i + 1) / (n * 2)) * tau]; k.spin(1, () => { if (i % 2) for (let j = 0; j < 5; j++) { const q = (z1 - z0 - 0.056) / 5, b = z0 + 0.028 + j * q; k.lathe([[R * 0.985, b + 0.002], [R * 0.985, b + q - 0.002]], PARK, 7, false, a); k.lathe([[R * 0.985, b + q - 0.002], [R * 1.012, b + q - 0.002], [R * 1.012, b + q + 0.002], [R * 0.985, b + q + 0.002]], STEEL, 7, false, a); } else k.lathe([[R, z0 + 0.028], [R, z0 + 0.13], [R * 1.02, z0 + 0.135], [R * 1.02, z1 - 0.135], [R, z1 - 0.13], [R, z1 - 0.028]], [win, wall, dark, wall, win], 7, false, a); }); if (i % 4 === 3) yield; }
-  k.spin(1, () => { k.around(n * 2, () => k.box(0.012, 0.0045, z1 - z0, [R + 0.002, 0, (z0 + z1) / 2], wall), 0); town(k, R * 1.012, z0 + 0.16, z1 - 0.16, 0, 0.014, [win]); k.around(n, () => { for (const z of [z0 + 0.01, (z0 + z1) / 2, z1 - 0.01]) k.lamp([R + 0.010, 0, z], L_WHITE, 0.0017); }); }); yield;
+  k.spin(1, () => { k.around(n * 2, () => k.box(0.012, 0.0045, z1 - z0, [R + 0.002, 0, (z0 + z1) / 2], wall), 0); k.around(n, () => { for (const z of [z0 + 0.01, (z0 + z1) / 2, z1 - 0.01]) k.lamp([R + 0.010, 0, z], L_WHITE, 0.0017); }); }); yield;
   // Land strips carry towns
   k.spin(1, () => k.around(n, () => { for (let j = 0; j < (k.fine ? 26 : 10); j++) { const a = (k.r.f() - 0.5) * 0.42, h = 0.003 + 0.018 * Math.pow(k.r.f(), 3); k.turn('z', a, () => k.box(h, k.r.range(0.004, 0.012), k.r.range(0.005, 0.016), [R * 1.012 + h / 2, 0, k.r.range(z0 + 0.04, z1 - 0.04)], k.r.pick([win, dark, wall]))); } }, tau / (n * 4))); yield;
   // Two rings against each other on the neck behind the drum
@@ -175,4 +175,3 @@ export const developedB: Build = function* (k) {
   k.around(8, () => k.move(0.155, 0, 0.355, () => k.turn('y', -0.42, () => { k.solar(0.215, 0.078, [0, 0, 0], CELLS, gold); })), 0.2); k.around(8, () => { k.strut([0.03, 0, 0.30], [0.25, 0, 0.40], 0.0024, STEEL); k.lamp([0.256, 0, 0.402], L_RED, 0.0018, 1); }, 0.2); yield;
   k.around(4, () => cooler(k, 0.040, 0.130, 0.215, 0.290, 3), Math.PI / 4); k.lathe([[0.030, 0.33], [0.046, 0.345], [0.046, 0.385], [0.030, 0.395], [0.026, 0.45], [0.042, 0.5], [0.036, 0.5], [0.018, 0.455]], [GREY, win, GREY, COAL, STEEL, STEEL, COAL], 36); k.lathe([[0.001, 0.470], [0.024, 0.470]], nozzle(FLAME_CIVIL), 20); k.lamp([0.047, 0, 0.365], L_AMBER, 0.0018, 2); k.lamp([-0.047, 0, 0.365], L_AMBER, 0.0018, 2);
 };
-export { mini, bay, tank, can, ribsAround, CARGO, ribs };

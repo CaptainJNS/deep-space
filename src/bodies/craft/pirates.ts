@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { Mat, V } from '../../render/kit';
-import { ROCK } from './paints';
 import type { Build, Forge } from './forge';
-import { COAL, FLAME_FIRE, GLASS, HAZARD, L_FIRE, L_RED, light, ribs, rooms, STEEL } from './paints';
+import { COAL, FLAME_FIRE, GLASS, HAZARD, L_FIRE, L_RED, light, ribs, ROCK, rooms, STEEL } from './paints';
 import { thruster } from './civil';
 
 // Nothing here matches: hulls of other ships, bare primer, paint put on with a broom.

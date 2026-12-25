@@ -3,9 +3,9 @@ import type { Build, Forge } from './forge';
 import { hide, L_VIOLET, light, seam } from './paints';
 
 // Grown, not built: no straight line, no window, no engine. Light runs under the skin.
-const SKIN = hide([0.055, 0.035, 0.11]), PALE = hide([0.20, 0.12, 0.30], 0.28), VEIN = seam([0.62, 0.24, 1]), HEART = light([1.0, 0.45, 1.4]), tau = Math.PI * 2, ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+const SKIN = hide([0.055, 0.035, 0.11]), PALE = hide([0.20, 0.12, 0.30], 0.28), VEIN = seam([0.62, 0.24, 1]), HEART = light([0.60, 0.20, 1.0]), tau = Math.PI * 2, ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 /** Eyes: beads of light in a row along a line, larger in the middle. */
-const beads = (k: Forge, f: (t: number) => V, n: number, r: number) => { for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, s = r * (0.45 + 0.55 * Math.sin(t * Math.PI)); k.ball(s, f(t), light([0.75, 0.32, 1.1]), [1, 1, 1], 8); if (i % 2 === 0) k.lamps.push({ at: f(t), c: L_VIOLET, r: s * 0.8, blink: 0, spin: 0 }); } };
+const beads = (k: Forge, f: (t: number) => V, n: number, r: number) => { for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, s = r * (0.45 + 0.55 * Math.sin(t * Math.PI)); k.ball(s, f(t), light([0.62, 0.24, 1.0]), [1, 1, 1], 8); if (i % 2 === 0) k.lamps.push({ at: f(t), c: L_VIOLET, r: s * 0.8, blink: 0, spin: 0 }); } };
 
 /** A ray: wings that belong to the body and bend up, two feelers in front. */
 export const ray: Build = function* (k) {
