@@ -40,7 +40,7 @@ export class Input {
       const onButton = (e.target as HTMLElement | null)?.closest?.('button, a, select, input') && !this.captured;
       if (onButton && (e.code === 'Space' || e.code === 'Enter')) return;
       if (HELD.has(e.code)) {
-        if (onButton && e.code.startsWith('Arrow') && (e.target as HTMLElement).tagName === 'INPUT') return;
+        if (onButton && e.code.startsWith('Arrow') && ['INPUT', 'SELECT'].includes((e.target as HTMLElement).tagName)) return;
         if (!e.repeat) { this.keys.add(e.code); if (e.code === 'ArrowUp') this.addSteps(1); if (e.code === 'ArrowDown') this.addSteps(-1); }
         e.preventDefault();
         return;

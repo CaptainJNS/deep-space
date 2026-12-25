@@ -1,8 +1,9 @@
 import {
-  add, angleBetween, clamp, cross, damp, dot, len, mad, mix, mul, norm, perp, qAxis, qRight, qRot, smooth, sub, TAU, type V3,
+  add, angleBetween, clamp, cross, damp, dot, len, mad, mix, mul, norm, perp, qAxis, qRight, qRot, smooth, sub, TAU, type V3, qFwd,
 } from '../core/math';
 import { KM_PER_LY } from '../space/units';
 import { relKm, systemKm } from '../space/frames';
+import { bayOf } from '../universe/shapes';
 import { bodyPositions } from '../universe/system';
 import type { Body, Obj } from '../universe/types';
 import { steerAround } from './guard';
@@ -41,7 +42,9 @@ export class CruiseState implements FlightState {
     if (input.thrust) {
       this.settling = false;
       const floor = local * 0.5 * limitFactor(s.limit);
-      if (s.speed < cap) s.speed = Math.min(cap, s.speed + TUNE.cruiseGrow * s.pace * s.push * (input.boost ? TUNE.boost : 1) * (1 + SKIM_BOOST * s.skim) * Math.max(s.speed, floor) * dt);
+      // On a clear way the ship quickly reaches the speed that suits the distances around, and grows slower after that. Not while it still turns: it would be carried far away from where the player looks.
+      const suits = local * 4 * limitFactor(s.limit), on = input.look ? smooth(0.85, 0.98, dot(s.dir, qFwd(input.look))) : 1, grow = TUNE.cruiseGrow + (TUNE.cruiseLeave - TUNE.cruiseGrow) * on * s.clear * smooth(suits, suits * 0.5, s.speed);
+      if (s.speed < cap) s.speed = Math.min(cap, s.speed + grow * s.pace * s.push * (input.boost ? TUNE.boost : 1) * (1 + SKIM_BOOST * s.skim) * Math.max(s.speed, floor) * dt);
     }
     if (input.brake || (this.settling && s.speed > local * 0.5)) {
       s.speed *= Math.exp(-(TUNE.brake + (s.speed > local * 20 ? 1.5 : 0)) * dt);
@@ -85,7 +88,9 @@ export class WarpState implements FlightState {
     const arrive = o.arrive || (o.star ? s.cat.resolve(o.id)?.arrive ?? 0 : 0);
     if (!this.offset) {
       this.offset = d > 0 ? mul(rel, -1 / d) : [0, 0, 1];
-      if (o.body?.planet || (o.body && !o.body.star && !o.body.hole && !o.body.belt)) {
+      // To a station the ship comes from the side of its airlock.
+      if (o.body?.port) this.offset = bayOf(o.body);
+      else if (o.body?.planet || (o.body && !o.body.star && !o.body.hole && !o.body.belt)) {
         // Arrive with a good part of the day side in view.
         const sys = s.cat.system(o.sys!)!, pos = bodyPositions(sys, s.t).get(o.key!)!;
         if (len(pos) > 0) this.offset = norm(mad(this.offset, norm(mul(pos, -1)), 0.85), this.offset);
@@ -163,6 +168,10 @@ export class OrbitState implements FlightState {
   /** Highest orbit allowed so far: a star that shrinks does not pull the ship down. */
   private top = 0;
   time = 0;
+  /** In front of the airlock of a station: such an orbit is not a circle, the ship hangs there and looks at the airlock. */
+  moored = false; /** The target is a station. */ port = false;
+  /** Set anew on every step by those who work in this orbit: how much faster to circle, and a direction from the centre to turn the orbit to, with the rate in rad/s. */
+  haste = 1; toward: V3 | null = null; swing = 0;
   constructor(readonly target: string, private restore?: OrbitSave) {}
   get settled() { return this.phase === 'orbit'; }
   /** The flight that leads into the orbit. */
@@ -178,11 +187,17 @@ export class OrbitState implements FlightState {
     if (!b) return [o.radius * (o.galaxy ? 0.9 : 1.15), o.radius * 4];
     if (b.belt) return [b.belt.a * 0.985, b.belt.a * 1.015];
     if (b.type === 'wormhole') return [b.radius * 1.8, b.radius * 12];
+    if (b.port) return [b.boundary * 1.5, b.boundary * 8];
     if (b.key === 'm0') return [b.radius * (b.orbit ? 1.3 : 1.16), b.radius * 5];
     const shell = !b.orbit && sys?.byKey.get('m0');
     if (shell && !shell.orbit) return [shell.radius * 1.16, shell.radius * 5];
     return [b.boundary * 1.01, Math.max(b.arrive * 5, b.boundary * 3)];
   }
+  private pace = TUNE.orbitPeriod;
+  /** How much faster than usual the ship has to go for a turn in this time, s. */
+  hasteFor(period: number) { return Math.max(1, this.pace / period); }
+  /** Radius of the orbit in which the ship works, as near to the wanted one as this body allows. */
+  rise(r: number) { this.want = r; }
   /** Radii occupied by satellites of the target. */
   private bands(o: Obj, sys: ReturnType<Sim['cat']['system']>): { lo: number; hi: number; b: Body }[] {
     if (!o.body || !sys || o.body.belt) return [];
@@ -208,6 +223,8 @@ export class OrbitState implements FlightState {
     this.want = clamp(this.want, lo, hi);
     if (input.roll) this.n = norm(qRot(qAxis(this.u, input.roll * 0.45 * dt), this.n));
 
+    this.port = !!full.body?.port; if (full.body?.port) { this.moor(s, full.body, rel, dt); return; }
+
     // Keep out of the way of moons: stay outside their bands and cross only when the moon is far.
     let goal = this.want;
     for (const b of this.bands(full, sys)) {
@@ -220,10 +237,12 @@ export class OrbitState implements FlightState {
     }
     this.r += (goal - this.r) * damp(0.7, dt);
 
+    if (this.toward && !input.roll) { const t = cross(this.n, this.u), w = mad(this.toward, this.u, -dot(this.toward, this.u)); if (len(w) > 0.02) { const a = Math.atan2(dot(cross(t, w), this.u), dot(t, w)); this.n = norm(qRot(qAxis(this.u, clamp(a, -1, 1) * this.swing * dt), this.n)); } }
+
     const ref = Math.max(full.arrive || this.r, 1e-6);
     const wide = !full.body, belt = !!full.body?.belt;
     const period = belt ? (TAU * this.r) / 140 : (wide ? TUNE.wideOrbitPeriod : TUNE.orbitPeriod) * clamp(Math.pow(this.r / ref, 1.1), 0.5, 4);
-    this.omega = mix(this.omega, TAU / period, damp(0.5, dt));
+    this.pace = period; this.omega = mix(this.omega, (TAU / period) * this.haste, damp(this.haste > 1 ? 1.2 : 0.5, dt));
     this.u = norm(qRot(qAxis(this.n, this.omega * dt), this.u));
     this.n = norm(mad(this.n, this.u, -dot(this.n, this.u)));
     const tangent = cross(this.n, this.u);
@@ -236,6 +255,15 @@ export class OrbitState implements FlightState {
       s.loc.p = mad(s.loc.p, want, 1 / KM_PER_LY);
     }
     s.speed = this.omega * this.r;
+  }
+  /** Goes around the station to its airlock and stops there. */
+  private moor(s: Sim, b: Body, rel: V3, dt: number) {
+    const out = bayOf(b), off = angleBetween(this.u, out); this.omega = mix(this.omega, Math.min(0.6, off * 1.3), damp(2.5, dt));
+    this.u = off < 1e-5 ? out : turnDir(this.u, out, Math.min(1, (this.omega * dt) / off));
+    this.r += (Math.max(this.want, off > 0.4 ? b.boundary * 1.6 : 0) - this.r) * damp(1.1, dt);
+    const was = this.moored; this.moored = off < 0.03 && Math.abs(this.r - this.want) < this.want * 0.06; if (!was) this.time = 0; this.n = norm(mad([0, 1, 0], this.u, -this.u[1]), perp(this.u));
+    const to = add(rel, mul(this.u, this.r)); s.dir = mul(this.u, -1); s.lateral = 0; s.faceToward(s.dir, 1.3, dt, [0, 1, 0]);
+    s.advance(mul(to, 1 / dt), dt, false); s.speed = this.moored ? 0 : len(to) / dt;
   }
   private transfer(s: Sim, dt: number, o: Obj) {
     const rel = this.centre(s, o), d = len(rel), sys = o.sys ? s.cat.system(o.sys) : null;
@@ -250,7 +278,7 @@ export class OrbitState implements FlightState {
       this.r = d;
       if (this.restore) { this.want = this.restore.want; this.n = this.restore.n; this.top = Math.min(this.want, d * 1.5); }
       else {
-        this.want = o.body?.belt ? d : clamp(Math.min(d, o.arrive), lo, hi);
+        this.want = o.body?.belt ? d : o.body?.port ? o.body.boundary * MOOR : clamp(Math.min(d, o.arrive), lo, hi);
         const flat = mad(s.dir, this.u, -dot(s.dir, this.u));
         this.n = len(flat) > 0.15 ? norm(cross(this.u, norm(flat))) : perp(this.u);
         if (o.body?.belt) this.n = qRot(o.body.axis, [0, 1, 0]);
@@ -284,6 +312,8 @@ export class OrbitState implements FlightState {
   /** Altitude above the surface, km. */
   altitude(o: Obj) { return this.r - o.radius; }
 }
+/** Distance to a station in front of its airlock, in its boundaries. The way into the dock begins there. */
+export const MOOR = 2.6;
 const IDLE: FlightInput = { yaw: 0, pitch: 0, roll: 0, thrust: false, brake: false, left: false, right: false, boost: false, warp: true, steps: 0 };
 
 /** Passage through a wormhole. The far side is prepared while it lasts; the picture shows it from the first second. */

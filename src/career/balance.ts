@@ -55,8 +55,11 @@ export const REPUTATION = { done: 20, perRank: 5, late: -10, given: -15, failed:
 export const QUESTS = {
   most: 3, renew: 20 * 60, /** By the level of the station. */ board: [[1, 3], [3, 5], [5, 8]],
   slack: 1.4, urgent: 1.1, late: 0.5, /** Fuel in a reward. */ fuel: 1.5, urgentPay: 1.25,
-  scan: 15, vip: { sharp: 0.04, most: 0.5 }, fragile: 0.5, dangerous: { harm: 30, pay: 1.25 }, drop: 0.15,
+  vip: { sharp: 0.04, most: 0.5 }, fragile: 0.5, dangerous: { harm: 30, pay: 1.25 }, drop: 0.15,
 };
+
+/** Work from orbit: the ship flies over the surface until this part of it is seen. `period`: seconds for a turn around the body, `height`: radius of the orbit in radii of the body, `view`: part of the way to the horizon the instruments see, `reach`: limits of that, radians, `turn`: how fast the orbit turns to what is not seen yet, rad/s. */
+export const SURVEY = { need: 0.9, period: 23, height: 2, view: 0.78, reach: [0.36, 0.82] as [number, number], turn: 0.55, /** Part of the reward added for a find. */ find: 0.1, /** Seconds to read the verdict before the autopilot goes on. */ read: 7 };
 
 // ---- Goods (U54, U66, U68) ----
 export const GOODS = ['water', 'food', 'metals', 'rare', 'equipment', 'medicine', 'electronics', 'samples', 'ammo', 'data'] as const;

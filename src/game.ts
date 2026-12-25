@@ -86,7 +86,9 @@ export class Game implements Progress {
   hover: Obj | null = null;
   /** Object that leads the music. */
   private leader = '';
-  boosting = false;
+  boosting = false; /** The engines push. */ pushing = false;
+  /** Seconds since the mouse has moved, and since the same thing is under the reticle. */
+  still = 9; dwell = 0;
   /** Shaking of the hull after a distant blow, 0..1. */
   private rumble = 0;
   private time = 0; private last = 0; private slow = 0; private startYaw = 0;
@@ -464,7 +466,7 @@ export class Game implements Progress {
   toggleAutopilot() {
     if (this.sim.state instanceof TunnelState || this.sim.state.id === 'dock') return;
     if (this.autopilot.active) this.autopilot.stop();
-    else if (this.autopilot.toggle()) { this.ui.toast(t('msg.autoOn')); this.audio.cue('auto'); this.ui.hint(); }
+    else if (this.autopilot.toggle()) { this.audio.cue('auto'); this.ui.hint(); }
     else { this.ui.toast(t('msg.noRoute')); this.audio.cue('error'); }
     this.ui.refreshPanels();
   }
@@ -596,7 +598,7 @@ export class Game implements Progress {
       sim.step(dt, active); this.course.update(); if (this.colony.on) this.colony.step(dt, active, free && this.input.down('KeyX'), free && this.input.firing);
       if (before === 'warp' && sim.state.id === 'cruise') this.audio.cue('warpOut');
       const blow = sim.director.blow(); if (blow) { this.rumble = Math.max(this.rumble, blow); this.audio.cue('blast', blow); }
-      this.boosting = active.boost && active.thrust;
+      this.boosting = active.boost && active.thrust; this.pushing = active.thrust || active.brake || active.left || active.right; this.still = free && (input.yaw || input.pitch) ? 0 : this.still + dt; this.dwell += dt;
       this.hull.update(sim, dt, active);
       const hole = sim.contacts.find((c) => c.body.hole);
       this.disk = hole ? diskAt(hole.body, hole.rel, sim.t) : { gas: 0, deep: 0 };
@@ -605,7 +607,7 @@ export class Game implements Progress {
     this.slow -= dt;
     if (this.slow <= 0) {
       this.slow = 0.12;
-      this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null; if (this.colony?.calls(this.hover)) this.hover = null;
+      const was = this.hover?.id; this.hover = this.mode === 'play' && !this.overlay && !this.waiting && !this.photo && sim.state.id !== 'warp' && sim.state.id !== 'tunnel' ? this.aim(0.03) : null; if (this.colony?.calls(this.hover)) this.hover = null; if (this.hover?.id !== was) this.dwell = 0;
       this.audio.setSituation(this.situation(), this.power, Math.max(this.disk.gas * (0.35 + 0.65 * this.disk.deep), sim.director.shield.heat * sim.director.shield.level, this.rumble));
     }
     this.power = clamp(input.thrust ? 0.9 : 0.15 + 0.4 * smooth(0, 2, sim.speed / Math.max(sim.scale * 0.37, 1e-6)));
@@ -645,7 +647,7 @@ export class Game implements Progress {
       pose.off = qRot(pose.q, [-0.42, 0.24, 1.7]);
     }
     // Stations, traffic, cargo and enemies. Fewer ships come and go on weak cards.
-    r.hurt = this.colony.wounds; r.things = this.colony.scene(r.presetName === 'minimum' ? 0.4 : 1);
+    r.hurt = this.colony.wounds; r.survey = this.colony.survey(); r.things = this.colony.scene(r.presetName === 'minimum' ? 0.4 : 1);
     r.render(sim, pose, dt, this.time, { ship: this.overlay !== 'map' });
     const w = window.innerWidth, h = window.innerHeight;
     if (this.mode === 'play') {

@@ -5,7 +5,8 @@ import { relKm, type Loc } from '../space/frames';
 import type { Body } from '../universe/types';
 import { DOCKING, QUESTS, VOLUME } from './balance';
 import type { Blow, Career } from './career';
-import { bayOf, PORT } from './colony';
+import { bayOf } from '../universe/shapes';
+import { PORT } from './colony';
 import type { Quests } from './quests';
 import type { Quest, Thing } from './state';
 

@@ -11,6 +11,7 @@ import { planetMaterial } from '../bodies/planet';
 import { makeSimple, setSimple, type Simple } from '../bodies/simple';
 import { cometMaterial, makeBelt, TAIL_KM } from '../bodies/small';
 import { starMaterial } from '../bodies/star';
+import { makeSurvey, type SurveyView } from '../bodies/survey';
 import { systemKm, type Loc } from '../space/frames';
 import { KM_PER_AU, KM_PER_LY } from '../space/units';
 import type { Catalog } from '../universe/catalog';
@@ -109,6 +110,8 @@ export class BodySet {
   private guests = new Map<string, VisitorView>(); private debris = new Map<string, ReturnType<typeof makeEjecta>>();
   constructor(private gl: THREE.WebGLRenderer, private assets: Assets, private blackCube: THREE.CubeTexture) { this.scene.add(this.flares.mesh); }
   private get preset() { return this.assets.preset; }
+  /** The body that is being surveyed from orbit. */
+  survey: SurveyView | null = null; private net: ReturnType<typeof makeSurvey> | null = null;
   private simple: THREE.Mesh[] = []; private stood = 0;
   /** A plain ball or glow in place of a body whose shader is not ready. */
   private stand(what: Simple, rel: V3, r: number, order: number, tint: readonly number[], sun: V3 = [0, 1, 0], col: V3 = [1, 1, 1]) {
@@ -165,7 +168,7 @@ export class BodySet {
   /** `cam`: camera relative to the ship, km. */
   update(s: Scenery, cam: V3, time: number): void {
     const sys = s.system, t = s.t;
-    this.flares.begin(); this.complete = true; this.edges = false; this.load = 0; this.stood = 0;
+    if (this.net) this.net.mesh.visible = false; this.flares.begin(); this.complete = true; this.edges = false; this.load = 0; this.stood = 0;
     if (!sys) { if (this.viewSys) this.clear(); this.light = { dir: norm([0.45, 0.5, 0.75]), col: [0.34, 0.37, 0.44], pos: null }; this.gas = { gas: 0, deep: 0 }; this.gasNear = 0; for (const o of this.simple) o.visible = false; this.flares.end(); return; }
     if (this.viewSys !== sys.id) { this.clear(); this.viewSys = sys.id; }
     const pos = bodyPositions(sys, t), own = s.loc.body ? pos.get(s.loc.body) ?? null : null, me = systemKm(s.cat, s.loc, t);
@@ -276,6 +279,9 @@ export class BodySet {
       if (b.star && u.uGain) u.uGain.value = look.gain;
       if (u.uRot) (u.uRot.value as THREE.Matrix3).setFromMatrix4(quatMat(qConj(rotQ)));
       if (b.planet) {
+        if (this.survey?.id === b.id) {
+          const o = (this.net ??= makeSurvey()); if (!o.mesh.parent) this.scene.add(o.mesh); o.set(this.survey); o.mesh.visible = this.ready([o.mesh]); o.mesh.renderOrder = n + 1; o.mesh.position.copy(v.objs[0].position); o.mat.uniforms.uCam.value.copy(u.uCam.value); o.mat.uniforms.uRot.value.copy(u.uRot.value); if (u.uSun) o.mat.uniforms.uSun.value.copy(u.uSun.value);
+        }
         const map = px > 2 ? this.assets.surface(b, px) : null;
         if (!this.assets.mapReady(b, px)) this.complete = false;
         if (map) { u.uMap.value = map.tex; u.uMapSize.value = map.size; } else if (!u.uMap.value) u.uMap.value = this.blackCube;

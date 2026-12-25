@@ -16,7 +16,7 @@ import { boundaryDistance, boundaryNormal } from '../universe/shapes';
 import { cellStars, dsosNear, LAYERS, realStarList } from '../universe/stars';
 import { beltDistance, beltPoint, bodyPositions } from '../universe/system';
 import type { Body, Obj, StarRec, System } from '../universe/types';
-import { contactScale, dangerPhase, limitInward, sweep, type Contact, type DangerPhase } from './guard';
+import { contactScale, dangerPhase, goesPast, limitInward, missOf, sweep, type Contact, type DangerPhase } from './guard';
 import type { FlightState, StateId, TunnelState } from './states';
 import { CruiseState, OrbitState, WarpState } from './states';
 import { SKIM_BOOST, skimAt } from './skim';
@@ -93,6 +93,8 @@ export class Sim {
   limit = 1;
   /** 0..1: gliding along rings or a disk, see skim.ts. */
   skim = 0;
+  /** Something smaller than a planet is so near that it sets the pace. */
+  private tight = false;
   target: string | null = null;
   state: FlightState = new CruiseState();
   /** Set while the player's hands are off the controls: the ship comes to a stop. */
@@ -209,8 +211,8 @@ export class Sim {
         this.contacts.push(c);
         min = Math.min(min, c.d + 0.05 * c.scale);
       }
-      if (this.speed < ROCK_SPEED) for (const r of this.rocks) min = Math.min(min, len(sub(r.p, me)) - r.r * 0.6);
-      this.scale = Math.max(1, min); if (this.rules) this.scale = Math.min(this.scale, Math.max(0.25, this.rules.room()));
+      const bodies = min; if (this.speed < ROCK_SPEED) for (const r of this.rocks) min = Math.min(min, len(sub(r.p, me)) - r.r * 0.6);
+      this.scale = Math.max(1, min); if (this.rules) this.scale = Math.min(this.scale, Math.max(0.25, this.rules.room())); this.tight = this.scale < Math.max(1, bodies);
       return;
     }
     if (this.loc.gal >= 0) {
@@ -275,12 +277,12 @@ export class Sim {
     }
     if (this.loc.sys) {
       for (const c of this.contacts) {
-        const D = len(c.rel), closing = -dot(c.rel, this.dir) / D, B = c.scale;
-        if (closing <= 0 && !(c.body.key === 'm0' && c.d < B)) { cap = Math.min(cap, 4 * (Math.max(0, c.d) + 0.05 * B)); continue; }
+        const B = c.scale;
         if (c.body.key === 'm0' && c.d < B) { cap = Math.min(cap, Math.max(Math.max(0, c.d) + 0.004 * B, this.wayAhead(c))); continue; }
-        const miss = (Math.sqrt(Math.max(0, 1 - closing * closing)) * D) / Math.max(c.body.boundary, 1);
-        const free = smooth(1.15, 4, miss);
-        cap = Math.min(cap, (1 + 3 * free) * (Math.max(0, c.d) + (0.004 + 0.05 * free) * B));
+        // Only a course into the object brakes the ship. Close by it goes past at a pace that lets it be seen, farther aside and away from it nothing holds the ship.
+        const miss = missOf(c, this.dir), aside = c.body.id === this.target ? 0 : smooth(2.2, 5, miss); if (miss === Infinity || aside >= 1) continue;
+        const free = smooth(1.04, 1.6, miss);
+        cap = Math.min(cap, ((1 + 4 * free) * (Math.max(0, c.d) + (0.004 + 0.35 * free) * B)) / (1 - aside));
       }
       if (this.rules && this.state.id === 'cruise') cap = Math.min(cap, Math.max(0.25, this.rules.room() * 1.3));
       const wreck = this.contacts.find((c) => c.body.key === 'm0'), piece = wreck && debrisNear(wreck.body, wreck.rel, this.t);
@@ -308,6 +310,12 @@ export class Sim {
     return K * cap * (1 + SKIM_BOOST * this.skim) * this.pace;
   }
 
+  /** 0..1: the way away from here is clear, so the ship gathers speed quickly. Among small things, in a fight and in front of a wall it stays careful. */
+  get clear(): number {
+    if (!this.loc.sys || this.tight) return 0; let k = 1;
+    for (const c of this.contacts) if (c.d < c.scale * 6) k = Math.min(k, c.body.key === 'm0' ? (c.d < c.scale ? 0 : 1) : goesPast(c, this.fwd));
+    return k;
+  }
   /** Free way ahead among the parts of a structure, km: an opening does not slow the ship down as a wall does. Counts no more than the width of the opening allows. */
   private wayAhead(c: Contact): number {
     const R = c.body.radius, most = Math.max(0, c.d) * 12 + 0.03 * R; let at = 0, d = c.d;
@@ -342,7 +350,7 @@ export class Sim {
     if (this.state.id === 'cruise') {
       for (const c of this.contacts) {
         if (c.d > c.scale) continue;
-        const n = c.body.key === 'm0' ? boundaryNormal(c.body, c.rel, this.t) : norm(c.rel), vin = -dot(vel, n);
+        const n = c.body.key === 'm0' ? boundaryNormal(c.body, c.rel, this.t) : norm(c.rel), v = len(vel), vin = v > 0 ? -dot(vel, n) * (1 - goesPast(c, mul(vel, 1 / v))) : 0;
         const p = dangerPhase(c, vin, pushing && dot(this.fwd, n) < -0.1);
         if (RANK[p] > RANK[phase]) { phase = p; id = c.body.id; distance = Math.max(0, c.d); }
       }

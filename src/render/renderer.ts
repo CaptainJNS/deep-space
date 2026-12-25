@@ -3,6 +3,7 @@ import { add, clamp, damp, dot, len, mix, mul, norm, qAxis, qMul, qRot, smooth, 
 import { makeShield, SHELLS } from '../bodies/fx';
 import { makeSimple } from '../bodies/simple';
 import { makeRocks } from '../bodies/small';
+import type { SurveyView } from '../bodies/survey';
 import type { Craft, Flash } from '../space/craft';
 import type { Sim } from '../flight/sim';
 import { TunnelState } from '../flight/states';
@@ -65,6 +66,8 @@ export class SpaceRenderer {
   private giant: ReturnType<typeof makeRocks> | null = null; private giantScene = new THREE.Scene();
   /** Stations, ships, cargo and shots to draw, relative to the ship. Null: there are none, as in Exploration. */
   things: { list: Craft[]; flashes: Flash[] } | null = null;
+  /** What a survey from orbit has seen of a planet. */
+  set survey(v: SurveyView | null) { this.here.survey = v; }
   /** Damage of the player's ship that can be seen: smoke and sparks, 0..1. */
   hurt = 0;
   /** Made when the first of them appears. */

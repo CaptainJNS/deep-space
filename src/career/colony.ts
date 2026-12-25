@@ -4,6 +4,7 @@ import { TIME_SCALE } from '../core/time';
 import type { Loc } from '../space/frames';
 import { universeLy } from '../space/frames';
 import type { Catalog } from '../universe/catalog';
+import { bayOf } from '../universe/shapes';
 import { bodyPositions, isGiant, orbitPos } from '../universe/system';
 import type { Body, Orbit, System } from '../universe/types';
 import { GROWTH, KINDS, type ColonyKind, type Union } from './balance';
@@ -88,8 +89,6 @@ function facing(sys: System, host: Body | null, o: Orbit, r: Rng): Quat {
   const out = angle(place(o.phase)) + (host ? side : Math.sign(side) * 1.9);
   return qMul(qAxis([0, 1, 0], out + Math.PI), qAxis([1, 0, 0], tilt));
 }
-/** The way out of the docking bay of a station. */
-export const bayOf = (b: Body): V3 => qRot(b.axis, [0, 0, -1]);
 /** Where a ship floats after it has left the station: relative to its centre, and the way it looks. */
 export function berth(b: Body, away = 1.15): { p: V3; q: Quat } { const out = bayOf(b); return { p: mul(out, b.boundary * away), q: qLook(out, [0, 1, 0]) }; }
 
