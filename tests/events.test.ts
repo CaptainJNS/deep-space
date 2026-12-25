@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Autopilot } from '../src/autopilot/autopilot';
-import { len, norm, sub, type V3 } from '../src/core/math';
+import { len, mul, norm, qLook, sub, type V3 } from '../src/core/math';
 import { Rng } from '../src/core/rng';
 import { TIME_SCALE } from '../src/core/time';
 import { anchorAt, visitorPlace, visitorPlan } from '../src/events/aliens';
@@ -111,10 +111,14 @@ describe('collision', () => {
       const T = impactTime({ a: c.a } as never); let v = sim.velocity(), at = systemKm(sim.cat, sim.loc, sim.t), jerk = 0, close = Infinity, hit = 0; void v;
       fly(sim, T + 20, () => {
         const p = systemKm(sim.cat, sim.loc, sim.t), centre = bodyPositions(sim.system!, sim.t).get(c.b)!, d = len(sub(p, centre)); jerk = Math.max(jerk, Math.abs(d - len(sub(at, centre))) / goal.radius); at = p;
-        const e = sim.cat.events[0], s = e ? age(e, sim.t) : -1; if (s > T - 1) close = Math.min(close, d / goal.radius);
+        const e = sim.cat.events[0], s = e ? age(e, sim.t) : -1; if (s > T - 1 && s < T) close = Math.min(close, d / goal.radius);
         const m = sim.system!.byKey.get(c.a); if (m && s > T && s < T + 2) hit = len(sub(bodyPositions(sim.system!, sim.t).get(c.a)!, centre)) / (goal.radius + m.radius);
       });
-      expect(start / goal.radius).toBeLessThan(9); expect(close).toBeGreaterThan(8); expect(jerk).toBeLessThan(0.05); expect(hit).toBeGreaterThan(0.3); expect(hit).toBeLessThan(1.05);
+      expect(start / goal.radius).toBeLessThan(9); expect(close).toBeGreaterThan(5.5); expect(jerk).toBeLessThan(0.05); expect(hit).toBeGreaterThan(0.3); expect(hit).toBeLessThan(1.05);
+      // As soon as it is over the ship may fly right up to what is left.
+      expect(sim.director.lowest(c.b)).toBe(0);
+      sim.state = new CruiseState(); for (let i = 0; i < 60 * 45; i++) { const q = qLook(norm(mul(sim.loc.p, -1)), [0, 1, 0]); sim.step(1 / 60, { ...NO_INPUT, thrust: true, look: q }); }
+      expect(sim.loc.body).toBe(c.b); expect(len(sim.loc.p) / goal.radius).toBeLessThan(1.03);
       const now = sim.system!, left = now.byKey.get(c.b)!; expect(now.byKey.has(c.a)).toBe(false); expect(left.planet!.kind).toBe('lava'); expect(left.ring!.outer).toBeGreaterThan(goal.radius * 1.5);
     }
     expect(moons + pairs).toBeGreaterThan(2);

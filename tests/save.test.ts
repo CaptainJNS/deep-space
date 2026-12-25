@@ -47,7 +47,8 @@ describe('save code', () => {
     expect(len(sub(b.sim.loc.p, a.sim.loc.p))).toBeLessThan(1e-6);
     b.sim.q.forEach((x, i) => expect(x).toBeCloseTo(a.sim.q[i], 5));
     expect(b.sim.t).toBe(a.sim.t); expect(b.sim.target).toBe('G1');
-    expect(b.route.stops).toEqual(a.route.stops); expect(b.route.index).toBe(1);
+    // The target of an old save, which was not in the route, comes first in it.
+    expect(b.route.current).toBe('G1'); expect(b.route.stops.filter((x) => x !== 'G1')).toEqual(a.route.stops); expect(b.route.index).toBe(1);
     expect(b.journal).toEqual(a.journal); expect([...b.sim.visited]).toEqual([...a.sim.visited]);
     expect([...b.sim.cat.links]).toEqual([...a.sim.cat.links]); expect([...b.sim.cat.known].sort()).toEqual([...a.sim.cat.known].sort());
     const r0 = len(a.sim.loc.p); run(a, 5); run(b, 5);

@@ -1,9 +1,9 @@
 import type { FlightInput } from '../flight/sim';
 
-export type Action = 'lock' | 'pick' | 'unlock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'photo' | 'ship' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal' | 'debug';
+export type Action = 'lock' | 'stop' | 'pick' | 'unlock' | 'orbit' | 'autopilot' | 'map' | 'routes' | 'photo' | 'ship' | 'hide' | 'fullscreen' | 'escape' | 'menu' | 'journal' | 'debug';
 /** Keys are identified by physical position, so any keyboard layout works. */
 export const BINDINGS: Record<string, Action> = {
-  KeyF: 'lock', KeyO: 'orbit', KeyG: 'autopilot', KeyM: 'map', KeyR: 'routes', KeyC: 'photo', KeyV: 'ship', KeyH: 'hide',
+  KeyF: 'lock', KeyT: 'stop', KeyO: 'orbit', KeyG: 'autopilot', KeyM: 'map', KeyR: 'routes', KeyC: 'photo', KeyV: 'ship', KeyH: 'hide',
   Enter: 'fullscreen', NumpadEnter: 'fullscreen', Escape: 'escape', KeyP: 'menu', KeyJ: 'journal', ...(__DEBUG__ ? { KeyB: 'debug' as const } : {}),
 };
 const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown']);

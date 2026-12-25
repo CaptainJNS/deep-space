@@ -219,7 +219,7 @@ export function decodeRecord(b: Uint8Array): SaveData {
       case S.orbit: d.orbit = { id: readId(s, c), r: s.f64(), want: s.f64(), n: s.v3() }; break;
       case S.target: d.target = readId(s, c); break;
       case S.route: {
-        const auto = s.u8() === 1, index = s.uint(), n = s.list(10), stops: string[] = [];
+        const auto = s.u8() === 1, index = s.uint(), n = s.list(30), stops: string[] = [];
         for (let i = 0; i < n; i++) stops.push(readId(s, c));
         d.route = { stops, index: Math.min(index, n), auto };
         break;

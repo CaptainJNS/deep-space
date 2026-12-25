@@ -259,7 +259,8 @@ export class Sim {
     if (this.loc.sys) {
       for (const c of this.contacts) {
         const D = len(c.rel), closing = -dot(c.rel, this.dir) / D, B = c.scale;
-        if (closing <= 0) { cap = Math.min(cap, 4 * (Math.max(0, c.d) + 0.05 * B)); continue; }
+        if (closing <= 0 && !(c.body.key === 'm0' && c.d < B)) { cap = Math.min(cap, 4 * (Math.max(0, c.d) + 0.05 * B)); continue; }
+        if (c.body.key === 'm0' && c.d < B) { cap = Math.min(cap, Math.max(Math.max(0, c.d) + 0.004 * B, this.wayAhead(c))); continue; }
         const miss = (Math.sqrt(Math.max(0, 1 - closing * closing)) * D) / Math.max(c.body.boundary, 1);
         const free = smooth(1.15, 4, miss);
         cap = Math.min(cap, (1 + 3 * free) * (Math.max(0, c.d) + (0.004 + 0.05 * free) * B));
@@ -289,6 +290,13 @@ export class Sim {
     return K * cap * (1 + SKIM_BOOST * this.skim);
   }
 
+  /** Free way ahead among the parts of a structure, km: an opening does not slow the ship down as a wall does. Counts no more than the width of the opening allows. */
+  private wayAhead(c: Contact): number {
+    const R = c.body.radius, most = Math.max(0, c.d) * 12 + 0.03 * R; let at = 0, d = c.d;
+    for (let i = 0; i < 14 && at < most && d > 5e-4 * R; i++) { at += Math.max(d, 1e-3 * R); d = boundaryDistance(c.body, mad(c.rel, this.dir, at), this.t); }
+    return Math.min(at, most);
+  }
+
   /** Applies the approach policy and moves the ship by velocity × dt. */
   advance(vel: V3, dt: number, guarded = true, pushing = false) {
     this.updateDanger(vel, pushing);
@@ -304,7 +312,7 @@ export class Sim {
     for (const c of this.contacts) {
       const b = c.body; if (b.key !== 'm0' || !b.spin || c.d > c.scale * 0.5) continue;
       for (const lead of [0.4, 1.3]) {
-        const t = this.t + lead * TIME_SCALE, d = boundaryDistance(b, c.rel, t), keep = b.radius * 0.008;
+        const t = this.t + lead * TIME_SCALE, d = boundaryDistance(b, c.rel, t), keep = b.radius * 0.003;
         if (d < keep) want = mad(want, boundaryNormal(b, c.rel, t), (keep - d) / lead);
       }
     }
@@ -316,7 +324,7 @@ export class Sim {
     if (this.state.id === 'cruise') {
       for (const c of this.contacts) {
         if (c.d > c.scale) continue;
-        const n = norm(c.rel), vin = -dot(vel, n);
+        const n = c.body.key === 'm0' ? boundaryNormal(c.body, c.rel, this.t) : norm(c.rel), vin = -dot(vel, n);
         const p = dangerPhase(c, vin, pushing && dot(this.fwd, n) < -0.1);
         if (RANK[p] > RANK[phase]) { phase = p; id = c.body.id; distance = Math.max(0, c.d); }
       }

@@ -76,10 +76,9 @@ export function sweep(contacts: Contact[], delta: V3, t: number): { moved: V3; b
 export function dangerPhase(c: Contact | null, vin: number, pushing: boolean): DangerPhase {
   if (!c) return 'none';
   const x = c.d / c.scale;
-  if (x < 0.02 && pushing) return 'lockout';
-  if (x < 0.22 && vin > 0) return 'intercept';
-  // The warning belongs to the boundary, not to the disk around a black hole.
-  if (x < (c.body.hole ? 0.4 : 0.75) && vin > 0 && c.d / Math.max(vin, 1e-6) < 12) return 'warning';
+  if (x < 0.008 && pushing) return 'lockout';
+  if (x < 0.05 && vin > 0) return 'intercept';
+  if (x < 0.25 && vin > 0 && c.d / Math.max(vin, 1e-6) < 12) return 'warning';
   return 'none';
 }
 

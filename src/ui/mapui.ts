@@ -3,7 +3,6 @@ import { warpTime } from '../flight/tuning';
 import { fmtDist, fmtTime, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import { surfaceDist, type Game } from '../game';
 import { CATEGORIES, type MapNode, type ScaleName } from '../navigation/map';
-import { MAX_STOPS } from '../navigation/route';
 import { secretsFound } from '../universe/catalog';
 import { btn, h, setText, show } from './dom';
 
@@ -58,15 +57,16 @@ export class MapUi {
     this.updateCard();
   }
   private updateCard() {
-    const { g } = this, id = g.map.selected, o = id ? g.sim.cat.lookup(id) : null, key = `${id}|${g.route.stops.length}|${g.sim.target}`;
+    const { g } = this, id = g.map.selected, o = id ? g.sim.cat.lookup(id) : null, key = `${id}|${g.route.stops.length}.${g.route.index}|${g.sim.target}`;
     show(this.card, !!o);
     if (!o || key === this.cardFor) return;
     this.cardFor = key;
     const full = g.sim.cat.resolve(o.id) ?? o, d = len(g.sim.relTo(o));
     this.card.replaceChildren(h('b', { text: objName(o.name) }), h('span', { text: typeLabel(full) }),
       h('span', { text: `${t('map.fromHere', { d: fmtDist(surfaceDist(o, d)) })} · ${t('map.warp', { t: fmtTime(warpTime(d, g.sim.scale, full.arrive)) })}` }), ...(g.sim.visited.has(o.id) ? [h('span', { text: t('map.visited') })] : []),
-      h('div', { class: 'line' }, btn(t('map.setTarget'), () => { g.setTarget(o.id); this.cardFor = ''; }, 'main small'), btn(t('map.addStop'), () => {
-        if (g.route.stops.length >= MAX_STOPS) g.ui.toast(t('route.full')); else { g.route.add(o.id); if (g.route.done) g.route.index = g.route.stops.length - 1; g.audio.cue('click'); } this.cardFor = '';
+      h('div', { class: 'line' }, btn(t('map.setTarget'), () => { g.setTarget(o.id); this.cardFor = ''; }, 'main small'), btn(t(g.route.has(o.id) ? 'map.dropStop' : 'map.addStop'), () => {
+        if (g.route.has(o.id)) { g.course.edit((r) => r.remove(r.stops.indexOf(o.id))); g.audio.cue('click'); } else g.addStop(o.id);
+        this.cardFor = '';
       }, 'small')));
   }
 }

@@ -95,7 +95,7 @@ export class Director {
     const { sim } = this, { size, count } = visitorPlan(r), from = r.p ?? [0, 0, 0]; let min = 9;
     for (let s = 0; s <= ALIENS.time; s += 4) for (let i = 0; i < count; i++) {
       const off = sub(add(anchorAt(r, s), visitorPlace(r, s, i).p), from);
-      for (const c of sim.contacts) min = Math.min(min, (len(add(c.rel, off)) - c.body.boundary) / size - 1.4);
+      for (const c of sim.contacts) min = Math.min(min, (len(add(c.rel, off)) - c.body.clearance) / size - 1.4);
     }
     return min;
   }
@@ -137,13 +137,14 @@ export class Director {
   // ---- Protection of the ship ----
   private guard(sys: System | null, dt: number) {
     const { sim } = this; this.zones = []; let want: V3 = [0, 0, 0];
-    const crash = this.current(sys).some((r) => r.kind === 'impact' && age(r, sim.t) < impactTime(r) + IMPACT.end); this.ramp = crash ? Math.min(1, this.ramp + dt / 26) : 0;
+    // Until the blow the computer keeps the ship away from both bodies; right after it the way to them is free again.
+    const crash = this.current(sys).some((r) => r.kind === 'impact' && age(r, sim.t) < impactTime(r) + IMPACT.free); this.ramp = crash ? Math.min(1, this.ramp + dt / 26) : 0;
     for (const r of this.current(sys)) {
-      const s = age(r, sim.t), k = smooth(0, 1, this.ramp);
-      if (r.kind === 'impact' && s < impactTime(r) + IMPACT.end) {
+      const s = age(r, sim.t), k = smooth(0, 1, this.ramp) * smooth(IMPACT.free, 0, r.kind === 'impact' ? s - impactTime(r) : 0);
+      if (r.kind === 'impact' && s < impactTime(r) + IMPACT.free) {
         const T = impactTime(r), g = sys!.byKey.get(r.b!), m = sys!.byKey.get(r.a!);
-        if (g) this.zones.push({ key: g.key, r: g.radius * (1 + 8 * k) });
-        if (m && s < T + IMPACT.gone) this.zones.push({ key: m.key, r: m.radius * (1 + 6 * k) });
+        if (g) this.zones.push({ key: g.key, r: g.radius * (1 + 5 * k) });
+        if (m && s < T + IMPACT.gone) this.zones.push({ key: m.key, r: m.radius * (1 + 4 * k) });
         for (const z of this.zones) { const c = sim.contacts.find((x) => x.body.key === z.key); if (!c) continue; const d = len(c.rel); if (d < z.r) want = mad(want, norm(c.rel), (z.r * 1.03 - d) * 0.13); }
       } else if (r.kind === 'aliens' && s > 0 && s < ALIENS.time) {
         // They do not notice the ship; it is the ship that is gently pushed aside.

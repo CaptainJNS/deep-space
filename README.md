@@ -12,7 +12,7 @@ Open `dist/index.html` with a double click. It is one offline file: no server, n
 
 The mouse looks around the ship; hold **W** to fly where you look, **S** to brake.
 
-Aim at something, press **F** or the left mouse button to lock it (the right button releases it) and hold **Space** to warp there. **O** holds an orbit, **M** opens the map, **R** finds routes, **C** is the photo mode, **H** clears the screen, **P** opens the menu with every other key and the choice of ship.
+Aim at something, press **F** or the left mouse button to lock it (the right button releases it) and hold **Space** to warp there. **O** holds an orbit, **M** opens the map, **T** adds what you aim at to the route, **R** finds routes, **C** is the photo mode, **H** clears the screen, **P** opens the menu with every other key and the choice of ship.
 
 Now and then something happens around the ship: visitors, a giant comet, a collision, the explosion of a star. The ship is never harmed. Explosions and collisions can be switched off in the menu, "Events".
 
@@ -62,6 +62,7 @@ The panel lists the nearest megastructures with their design and state, wormhole
 - **How often events occur and in which shares:** `GAP`, `FIRST` (the first event of a new journey) and `SHARES` in `src/events/director.ts`; how long each of them lasts: the constants at the top of `src/universe/fate.ts`.
 - **A new design of a megastructure:** its generator in `src/universe/mega.ts`. The picture and the approach boundary are both made from the same solids, so they always match.
 - **Travel times:** `src/flight/tuning.ts`.
+- **How close the ship may come:** `HULL` in `src/universe/system.ts`, `SKIN` in `src/universe/mega.ts` for structures. Leave `clearance` alone: the orbits are laid out by it.
 - **Music of an object:** its themes in `SCORE`, `src/audio/themes.ts`: melody, chords, one-bar patterns, instruments, tempo. The tests check that the melody fits the chords and stays below C6. Afterwards even out the loudness: the comment at `GAIN` tells how. How loud a type is in the game: `WEIGHT` in `src/audio/situation.ts`.
 - **A new ship:** add a model to `src/render/ships.ts` and its name to both languages.
 - **A new language:** copy `src/i18n/lang/en.ts`, translate the values. The build fails if a string is missing.

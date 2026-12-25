@@ -2,7 +2,7 @@ import { add, clamp, cross, len, mad, mix, mul, norm, perp, qAxis, qConj, qRot, 
 import { hash, Rng } from '../core/rng';
 import { TIME_SCALE } from '../core/time';
 import { R_SUN } from '../space/units';
-import { makeStarBody, orbitPos, planetBoundary } from './system';
+import { HULL, makeStarBody, orbitPos, planetBoundary } from './system';
 import type { Body, PlanetParams, StarRec, System } from './types';
 
 /**
@@ -28,7 +28,8 @@ export const isDisaster = (k: EventKind) => k === 'nova' || k === 'impact';
 
 /** Moments of a star explosion, seconds of the player after the start. */
 export const NOVA = { shield: 2.5, flash: 7, cross: 90, end: 170 };
-export const IMPACT = { moon: 55, planet: 80, gone: 5, end: 110 };
+/** `gone`: the smaller body has fallen apart; `free`: the ship may come close again; `end`: the last fragments are gone. */
+export const IMPACT = { moon: 55, planet: 80, gone: 5, free: 12, end: 110 };
 export const COMET = { time: 540, near: 130, speed: 3.2e4 };
 export const ALIENS = { time: 125 };
 /** Seconds of the player since the start of an event. */
@@ -106,7 +107,7 @@ export const COMET_KEY = 'gc', SHELL_KEY = 'n0';
 function giantComet(sys: System, r: EventRec): Body {
   const g = new Rng(hash(r.seed, 41)), radius = g.range(140, 520);
   return {
-    id: `${sys.id}#${COMET_KEY}`, key: COMET_KEY, type: 'comet', name: '@giantComet', parent: null, radius, boundary: radius * 1.5, clearance: radius * 1.5, arrive: radius * 9, mode: 'blocked', hidden: false, orbit: null,
+    id: `${sys.id}#${COMET_KEY}`, key: COMET_KEY, type: 'comet', name: '@giantComet', parent: null, radius, boundary: radius * HULL.comet, clearance: radius * 1.5, arrive: radius * 9, mode: 'blocked', hidden: false, orbit: null,
     axis: qAxis([1, 0, 0], g.range(0, 1)), spin: TAU / (6 * 3600), seed: r.seed, tail: 1.9e7, move: (t, _own, at) => cometPath(sys, r, t, at),
   };
 }

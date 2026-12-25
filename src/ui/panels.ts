@@ -102,7 +102,7 @@ export class Menu {
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
   private world() { return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t('world.about') }), this.toggle('disasters', 'world.disasters')); }
   private controls() {
-    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p'];
+    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 't', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p'];
     return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'), h('h3', { text: t('photo.title') }), h('p', { text: t('photo.tip') }));
   }
   private language() { return h('div', {}, h('h3', { text: t('menu.language') }), langChips(this.g)); }
@@ -127,21 +127,24 @@ export class RoutesPanel {
     skip.addEventListener('change', () => { this.skip = skip.checked; g.ui.refreshPanels(); });
     const options = findRoutes(sim, this.query, this.skip), finds = (MEGA_TYPES as readonly string[]).includes(this.query) || this.query === 'wormhole' || this.query === 'rogue';
     const list = options.length ? options.map((o) => h('div', { class: 'opt' }, h('div', {}, h('b', { text: t(('route.' + o.kind) as Key) }), h('small', { text: o.stops.map((s) => objName(s.name) + (this.query === 'blackHole' ? ` (${typeLabel(sim.cat.resolve(s.id) ?? s).toLowerCase()})` : '')).join(', ') }), h('small', { text: t('route.total', { d: fmtDist(o.km), t: fmtTime(o.seconds) }) })),
-      btn(t('route.use'), () => { g.autopilot.stop(); route.set(o.stops.map((s) => s.id)); g.setTarget(route.current); g.ui.refreshPanels(); }, 'small')))
+      h('div', { class: 'btns' }, btn(t('route.use'), () => { g.autopilot.stop(); g.course.edit((r) => r.set(o.stops.map((s) => s.id))); g.ui.refreshPanels(); }, 'small'), btn(t('route.append'), () => { for (const s of o.stops) g.addStop(s.id); g.ui.refreshPanels(); }, 'small'))))
       : [h('p', { text: t(finds ? 'route.noneFinds' : 'route.none') })];
 
+    // The same finds one by one, to put a route together by hand.
+    const single = options.length ? options[options.length - 1].stops : [];
+    const picks = single.length > 1 && h('div', {}, h('h3', { text: t('route.single') }), h('div', { class: 'chips' }, ...single.map((s) => h('button', { class: 'chip', text: objName(s.name), attr: { type: 'button', 'aria-pressed': String(route.has(s.id)) }, on: { click: () => { if (route.has(s.id)) g.course.edit((r) => r.remove(r.stops.indexOf(s.id))); else g.addStop(s.id); g.ui.refreshPanels(); } } }))));
     const stops = route.stops.map((id) => sim.cat.lookup(id)), ok = stops.filter((o) => o !== null);
     const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true);
     const mine = stops.map((o, i) => o && h('div', { class: `stop ${i < route.index ? 'past' : i === route.index ? 'now' : ''}` }, h('span', { text: String(i + 1) }),
       h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeLabel(o)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` })),
-      h('div', { class: 'btns' }, ...([['↑', 'route.up', () => route.move(i, -1)], ['↓', 'route.down', () => route.move(i, 1)], ['✕', 'route.remove', () => route.remove(i)]] as const).map(([s, l, f]) =>
+      h('div', { class: 'btns' }, ...([['↑', 'route.up', () => g.course.edit((r) => r.move(i, -1))], ['↓', 'route.down', () => g.course.edit((r) => r.move(i, 1))], ['✕', 'route.remove', () => g.course.edit((r) => r.remove(i))]] as const).map(([s, l, f]) =>
         h('button', { class: 'btn icon', text: s, attr: { type: 'button', 'aria-label': t(l), title: t(l) }, on: { click: () => { f(); g.ui.refreshPanels(); } } })))));
     return h('div', { class: 'side wide', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('route.title') } },
       h('header', {}, h('h2', { text: t('route.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
       h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...searchTypes(sim.cat).map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
-      h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list),
+      h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list, picks),
       h('div', {}, h('h3', { text: t('route.mine') }), ...(mine.length ? mine : [h('p', { text: t('route.empty') })]),
-      mine.length > 0 && h('div', {}, h('div', { class: 'dialog-line row' }, btn(t(g.autopilot.active ? 'route.stop' : 'route.start'), () => { g.toggleAutopilot(); if (g.autopilot.active) g.closeOverlay(); }, 'main'), btn(t('route.clear'), () => { g.autopilot.stop(); route.clear(); g.ui.refreshPanels(); })), h('p', { text: t('route.follow') }))));
+      mine.length > 0 && h('div', {}, h('div', { class: 'dialog-line row' }, btn(t(g.autopilot.active ? 'route.stop' : 'route.start'), () => { g.toggleAutopilot(); if (g.autopilot.active) g.closeOverlay(); }, 'main'), btn(t('route.clear'), () => { g.autopilot.stop(); g.course.edit((r) => r.clear()); g.ui.refreshPanels(); })), h('p', { text: t('route.follow') }))));
   }
 }
 
@@ -191,7 +194,7 @@ export class JournalPanel {
       return h('div', { class: `entry ${find ? 'find' : ''}` }, h('div', {}, h('b', { text: label(o) }),
         h('small', { text: [find && star ? objName(star.name) : typeLabel(o), fmtDist(len(g.sim.relTo(o))), j ? fmtDate(j.date) : ''].filter(Boolean).join(' · ') }),
         find && h('p', { text: [t(('about.' + o.type) as Key), o.body?.mega && t(`mega.${o.body.mega.state}About`)].filter(Boolean).join(' ') }), other && h('small', { text: t('journal.leads', { place: `${objName(other.name)}, ${typeLabel(other)}` }) })),
-      btn(t('map.setTarget'), () => { g.setTarget(id); g.closeOverlay(); }, 'small'));
+      h('div', { class: 'btns' }, btn(t('map.setTarget'), () => { g.setTarget(id); g.closeOverlay(); }, 'small'), btn(t('map.addStop'), () => g.addStop(id), 'small')));
     };
     const happened = (r: EventRec): HTMLElement => {
       const star = cat.lookup(`${r.sys}#0`), base = cat.system(r.sys)?.fate?.base, name = (k?: string) => { const b = base?.find((x) => x.key === k); return b ? objName(b.name) : ''; };

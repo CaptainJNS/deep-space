@@ -60,7 +60,7 @@ function obstacles(s: Sim, skip?: string): { c: V3; r: number }[] {
   const out: { c: V3; r: number }[] = [];
   for (const c of s.contacts) {
     if (c.body.key === skip) continue;
-    out.push({ c: mul(c.rel, -1), r: c.body.key === 'm0' ? c.body.radius * 1.14 : c.body.hole ? c.body.clearance : c.body.boundary * 1.3 });
+    out.push({ c: mul(c.rel, -1), r: c.body.key === 'm0' ? c.body.radius * 1.14 : c.body.hole ? c.body.clearance : c.body.clearance * 1.3 });
   }
   return out;
 }
@@ -173,14 +173,14 @@ export class OrbitState implements FlightState {
     if (b.key === 'm0') return [b.radius * (b.orbit ? 1.3 : 1.16), b.radius * 5];
     const shell = !b.orbit && sys?.byKey.get('m0');
     if (shell && !shell.orbit) return [shell.radius * 1.16, shell.radius * 5];
-    return [b.boundary * 1.05, Math.max(b.arrive * 5, b.boundary * 3)];
+    return [b.boundary * 1.01, Math.max(b.arrive * 5, b.boundary * 3)];
   }
   /** Radii occupied by satellites of the target. */
   private bands(o: Obj, sys: ReturnType<Sim['cat']['system']>): { lo: number; hi: number; b: Body }[] {
     if (!o.body || !sys || o.body.belt) return [];
     const parent = o.key === '0' || (o.key === 'm0' && !o.body.orbit) ? null : o.key;
     return sys.bodies.filter((b) => b.orbit && b.parent === parent && b.key !== o.key && b.mode === 'blocked').map((b) => {
-      const pad = b.boundary * 1.7 + b.orbit!.a * b.orbit!.e;
+      const pad = b.clearance * 1.7 + b.orbit!.a * b.orbit!.e;
       return { lo: b.orbit!.a - pad, hi: b.orbit!.a + pad, b };
     });
   }
