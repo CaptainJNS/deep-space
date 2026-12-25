@@ -5,8 +5,10 @@ import { apply, capture, StableTracker, type Game } from './progress';
 export interface Store { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 /** Seconds between autosaves. */
 export const AUTOSAVE_EVERY = 60;
-const SLOTS = ['ds.save.a', 'ds.save.b'] as const;
-const BACKUP = 'ds.backup', LOCK = 'ds.tab';
+/** Every mode keeps its own progress. */
+export type SaveMode = 'explore' | 'colony';
+const SLOTS: Record<SaveMode, readonly [string, string]> = { explore: ['ds.save.a', 'ds.save.b'], colony: ['ds.col.a', 'ds.col.b'] };
+const BACKUP: Record<SaveMode, string> = { explore: 'ds.backup', colony: 'ds.col.backup' }, LOCK = 'ds.tab';
 /**
  * Second home of the autosave. Browsers write localStorage to the disk with a delay of up to a minute,
  * so a crash or a power cut could lose it; this one is on the disk before the save counts as done.
@@ -22,6 +24,10 @@ export class SaveManager {
   readonly events = new Emitter<SaveEvents>();
   readonly stable = new StableTracker();
   private seq = 0;
+  /** Whose progress is written and read now. */
+  mode: SaveMode = 'explore';
+  /** Before the game takes up another mode. */
+  use(mode: SaveMode) { if (mode === this.mode) return; this.mode = mode; this.memoryBackup = null; this.stable.reset(); this.seq = this.newest()?.seq ?? 0; }
   private timer = 0;
   private failedOnce = false;
   private readonly tab = Math.random().toString(36).slice(2);
@@ -37,10 +43,10 @@ export class SaveManager {
   }
 
   // ---- Reading ----
-  private copies: (string | null)[] = [];
+  private copies: Record<SaveMode, (string | null)[]> = { explore: [], colony: [] };
   /** Reads the durable copies. Call once before looking for the latest save. */
   async prepare() {
-    try { this.copies = (await this.durable?.load(SLOTS)) ?? []; } catch { this.copies = []; }
+    for (const m of ['explore', 'colony'] as const) try { this.copies[m] = (await this.durable?.load(SLOTS[m])) ?? []; } catch { this.copies[m] = []; }
     this.seq = Math.max(this.seq, this.newest()?.seq ?? 0);
   }
   private read(k: string): { seq: number; data: SaveData } | null { try { return this.parse(this.store?.getItem(k)); } catch { return null; } }
@@ -53,8 +59,8 @@ export class SaveManager {
     } catch { return null; }
   }
   /** The latest undamaged copy. */
-  newest(): { seq: number; data: SaveData } | null {
-    const list = [...SLOTS.map((k) => this.read(k)), ...this.copies.map((c) => this.parse(c))].filter((x) => x !== null).sort((a, b) => b.seq - a.seq);
+  newest(mode = this.mode): { seq: number; data: SaveData } | null {
+    const list = [...SLOTS[mode].map((k) => this.read(k)), ...this.copies[mode].map((c) => this.parse(c))].filter((x) => !!x).filter((x) => !!x.data.career === (mode === 'colony')).sort((a, b) => b.seq - a.seq);
     return list[0] ?? null;
   }
 
@@ -65,12 +71,12 @@ export class SaveManager {
     if (!this.claim()) return false;
     const seq = this.seq + 1;
     const text = `${seq}|${encodeSync(capture(this.game, this.stable, 'full'))}`;
-    this.seq = seq; this.copies[seq % 2] = text;
+    this.seq = seq; const slot = SLOTS[this.mode][seq % 2]; this.copies[this.mode][seq % 2] = text;
     let ordinary = false;
-    try { if (this.store) { this.store.setItem(SLOTS[seq % 2], text); ordinary = true; } } catch { /* full or forbidden */ }
+    try { if (this.store) { this.store.setItem(slot, text); ordinary = true; } } catch { /* full or forbidden */ }
     const done = () => { this.failedOnce = false; this.events.emit('saved', {}); };
     const fail = () => { if (!this.failedOnce) { this.failedOnce = true; this.events.emit('failed', {}); } };
-    if (this.durable) this.durable.put(SLOTS[seq % 2], text).then(() => { if (!ordinary) done(); }, () => { if (!ordinary) fail(); });
+    if (this.durable) this.durable.put(slot, text).then(() => { if (!ordinary) done(); }, () => { if (!ordinary) fail(); });
     else if (!ordinary) fail();
     if (ordinary) done();
     return ordinary || !!this.durable;
@@ -107,20 +113,20 @@ export class SaveManager {
 
   // ---- Loading with undo ----
   load(d: SaveData): { relocated: boolean } {
-    if (this.enabled) { try { this.store?.setItem(BACKUP, `0|${encodeSync(capture(this.game, this.stable, 'full'))}`); } catch { /* undo is lost, loading still works */ } }
+    if (this.enabled) { try { this.store?.setItem(BACKUP[this.mode], `0|${encodeSync(capture(this.game, this.stable, 'full'))}`); } catch { /* undo is lost, loading still works */ } }
     this.memoryBackup = this.enabled ? capture(this.game, this.stable, 'full') : this.newest()?.data ?? null;
     const r = apply(this.game, d);
     this.stable.reset();
     return r;
   }
   private memoryBackup: SaveData | null = null;
-  get canUndo() { return !!this.memoryBackup || !!this.read(BACKUP); }
+  get canUndo() { return !!this.memoryBackup || !!this.read(BACKUP[this.mode]); }
   undo(): boolean {
-    const b = this.memoryBackup ?? this.read(BACKUP)?.data;
+    const b = this.memoryBackup ?? this.read(BACKUP[this.mode])?.data;
     if (!b) return false;
     apply(this.game, b);
     this.stable.reset(); this.memoryBackup = null;
-    try { this.store?.removeItem(BACKUP); } catch { /* ignored */ }
+    try { this.store?.removeItem(BACKUP[this.mode]); } catch { /* ignored */ }
     return true;
   }
 }

@@ -41,7 +41,7 @@ export class Catalog {
   beenAt: (id: string) => boolean = () => false;
 
   // ---- What has changed since the world was made ----
-  record(r: EventRec) { this.events.push(r); this.note(r); const s = this.systems.get(r.sys); if (s) this.attach(s); }
+  record(r: EventRec) { this.events.push(r); this.note(r); const s = this.systems.get(r.sys); if (s) { this.attach(s); this.dress(s); } }
   private note(r: EventRec) { const l = this.changes.get(r.sys); if (l) l.push(r); else this.changes.set(r.sys, [r]); }
   /** Replaces the whole history: a new game or a loaded one. */
   setEvents(list: EventRec[]) { this.events.length = 0; this.changes.clear(); this.forget(); for (const r of list) { this.events.push(r); this.note(r); } }
@@ -51,13 +51,21 @@ export class Catalog {
   recsOf(id: string): EventRec[] { return this.held(id)?.fate?.recs ?? this.changes.get(id) ?? []; }
   /** A system as it was left, without bringing it up to date. */
   held(id: string) { return this.systems.get(id); }
+  /** Stations laid over the world by the rules of Colonization: the one that belongs to a system now, always the same object while nothing changes. */
+  ports: ((s: System) => Body | null) | null = null;
+  private dress(s: System): System {
+    const want = this.ports?.(s) ?? null, have = s.byKey.get('p0') ?? null; if (want === have) return s;
+    s.bodies = s.bodies.filter((b) => b !== have); s.byKey = new Map(s.byKey); s.byKey.delete('p0');
+    if (want) { s.bodies = [...s.bodies, want]; s.byKey.set(want.key, want); }
+    return s;
+  }
   private attach(s: System) {
     const old = s.star.nova ?? s.fate?.star.nova, recs = [...(old !== undefined ? [{ sys: s.id, kind: 'nova' as const, at: old - NOVA.flash * TIME_SCALE, seed: (s.fate?.star ?? s.star).seed, play: 0, date: 0 }] : []), ...(this.changes.get(s.id) ?? [])];
     if (!recs.length) return;
-    s.fate = { recs, base: s.fate?.base ?? s.bodies, star: s.fate?.star ?? s.star, stage: '' };
+    s.fate = { recs, base: s.fate?.base ?? s.bodies.filter((b) => !b.port), star: s.fate?.star ?? s.star, stage: '' };
     evolve(s, this.now); breathe(s, this.now);
   }
-  private fresh(s: System): System { if (s.fate) { if (stageAt(s.fate, this.now) !== s.fate.stage) evolve(s, this.now); breathe(s, this.now); } return s; }
+  private fresh(s: System): System { if (s.fate) { if (stageAt(s.fate, this.now) !== s.fate.stage) evolve(s, this.now); breathe(s, this.now); } return this.dress(s); }
   /** A star as it is now: an exploded one is a pulsar or a black hole. One that exploded by itself keeps its secret until visited. */
   starNow(gal: number, s: StarRec): StarRec {
     const id = `${gal}/${s.sid}`, r = this.changes.get(id)?.find((x) => x.kind === 'nova');
@@ -97,7 +105,7 @@ export class Catalog {
     const s = star.type === 'rogue' ? generateRogue(gal, star) : generateSystem(gal, star);
     for (const [from, to] of this.links) if (to.startsWith(s.id + '#')) this.addExit(s, from, to);
     this.systems.set(s.id, s); this.attach(s);
-    return s;
+    return this.dress(s);
   }
   systemOf(gal: number, star: StarRec): System {
     const s = this.systems.get(`${gal}/${star.sid}`); return s ? this.fresh(s) : this.store(gal, star);

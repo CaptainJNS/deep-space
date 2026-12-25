@@ -1,6 +1,7 @@
 import { len, mul, norm, qLook, qNorm, type Quat } from '../core/math';
 import { GENERATOR_VERSION, WORLD_SEED } from '../core/rng';
 import type { Autopilot } from '../autopilot/autopilot';
+import type { Career } from '../career/career';
 import { cloneLoc, type Loc } from '../space/frames';
 import type { Sim } from '../flight/sim';
 import { placeAtStart } from '../flight/start';
@@ -10,7 +11,7 @@ import { canExplode, collisions, isDisaster, mayHarm, type EventRec } from '../u
 import { getGalaxy } from '../universe/galaxies';
 import { SaveError, type JournalEntry, type SaveData } from './codec';
 
-export interface Game { sim: Sim; route: Route; autopilot: Autopilot; journal: JournalEntry[]; /** Where the player is looking. */ rig?: { q: Quat } }
+export interface Game { sim: Sim; route: Route; autopilot: Autopilot; journal: JournalEntry[]; /** Where the player is looking. */ rig?: { q: Quat }; /** Present in Colonization only. */ career?: Career | null }
 type Stable = Pick<SaveData, 'loc' | 'q' | 'speed' | 'worldTime' | 'orbit' | 'view'>;
 
 /** Remembers the last state it is safe to resume from: neither a warp nor a tunnel. */
@@ -32,7 +33,7 @@ export function capture(g: Game, stable: StableTracker, kind: 'full' | 'short'):
     kind, seed: WORLD_SEED, generator: GENERATOR_VERSION, date: Date.now(), playTime: g.sim.playTime, limit: g.sim.limit, ...s,
     target: g.sim.target, route: { stops: [...g.route.stops], index: g.route.index, auto: g.autopilot.active },
     visited: [...g.sim.visited], journal: g.journal.map((j) => ({ ...j })), links: [...g.sim.cat.links],
-    events: g.sim.cat.events.map((e) => ({ ...e })), due: g.sim.director.due,
+    events: g.sim.cat.events.map((e) => ({ ...e })), due: g.sim.director.due, career: kind === 'full' ? g.career?.write() : undefined,
   };
 }
 
@@ -73,6 +74,8 @@ function lawful(sim: Sim, list: EventRec[], t: number): EventRec[] {
 export function apply(g: Game, d: SaveData): { relocated: boolean } {
   const { sim } = g;
   if (d.seed !== WORLD_SEED) throw new SaveError('world');
+  // Progress of one mode never lands in the other, and a mere place means nothing where fuel counts.
+  if (!!g.career !== !!d.career) throw new SaveError('mode');
   const { cat } = sim;
   const wasAuto = g.autopilot.active;
   g.autopilot.active = false;
@@ -91,6 +94,7 @@ export function apply(g: Game, d: SaveData): { relocated: boolean } {
     }
     // The world is checked untouched, then everything that has happened is applied to it.
     cat.setEvents(lawful(sim, d.events ?? [], d.worldTime));
+    sim.playTime = d.playTime; if (d.career) g.career!.read(JSON.parse(d.career));
     sim.visited = new Map(d.visited);
     sim.playTime = d.playTime; sim.limit = d.limit;
     g.route.stops = d.route.stops.filter((id) => cat.lookup(id));
@@ -124,6 +128,6 @@ export function reset(g: Game) {
   sim.cat.links.clear(); sim.cat.known.clear(); sim.cat.now = 0; sim.cat.setEvents([]);
   sim.visited.clear(); sim.t = 0; sim.playTime = 0; sim.limit = 1; sim.halt = false;
   sim.setTarget(null); sim.state = new CruiseState();
-  sim.director.reset();
+  sim.director.reset(); g.career?.reset();
   placeAtStart(sim);
 }

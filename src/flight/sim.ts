@@ -55,6 +55,18 @@ export type SimEvents = {
   pull: { id: string };
 };
 
+/** What a game mode adds to the flight. Without it every ship flies alike and never runs out of anything. */
+export interface Rules {
+  /** Speed against the ordinary one, and what is left of the acceleration. */
+  pace: number; push: number;
+  /** Whether a warp over this way may begin. A refusal is explained to the player by the rules themselves. */
+  mayWarp(target: string, km: number): boolean;
+  /** A warp goes on: `left` km of the way, 0 at the end. */
+  warp(w: WarpState, left: number): void;
+  /** The engines work under manual control. */
+  thrust(dt: number, boost: boolean): void;
+}
+
 /** The whole flight simulation. Knows nothing about rendering or sound. */
 export class Sim {
   readonly events = new Emitter<SimEvents>();
@@ -72,6 +84,9 @@ export class Sim {
   /** Push of the onboard computer away from danger, km/s. */
   drift: V3 = [0, 0, 0];
   readonly director: Director;
+  rules: Rules | null = null;
+  get pace() { return this.rules?.pace ?? 1; }
+  get push() { return this.rules?.push ?? 1; }
   /** Speed limit, 0..1. */
   limit = 1;
   /** 0..1: gliding along rings or a disk, see skim.ts. */
@@ -287,7 +302,7 @@ export class Sim {
       }
       cap = Math.min(cap, 6e8 * KM_PER_LY);
     }
-    return K * cap * (1 + SKIM_BOOST * this.skim);
+    return K * cap * (1 + SKIM_BOOST * this.skim) * this.pace;
   }
 
   /** Free way ahead among the parts of a structure, km: an opening does not slow the ship down as a wall does. Counts no more than the width of the opening allows. */

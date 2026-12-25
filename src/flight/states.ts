@@ -10,7 +10,7 @@ import { hasMovement, type FlightInput, type Sim } from './sim';
 import { SKIM_BOOST } from './skim';
 import { limitFactor, TUNE, warpEta } from './tuning';
 
-export type StateId = 'cruise' | 'warp' | 'orbit' | 'tunnel';
+export type StateId = 'cruise' | 'warp' | 'orbit' | 'tunnel' | 'dock';
 
 /**
  * One mode of flight. Landing and falling past a horizon can be added later as new states
@@ -41,7 +41,7 @@ export class CruiseState implements FlightState {
     if (input.thrust) {
       this.settling = false;
       const floor = local * 0.5 * limitFactor(s.limit);
-      if (s.speed < cap) s.speed = Math.min(cap, s.speed + TUNE.cruiseGrow * (input.boost ? TUNE.boost : 1) * (1 + SKIM_BOOST * s.skim) * Math.max(s.speed, floor) * dt);
+      if (s.speed < cap) s.speed = Math.min(cap, s.speed + TUNE.cruiseGrow * s.pace * s.push * (input.boost ? TUNE.boost : 1) * (1 + SKIM_BOOST * s.skim) * Math.max(s.speed, floor) * dt);
     }
     if (input.brake || (this.settling && s.speed > local * 0.5)) {
       s.speed *= Math.exp(-(TUNE.brake + (s.speed > local * 20 ? 1.5 : 0)) * dt);
@@ -49,7 +49,8 @@ export class CruiseState implements FlightState {
     }
     if (s.speed > cap) s.speed = mix(s.speed, cap, damp(s.speed > cap * 3 ? 14 : 5, dt));
     const side = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    s.lateral = mix(s.lateral, side * Math.min(local * TUNE.strafe * limitFactor(s.limit) * (input.boost ? 2 : 1), Math.max(cap, 0.01)), damp(2.2, dt));
+    if (s.rules && (input.thrust || side)) s.rules.thrust(dt, input.boost);
+    s.lateral = mix(s.lateral, side * s.push * Math.min(local * TUNE.strafe * limitFactor(s.limit) * (input.boost ? 2 : 1), Math.max(cap, 0.01)), damp(2.2, dt));
     s.decayKick(dt);
     s.advance(s.velocity(), dt, true, input.thrust || input.left || input.right);
   }
@@ -72,7 +73,10 @@ export class WarpState implements FlightState {
   progress = 0;
   /** Seconds until the object fills the view. Infinity until the first step. */
   eta = Infinity;
-  private start = 0;
+  /** Length of the way at its beginning, km. */
+  start = 0;
+  /** Fuel: the price of the whole way, what has been paid, and whether the warp was refused for the lack of it. */
+  price = -1; paid = 0; refused = false;
   constructor(readonly target: string, /** Without the player holding the key. */ readonly auto: boolean, /** Fly into the object (a wormhole) instead of stopping near it. */ readonly through = false) {}
   /** Destination relative to the ship, km. */
   private goal(s: Sim, o: Obj): V3 {
@@ -100,9 +104,13 @@ export class WarpState implements FlightState {
     if (!o || (!this.auto && !input.warp)) { s.setState(new CruiseState(true)); return; }
     const goal = this.goal(s, o), dist = len(goal);
     const full = o.star && !o.arrive ? s.cat.resolve(o.id)! : o;
-    if (!this.start) this.start = Math.max(dist, 1);
+    if (!this.start) {
+      if (s.rules && !s.rules.mayWarp(this.target, dist)) { this.refused = true; if (s.state === this) s.setState(new CruiseState(true)); return; }
+      this.start = Math.max(dist, 1);
+    }
     const finish = Math.max(full.arrive * 0.012, o.body?.belt ? o.body.belt.height * 0.02 : 0, 0.05);
     this.progress = clamp(1 - Math.log(Math.max(dist, finish) / finish) / Math.log(Math.max(this.start / finish, 1.01)));
+    s.rules?.warp(this, dist < finish ? 0 : dist);
     if (dist < finish) {
       s.speed = 0;
       s.setState(new CruiseState());
@@ -118,17 +126,17 @@ export class WarpState implements FlightState {
     const near = dist < full.arrive * 0.8 && s.speed < 1.4 * dist;
     s.faceToward(near ? norm(s.relTo(o)) : s.dir, near ? 0.7 : 2.4, dt);
     const align = smooth(0.7, 0.985, dot(s.dir, aim)) * smooth(0.6, 0.97, near ? 1 : dot(s.fwd, s.dir));
-    let cap = TUNE.warpBrake * dist;
+    let cap = TUNE.warpBrake * s.pace * dist;
     for (const c of s.contacts) cap = Math.min(cap, 3.2 * (Math.max(0, c.d) + 0.1 * c.scale) * (dot(c.rel, s.dir) > 0 ? 1.5 : 1));
     cap *= 0.02 + 0.98 * align;
-    const floor = TUNE.warpBrake * 0.6 * Math.min(s.scale, dist);
+    const floor = TUNE.warpBrake * s.pace * 0.6 * Math.min(s.scale, dist);
     // Until the ship has turned to its goal the clock stands still.
-    this.eta = warpEta(dist, s.speed, floor, full.arrive) + 0.8 * (1 - align);
-    s.speed = Math.min(s.speed + TUNE.warpGrow * Math.max(s.speed, floor) * dt, s.speed > cap ? mix(s.speed, cap, damp(12, dt)) : cap);
+    this.eta = warpEta(dist, s.speed, floor, full.arrive, s.pace) + 0.8 * (1 - align);
+    s.speed = Math.min(s.speed + TUNE.warpGrow * s.pace * s.push * Math.max(s.speed, floor) * dt, s.speed > cap ? mix(s.speed, cap, damp(12, dt)) : cap);
     s.lateral = mix(s.lateral, 0, damp(4, dt));
     s.decayKick(dt);
     let v = add(mul(s.dir, s.speed), mul(qRight(s.q), s.lateral));
-    const stepLen = len(v) * dt, max = dist * (1 - Math.exp(-TUNE.warpBrake * 1.5 * dt));
+    const stepLen = len(v) * dt, max = dist * (1 - Math.exp(-TUNE.warpBrake * s.pace * 1.5 * dt));
     if (stepLen > max) { v = mul(v, max / stepLen); s.speed = Math.min(s.speed, max / dt); }
     s.advance(v, dt);
   }
@@ -257,6 +265,7 @@ export class OrbitState implements FlightState {
       this.n = norm(mad(this.n, this.u, -dot(this.n, this.u)), perp(this.u));
       const along = Math.max(0, dot(s.dir, cross(this.n, this.u))) * s.speed;
       this.omega = this.restore ? TAU / 400 : Math.min(along / Math.max(d, 1e-9), 0.1);
+      if (this.carrier) s.rules?.warp(this.carrier, 0);
       this.restore = undefined; this.carrier = null;
       this.phase = 'orbit';
       return;
@@ -264,6 +273,7 @@ export class OrbitState implements FlightState {
     this.carrier ??= new WarpState(this.target, true);
     const before = s.state;
     this.carrier.update(s, dt, IDLE);
+    if (this.carrier.refused) { s.setState(new CruiseState(true)); return; }
     // The carrier switches to cruise on arrival; take control back.
     if (s.state !== before) { s.state = this; this.carrier = null; }
   }

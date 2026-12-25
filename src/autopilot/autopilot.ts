@@ -34,8 +34,8 @@ export class Autopilot {
     const o = sim.cat.lookup(id);
     if (o) {
       // An explored wormhole is used when it saves a noticeable amount of time.
-      const via = wormholeShortcut(sim.cat, sim.loc, o, sim.t, sim.scale);
-      if (via && via.seconds * 1.2 < warpTime(len(sim.relTo(o)), sim.scale, o.arrive || o.radius * 4)) {
+      const via = wormholeShortcut(sim.cat, sim.loc, o, sim.t, sim.scale, sim.pace);
+      if (via && via.seconds * 1.2 < warpTime(len(sim.relTo(o)), sim.scale, o.arrive || o.radius * 4, sim.pace)) {
         this.shortcut = via.enter;
         sim.setState(new WarpState(via.enter, true, true));
         return;
