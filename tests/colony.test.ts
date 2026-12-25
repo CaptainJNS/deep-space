@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { ATTITUDE, SHIPS, UNIONS, UPGRADES } from '../src/career/balance';
 import { Colonization } from '../src/career/colonization';
+import { portId } from '../src/career/colony';
 import type { Offer } from '../src/career/quests';
 import { SYSTEMS, traits } from '../src/career/ships';
 import type { QuestKind } from '../src/career/state';
 import { Rng } from '../src/core/rng';
 import { NO_INPUT } from '../src/flight/sim';
+import { CruiseState } from '../src/flight/states';
 import { decodeSync, encodeSync } from '../src/save/codec';
 import { apply, capture, StableTracker } from '../src/save/progress';
 import { PLAIN_LIVERY, SHIP_IDS, type ShipId } from '../src/ships/look';
+import { age, collisions, impactTime } from '../src/universe/fate';
 import { Catalog } from '../src/universe/catalog';
 import { world } from './career.world';
 
@@ -52,6 +55,7 @@ describe('room on board (U68)', () => {
       const h = reopened(g); room(h); expect(h.career.volume()).toBeCloseTo(c.volume()); expect(h.career.taken()).toBe(c.taken());
     }
   });
+  it('a name with any characters survives a save', () => { const g = start(), at = { ...g.career.colony('0/r5')!, mine: true }; g.career.touch(at); for (const n of ['<img src=x onerror=1>', '"\'&;\\', '星港 🚀', '@colony.lyre']) { expect(g.x.settlers.rename(g.career.colony('0/r5')!, n)).toBe(true); const was = g.career.colony('0/r5')!.name; expect(was.length).toBeLessThanOrEqual(24); expect(was.startsWith('@')).toBe(false); expect(reopened(g).career.colony('0/r5')!.name).toBe(was); } });
   it('settlers use the hold, passengers use seats', () => { const g = start(); board(g, 'industrial'); const { career: c } = g, seats = c.seats(), free = c.free(); g.x.accept(make(g, 'colonists')); expect(c.seats()).toBe(seats); expect(c.free()).toBeLessThanOrEqual(free - 600); const left = c.free(); g.x.accept(make(g, 'passenger')); expect(c.seats()).toBe(seats - 1); expect(c.free()).toBe(left); });
 });
 
@@ -71,6 +75,14 @@ describe('cargo and saves (U69)', () => {
       const g = start(); board(g, kind === 'parcel' ? 'streamlined' : 'industrial'); const q = g.x.accept(make(g, kind))!; expect(q).toBeTruthy(); if (kind !== 'parcel' && kind !== 'colonists') expect(g.career.cargo.length).toBe(q.units);
       for (const middle of [() => {}, () => { g.x.loading = g.x.loading && { ...g.x.loading, k: 0.5 }; }]) { middle(); const h = reopened(g); expect(rough(h.career.cargo)).toEqual(rough(g.career.cargo)); expect(rough(h.career.s.quests)).toEqual(rough(g.career.s.quests)); expect(h.career.volume()).toBeCloseTo(g.career.volume()); h.x.quests.finish(h.career.s.quests[0]); expect(h.career.cargo.filter((t) => t.quest === q.id)).toEqual([]); expect(h.career.s.quests).toEqual([]); }
     }
+  });
+});
+
+describe('other galaxies (U48, U51)', () => {
+  it('are reached on a full tank by every ship, and have work of their own', () => {
+    const g = start(), { career: c, x } = g, far = c.living().filter((y) => !y.id.startsWith('0/')), galaxies = new Set(far.map((y) => y.id.split('/')[0])); expect(galaxies.size).toBe(3);
+    for (const type of SHIP_IDS) { board(g, type); const need = Math.min(...far.map((y) => c.forecast(portId(y.id))!.need)); console.log('MARK', type, 'to another galaxy', need.toFixed(1), 'of', c.traits.tank); expect(need).toBeLessThan(c.traits.tank); }
+    board(g, 'explorer'); for (const n of galaxies) expect(far.filter((y) => y.id.startsWith(`${n}/`)).some((y) => x.offers(y).some((o) => (!o.ship || o.ship === 'explorer') && o.to.startsWith(`${n}/`) && (!o.target || o.target.startsWith(`${n}/`)) && o.fuel < c.traits.tank)), n).toBe(true);
   });
 });
 
@@ -102,6 +114,17 @@ describe('disasters in the middle of quests (U70)', () => {
       for (const y of c.s.quests) { expect(c.colony(y.to), `${kind} ${when}`).toBeTruthy(); expect(y.due).toBeGreaterThan(g.sim.playTime + 30); } for (const s of c.s.ships) if (s.at) expect(c.colony(s.at)).toBeTruthy(); expect(c.ship.fuel).toBeGreaterThan(0);
       const again = reopened(g); expect(rough(again.career.s.quests)).toEqual(rough(c.s.quests)); if (again.career.s.quests[0]) { again.x.quests.finish(again.career.s.quests[0]); expect(again.career.s.quests).toEqual([]); }
     }
+  });
+  it('that destroy the planet of a quest give a new one or end it without a loss', () => {
+    const seen = { impact: 0, nova: 0, moved: 0, ended: 0 };
+    for (const kind of kinds) for (const how of ['impact', 'nova'] as const) for (const step of [0, 1]) for (let seed = 1, done = 0; seed < 40 && !done; seed++) {
+      const g = start(); board(g, ship[kind] ?? 'streamlined'); const { career: c, sim, x } = g, o = make(g, kind, seed), y = o.target && o.target.includes('#') && !o.target.startsWith('0/r0') ? sim.cat.lookup(o.target) : null; if (!y) continue; const sys = sim.cat.system(y.sys!)!; if (!sim.director.possible(how, sys) || (how === 'impact' && !collisions(sys).some((k) => k.a === y.key))) continue; done = 1;
+      const q = x.accept(o)!; if (['survey', 'minerals'].includes(kind)) q.step = step; const trust = c.s.reputation; sim.setState(new CruiseState()); sim.place({ ...sim.cat.locOf(y), p: [0, 0, y.arrive * 3] }, [0, 0, 0, 1]); sim.step(0.1, NO_INPUT); // The planet of the quest is the one that falls.
+      const d = sim.director as unknown as { pending: { a?: string } | null }; for (let k = 0; k < 60; k++) { d.pending = null; sim.director.rnd = () => k / 60; expect(sim.director.announce(how, 1)).toBe(true); if (how === 'nova' || d.pending?.a === y.key) break; } seen[how]++;
+      const rec = () => sim.cat.recsOf(y.sys!)[0]; for (let i = 0; i < 1400 && !(rec() && age(rec(), sim.t) > (how === 'nova' ? 40 : impactTime(rec()) + 12)); i++) { c.ship.hull = c.traits.hull; c.ship.shield = c.traits.shield; sim.step(0.1, NO_INPUT); } expect(rec()).toBeTruthy();
+      expect(c.s.reputation, `${kind} ${how}`).toBeGreaterThanOrEqual(trust); const left = c.s.quests.find((z) => z.id === q.id); if (!left) { seen.ended++; continue; } if (left.target !== o.target) seen.moved++; expect(left.due, `${kind} ${how}`).toBeGreaterThan(sim.playTime); expect(c.colony(left.to)).toBeTruthy(); if (left.step === 0 && left.target && kind !== 'defense') expect(sim.cat.resolve(left.target)?.body?.planet, `${kind} ${how} ${left.target}`).toBeTruthy();
+    }
+    console.log('MARK', JSON.stringify(seen)); expect(seen.impact).toBeGreaterThan(8); expect(seen.moved + seen.ended).toBeGreaterThan(3);
   });
   it('lose no ship and no loan when any colony is gone', () => {
     for (const y of world().career.living().filter((z) => z.id !== '0/r0')) {
