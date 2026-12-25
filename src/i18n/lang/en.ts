@@ -17,7 +17,9 @@ const en = {
 
   'hud.speed': 'Speed', 'hud.limit': 'Limit', 'hud.target': 'Target', 'hud.distance': 'Distance', 'hud.altitude': 'Altitude', 'hud.eta': 'Warp {time}', 'hud.saved': 'Saved',
   'hud.intergalactic': 'Intergalactic space', 'hud.interstellar': 'Interstellar space', 'hud.near': 'Near {name}',
-  'state.cruise': 'Cruise', 'state.warp': 'Warp', 'state.orbit': 'Orbit', 'state.tunnel': 'Wormhole passage', 'state.approach': 'Approaching orbit', 'state.halt': 'Stopping', 'state.autopilot': 'Autopilot, stop {n} of {total}', 'state.boost': 'Boost', 'state.skim': 'Gliding',
+  'state.cruise': 'Cruise', 'state.warp': 'Warp', 'state.orbit': 'Orbit', 'state.tunnel': 'Wormhole passage', 'state.approach': 'Approaching orbit', 'state.halt': 'Stopping', 'state.boost': 'Boost', 'state.skim': 'Gliding',
+  'nav.auto': 'Autopilot is flying to', 'nav.target': 'Target', 'nav.here': 'You are here', 'nav.warp': 'Warp, {time} left', 'nav.hole': 'through a wormhole', 'nav.scan': 'Scanning: {n}%', 'nav.onward': 'Going on in {time}', 'nav.then': 'Then: {name}', 'nav.more': 'and {n} more', 'state.airlock': 'Approaching the airlock', 'state.moored': 'At the airlock',
+  'route.g.planets': 'Planets and small bodies', 'route.g.stars': 'Stars', 'route.g.deep': 'Nebulae, clusters, galaxies', 'route.g.finds': 'Your finds',
   'hint.cruise': 'Mouse: look around · W: thrust, the ship turns where you look · S: brake · F or left click: lock target · Space: warp · O: orbit · M: map · R: routes',
   'hint.target': 'Hold Space to warp · T: add an object to the route · O: orbit · right click: release target',
   'hint.orbit': 'Mouse: look around · Wheel or ↑ ↓: altitude · Q E: inclination · W A S D: leave orbit',
@@ -27,7 +29,7 @@ const en = {
   'alert.warning': 'Approach boundary ahead', 'alert.intercept': 'Computer is holding the ship back', 'alert.lockout': 'Closest safe distance', 'alert.distance': '{d} to the boundary',
 
   'msg.noTarget': 'Aim at an object and press F or the left mouse button', 'msg.noOrbit': 'Nothing to orbit here. Choose a target first', 'msg.arrived': 'Arrived: {name}', 'msg.targetSet': 'Target: {name}', 'msg.stopAdded': '{name}: stop {n} of the route', 'msg.stopKnown': '{name}: already stop {n} of the route', 'msg.targetOff': 'Target released',
-  'msg.warpNeedsTarget': 'Choose a target for warp: aim and press F or the left mouse button', 'msg.noRoute': 'No route yet. Press R to build one', 'msg.autoOn': 'Autopilot on', 'msg.autoOff': 'Autopilot off. The route is kept', 'msg.routeDone': 'Route complete',
+  'msg.warpNeedsTarget': 'Choose a target for warp: aim and press F or the left mouse button', 'msg.noRoute': 'No route yet. Press R to build one', 'msg.autoOff': 'Autopilot off. The route is kept', 'msg.routeDone': 'Route complete',
   'msg.discovered': 'Discovery: {name}', 'msg.discoveredHint': 'Added to the journal and the map', 'msg.newGalaxy': 'Entering {name}', 'msg.noFullscreen': 'The browser did not allow full screen. The game continues in the window',
   'msg.saveFailed': 'Progress could not be saved in this browser. Copy the save code to keep it', 'msg.copyCode': 'Copy code', 'msg.otherTab': 'The game is open in another tab. Only that tab is saving progress',
   'msg.wormhole': 'Passing through', 'msg.relocated': 'That place no longer exists. The ship was moved to the nearest suitable object', 'msg.loaded': 'Save loaded', 'msg.undo': 'Undo', 'msg.undone': 'Previous progress restored', 'msg.copied': 'Copied', 'msg.copyFail': 'Select the code and copy it with the keyboard',

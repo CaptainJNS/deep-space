@@ -126,11 +126,19 @@ export function saveFile(blob: Blob, name: string) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 20000);
 }
 
+const STARS: Query[] = ['sunlike', 'redDwarf', 'blueStar', 'redGiant', 'supergiant', 'whiteDwarf', 'neutron', 'pulsar', 'blackHole'], DEEP: Query[] = ['nebula', 'planetaryNebula', 'remnant', 'cluster', 'globular', 'galaxy', 'superHole', 'quasar'];
 const typeName = (q: string) => t(('type.' + q) as Key);
 
 export class RoutesPanel {
-  private query: Query = 'any'; private skip = true;
+  private query: Query = 'any'; private skip = true; private open = false;
   constructor(private g: Game) {}
+  /** What to look for: one list with groups instead of a wall of buttons. */
+  private types(): HTMLElement {
+    const all = searchTypes(this.g.sim.cat), rest = new Set<Query>(all), pick = (l: readonly Query[]) => l.filter((q) => rest.delete(q)), opt = (q: Query) => { const e = h('option', { text: typeName(q), attr: { value: q } }); e.selected = q === this.query; return e; };
+    const any = pick(['any']), stars = pick(STARS), deep = pick(DEEP), finds = pick(SECRET_TYPES), groups = [['route.g.planets', [...rest]], ['route.g.stars', stars], ['route.g.deep', deep], ['route.g.finds', finds]] as const;
+    const e = h('select', { attr: { 'aria-label': t('route.what') } }, ...any.map(opt), ...groups.filter(([, l]) => l.length).map(([key, l]) => h('optgroup', { attr: { label: t(key) } }, ...l.map(opt))));
+    e.addEventListener('change', () => { this.query = e.value as Query; this.g.ui.refreshPanels(); document.querySelector<HTMLElement>('.side select')?.focus(); }); return h('div', { class: 'select' }, e);
+  }
   render(): HTMLElement {
     const g = this.g, { sim, route } = g;
     const skip = h('input', { attr: { type: 'checkbox', id: 'r-skip' } }); skip.checked = this.skip;
@@ -142,7 +150,7 @@ export class RoutesPanel {
 
     // The same finds one by one, to put a route together by hand.
     const single = options.length ? options[options.length - 1].stops : [];
-    const picks = single.length > 1 && h('div', {}, h('h3', { text: t('route.single') }), h('div', { class: 'chips' }, ...single.map((s) => h('button', { class: 'chip', text: objName(s.name), attr: { type: 'button', 'aria-pressed': String(route.has(s.id)) }, on: { click: () => { if (route.has(s.id)) g.course.edit((r) => r.remove(r.stops.indexOf(s.id))); else g.addStop(s.id); g.ui.refreshPanels(); } } }))));
+    const picks = single.length > 1 && h('details', { attr: this.open ? { open: '' } : {}, on: { toggle: (e) => { this.open = (e.target as HTMLDetailsElement).open; } } }, h('summary', { text: t('route.single') }), h('div', { class: 'chips' }, ...single.map((s) => h('button', { class: 'chip', text: objName(s.name), attr: { type: 'button', 'aria-pressed': String(route.has(s.id)) }, on: { click: () => { if (route.has(s.id)) g.course.edit((r) => r.remove(r.stops.indexOf(s.id))); else g.addStop(s.id); g.ui.refreshPanels(); } } }))));
     const stops = route.stops.map((id) => sim.cat.lookup(id)), ok = stops.filter((o) => o !== null);
     const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true, sim.pace, sim.push);
     // Fuel of every leg. A station on the way fills the tank again, if there is money for it.
@@ -155,7 +163,7 @@ export class RoutesPanel {
         h('button', { class: 'btn icon', text: s, attr: { type: 'button', 'aria-label': t(l), title: t(l) }, on: { click: () => { f(); g.ui.refreshPanels(); } } })))));
     return h('div', { class: 'side wide', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('route.title') } },
       h('header', {}, h('h2', { text: t('route.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
-      h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...searchTypes(sim.cat).map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
+      h('div', {}, h('h3', { text: t('route.what') }), this.types(),
       h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list, picks),
       h('div', {}, h('h3', { text: t('route.mine') }), ...(mine.length ? mine : [h('p', { text: t('route.empty') })]),
       dry >= 0 && h('div', { class: 'line' }, btn(word('route.refuel'), refuel, 'small')), star && h('div', { class: 'job' }, h('b', { text: word('route.dare') }), h('p', { text: word('route.dareAbout') }), h('div', { class: 'line' }, btn(word('route.dareGo'), () => { g.setTarget(star); g.closeOverlay(); }, 'small'))),

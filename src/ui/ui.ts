@@ -75,9 +75,16 @@ export class Ui {
   }
   private dialog(title: string, ...body: (HTMLElement | string)[]) {
     const d = h('div', { class: 'dialog', attr: { role: 'dialog', 'aria-label': title, 'data-scroll': '' } }, h('h2', { text: title }), ...body);
-    this.modal.replaceChildren(h('div', { class: 'veil menu', on: { click: (e) => { if (e.target === e.currentTarget) this.dismiss(); } } }, d));
+    this.modal.replaceChildren(h('div', { class: 'veil menu asks', on: { click: (e) => { if (e.target === e.currentTarget) this.dismiss(); } } }, d));
     d.querySelector<HTMLElement>('button, textarea')?.focus();
   }
+  /** Nothing that costs money or binds the player happens on the first click: here it is said once more what it is and what will be left. */
+  confirm(o: { title: string; body: (HTMLElement | string)[]; yes: string; no?: string; go: () => void; can?: boolean }) {
+    const yes = btn(o.yes, () => { this.dismiss(); o.go(); }, 'main'); yes.disabled = o.can === false; this.dialog(o.title, ...o.body, h('div', { class: 'line' }, yes, btn(o.no ?? t('cancel'), () => this.dismiss())));
+    if (yes.disabled) this.modal.querySelectorAll<HTMLElement>('button')[1]?.focus();
+  }
+  tell(...a: Parameters<ColonyHud['tell']>) { this.col.tell(...a); }
+  get track() { return this.col.track; }
   private confirmNew(s: SaveData, m: SaveMode) {
     this.dialog(`${t(`mode.${m}`)}: ${t('start.new')}`, h('p', { text: t('start.newConfirm', { visited: t('count.objects', { n: num(s.visited.length) }), time: fmtTime(s.playTime) }) }),
       h('div', { class: 'line' }, btn(t('start.newYes'), () => this.g.enter(m, true), 'main'), btn(t('cancel'), () => this.dismiss())));
@@ -106,11 +113,12 @@ export class Ui {
 
   // ---- In flight ----
   showOverlay(o: Overlay) {
+    if (!o) this.modal.querySelector('.asks')?.remove();
     const keep = this.panel.querySelector('[data-scroll]')?.scrollTop ?? 0;
     const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'debug' ? this.g.debug?.render() : o === 'station' ? this.station.render() : o === 'jump' ? this.jump.render() : o === 'rescue' ? rescuePanel(this.g) : o === 'map' ? this.mapUi.render() : null;
     this.panel.replaceChildren(...(el ? [el] : []));
     const s = this.panel.querySelector('[data-scroll]'); if (s) s.scrollTop = keep;
-    this.toasts.classList.toggle('low', o === 'map'); this.toasts.classList.toggle('aside', o === 'station');
+    this.toasts.classList.toggle('low', o === 'map'); this.toasts.classList.toggle('aside', o === 'station' || o === 'routes' || o === 'journal'); this.toasts.classList.remove('under');
     show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu' && o !== 'station' && !this.photo);
     document.body.classList.toggle('no-cursor', this.clean && !o);
     if (!o && this.clean) this.toasts.replaceChildren();
@@ -137,9 +145,9 @@ export class Ui {
   saved() { this.hud.saved(); }
   hint() { this.hud.hint(); }
   /** Canvas of the ship page, when it is open. */
-  preview() { return this.g.overlay === 'menu' || this.g.overlay === 'station' ? this.panel.querySelector<HTMLCanvasElement>('canvas.preview') : null; }
+  preview() { return this.g.overlay === 'menu' || this.g.overlay === 'station' ? this.modal.querySelector<HTMLCanvasElement>('canvas.preview') ?? this.panel.querySelector<HTMLCanvasElement>('canvas.preview') : null; }
   update(dt: number) {
-    const o = this.g.overlay; if (o === 'map') this.mapUi.update(); else if (o === 'station') this.station.update(); else if (o !== 'menu') { this.hud.update(dt); this.col.update(dt); }
+    const o = this.g.overlay; if (o === 'map') this.mapUi.update(); else if (o === 'station') this.station.update(this.modal.childElementCount > 0); else if (o !== 'menu') { this.hud.update(dt); this.col.update(dt); this.toasts.classList.toggle('under', !o && this.col.noted); }
     if (o !== 'station') this.g.renderer.showing = null;
   }
 

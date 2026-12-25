@@ -7,12 +7,13 @@ import { SHIP_IDS } from '../ships/look';
 import { density, getGalaxy } from '../universe/galaxies';
 import { starsNear } from '../universe/stars';
 import type { Body, System } from '../universe/types';
-import { ATTITUDE, COLONISTS, DOCKING, FUEL, LOAN, QUESTS, RANKS, REPUTATION, SHIPS, UNIONS, type Union } from './balance';
+import { ATTITUDE, COLONISTS, DOCKING, FUEL, LOAN, QUESTS, RANKS, REPUTATION, SHIPS, SURVEY, UNIONS, type Union } from './balance';
 import type { Career } from './career';
 import { portId, type Colony } from './colony';
 import { rewardOf } from './economy';
 import { warpFuel } from './ships';
 import type { Quest, QuestKind } from './state';
+import { hasFind, Survey } from './survey';
 
 export const TEXTS = 6;
 export const BY_SHIP: Record<ShipId, QuestKind[]> = { explorer: ['survey', 'worlds', 'minerals', 'mega'], streamlined: ['parcel', 'medicine', 'vip'], industrial: ['cargo', 'module', 'colonists', 'tow'], fighter: ['defense', 'escort', 'destroy', 'patrol'] };
@@ -23,7 +24,7 @@ const SCANS: QuestKind[] = ['survey', 'worlds', 'minerals', 'mega'], FIGHTS: Que
 export const isScan = (k: QuestKind) => SCANS.includes(k) || k === 'patrol';
 export const isFight = (k: QuestKind) => FIGHTS.includes(k);
 /** Time that the work itself takes, s. */
-const WORK: Partial<Record<QuestKind, number>> = { survey: 50, worlds: 50, minerals: 50, mega: 90, patrol: 50, tow: 80, module: 80, colonists: 70, defense: 240, escort: 240, destroy: 260 };
+const WORK: Partial<Record<QuestKind, number>> = { survey: 70, worlds: 70, minerals: 70, mega: 110, patrol: 70, tow: 80, module: 80, colonists: 70, defense: 240, escort: 240, destroy: 260 };
 const WANTED: Partial<Record<QuestKind, string[]>> = { survey: ['earthlike', 'ocean'], worlds: ['ocean', 'desert', 'ice', 'earthlike'], minerals: ['lava', 'rocky', 'desert'], patrol: ['gasGiant', 'iceGiant', 'earthlike', 'rocky', 'ocean'], escort: ['gasGiant', 'ocean', 'desert', 'iceGiant', 'earthlike'], destroy: ['rocky', 'ice', 'lava', 'desert', 'gasGiant'], tow: ['rocky', 'ice', 'lava', 'desert', 'gasGiant', 'iceGiant'] };
 
 export interface Offer extends Quest { /** "colony:epoch:number". */ key: string; ly: number }
@@ -31,8 +32,12 @@ export interface Offer extends Quest { /** "colony:epoch:number". */ key: string
 export type Refusal = 'full' | 'rank' | 'ship' | 'seats' | 'hold' | 'docks' | 'loan';
 
 export class Quests {
-  /** Progress of the scan under way, 0..1, and the quest it is for. */
-  scan = 0; scanning: Quest | null = null;
+  /** The quest whose body is being surveyed now, and the maps of all bodies surveyed so far, by quest. */
+  scanning: Quest | null = null; private maps = new Map<number, Survey>();
+  /** Progress of a survey, 0..1. Without a quest: of the one under way. */
+  scanOf(q: Quest | null = this.scanning) { return q ? this.maps.get(q.id)?.done ?? 0 : 0; }
+  get scan() { return this.scanOf(); }
+  mapOf(q: Quest | null = this.scanning) { return q ? this.maps.get(q.id) ?? null : null; }
   constructor(private c: Career) { c.onTow.push(() => this.towed()); c.tends.push(() => this.late()); }
   get list() { return this.c.s.quests; }
 
@@ -133,7 +138,15 @@ export class Quests {
   /** What else has to happen when a quest ends in any way. */
   readonly onEnd: ((q: Quest, how: 'done' | 'failed' | 'given') => void)[] = [];
   /** Where a quest leads now. */
-  goal(q: Quest): string { return q.step === 0 && q.target ? q.target : portId(q.to); }
+  goal(q: Quest): string { return q.step === 0 && q.target ? (this.seen(q) ? this.subject(q) : q.target) : portId(q.to); }
+  /** The structure of a strange signal has been found, and the ship is in its system. */
+  private seen(q: Quest) { const { cat, loc } = this.c.sim; if (q.kind !== 'mega' || !loc.sys || !q.target!.startsWith(`${loc.sys}#`)) return false; const b = cat.resolve(this.subject(q))?.body; return !!b && cat.isVisible(b); }
+  /** From then on the way leads to the structure itself and not to its star. */
+  private turn() {
+    const { sim, route } = this.c; for (const q of this.list) {
+      if (q.kind !== 'mega' || q.step || !this.seen(q)) continue; const id = this.subject(q), i = route.stops.indexOf(q.target!, route.index); if (i >= 0) route.stops[i] = id; if (sim.target === q.target) sim.setTarget(id);
+    }
+  }
   /** Installed by the game: puts a place at the head of the route. */
   aim: (id: string) => void = (id) => { this.c.route.aim(id); this.c.sim.setTarget(id); };
   lead(q: Quest) { this.aim(this.goal(q)); }
@@ -145,7 +158,7 @@ export class Quests {
   private late() { for (const q of this.list) if (this.isLate(q) && !this.warned.has(q.id)) { this.warned.add(q.id); this.c.events.emit('quest', { quest: q, what: 'late' }); } }
   /** What the player gets if it is finished now. */
   worth(q: Quest) { return Math.round((q.pay * (this.isLate(q) ? QUESTS.late : 1) * (1 - q.spoiled) * (1 + q.bonus)) / 10) * 10; }
-  private drop(q: Quest) { const { c } = this; c.s.quests = c.s.quests.filter((x) => x !== q); c.cargo = c.cargo.filter((x) => x.quest !== q.id); c.s.things = c.s.things.filter((x) => x.quest !== q.id || x.fixed); if (this.scanning === q) { this.scanning = null; this.scan = 0; } this.warned.delete(q.id); }
+  private drop(q: Quest) { const { c } = this; c.s.quests = c.s.quests.filter((x) => x !== q); c.cargo = c.cargo.filter((x) => x.quest !== q.id); c.s.things = c.s.things.filter((x) => x.quest !== q.id || x.fixed); if (this.scanning === q) this.scanning = null; this.maps.delete(q.id); this.warned.delete(q.id); }
   finish(q: Quest): number {
     const { c } = this, late = this.isLate(q), sum = this.worth(q); this.drop(q); c.pay(sum, 'quest'); c.s.earned += sum; c.s.done[q.kind] = (c.s.done[q.kind] ?? 0) + 1; c.trust(late ? REPUTATION.late : REPUTATION.done + REPUTATION.perRank * q.rank);
     if (q.kind === 'peace') { if (q.against) this.warm(q.against, ATTITUDE.peace); } else if (q.union) this.warm(q.union, ATTITUDE.ordinary); if (q.against && q.kind !== 'peace') { this.warm(q.against, ATTITUDE.against); for (const u of UNIONS) if (u !== q.against && u === q.union) this.warm(u, ATTITUDE.rival - ATTITUDE.ordinary); }
@@ -157,15 +170,20 @@ export class Quests {
   give(q: Quest) { this.drop(q); this.c.trust(REPUTATION.given); this.onEnd.forEach((f) => f(q, 'given')); this.c.events.emit('quest', { quest: q, what: 'given' }); this.c.events.emit('ship', {}); this.next(); }
   private next() { const q = this.list[0], t = this.c.sim.target; if (q && (!t || t === portId(this.c.s.port))) this.lead(q); }
   /** People and cargo are lost with the ship; people themselves are saved. */
-  private towed() { for (const q of [...this.list]) if (q.volume || q.units || q.seats || isFight(q.kind)) this.fail(q); this.scan = 0; this.scanning = null; }
+  private towed() { for (const q of [...this.list]) if (q.volume || q.units || q.seats || isFight(q.kind)) this.fail(q); this.scanning = null; }
 
   // ---- Work ----
   /** The body a scan is made of: a megastructure is only named after it has been found. */
   subject(q: Quest): string { return q.kind === 'mega' ? q.target!.replace(/#.*$/, '#m0') : q.target!; }
   step(dt: number) {
-    const { sim } = this.c, st = sim.state, at = st instanceof OrbitState && st.settled ? st.target : null, q = at ? this.list.find((x) => x.step === 0 && x.target && isScan(x.kind) && this.subject(x) === at) ?? null : null;
-    if (q !== this.scanning) { this.scanning = q; this.scan = 0; if (q) this.c.events.emit('quest', { quest: q, what: 'step' }); } if (!q) return;
-    this.scan += dt / (QUESTS.scan / (this.c.ship.type === 'explorer' ? this.c.traits.perk : 1)); if (this.scan >= 1) { this.scanning = null; this.scan = 0; this.ready(q); }
+    this.turn(); const { sim } = this.c, st = sim.state, orbit = st instanceof OrbitState && st.settled ? st : null, q = orbit ? this.list.find((x) => x.step === 0 && x.target && isScan(x.kind) && this.subject(x) === orbit.target) ?? null : null, was = this.scanning;
+    if (orbit) { orbit.haste = 1; orbit.toward = null; } const b = q ? sim.cat.resolve(orbit!.target)?.body : null; if (!q || !b) { this.scanning = null; return; }
+    let m = this.maps.get(q.id); if (!m || m.body.id !== b.id) this.maps.set(q.id, (m = new Survey(b, q, hasFind(q, b.type))));
+    if (q !== was) { this.scanning = q; orbit!.rise(b.radius * SURVEY.height); this.c.events.emit('quest', { quest: q, what: 'step' }); }
+    // The ship flies fast over the surface and turns its orbit to what it has not seen yet. The player may lead it with Q and E.
+    const spot = m.spotted; orbit!.toward = m.look(orbit!.u, orbit!.r / b.radius, sim.t, this.c.ship.type === 'explorer' ? Math.sqrt(this.c.traits.perk) : 1); orbit!.swing = SURVEY.turn; orbit!.haste = orbit!.hasteFor(SURVEY.period);
+    if (!spot && m.spotted && m.done < 1) this.c.events.emit('note', { key: `found.${q.kind}`, cue: 'notice' }); void dt;
+    if (m.done >= 1) { q.count = m.found ? 2 : 1; if (m.found) q.bonus = SURVEY.find; this.scanning = null; orbit!.haste = 1; orbit!.toward = null; this.ready(q); }
   }
   /** The ship has come to a station: everything meant for it is handed over. Returns what was finished. */
   report(id: string): { q: Quest; sum: number }[] {

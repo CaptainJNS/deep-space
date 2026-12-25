@@ -21,6 +21,9 @@ export function boundaryNormal(b: Body, rel: V3, t: number): V3 {
   return norm([f(e, 0, 0) - f(-e, 0, 0), f(0, e, 0) - f(0, -e, 0), f(0, 0, e) - f(0, 0, -e)], norm(rel, [0, 1, 0]));
 }
 
+/** The way out of the docking bay of a station. */
+export const bayOf = (b: Body): V3 => qRot(b.axis, [0, 0, -1]);
+
 /** Where a point is relative to the accretion disk: `gas` 0..1 inside the glowing gas, `deep` 0..1 toward the inner edge. */
 export function diskAt(b: Body, rel: V3, t: number): { gas: number; deep: number } {
   const h = b.hole;

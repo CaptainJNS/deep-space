@@ -5,6 +5,9 @@ import { TUNE, warpTime } from '../flight/tuning';
 import { len } from '../core/math';
 import { wormholeShortcut, type Route } from '../navigation/route';
 
+/** Seconds in front of the airlock of a station on the way. */
+export const PORT_WAIT = 20;
+
 /** Follows a route: fly to the point, spend a minute in orbit, continue. */
 export class Autopilot {
   active = false;
@@ -45,6 +48,11 @@ export class Autopilot {
     }
     sim.setState(new OrbitState(id));
   }
+  /** Seconds until the flight goes on from a stop, null on the way and at the last one. */
+  get left(): number | null {
+    const { state: st } = this.sim; if (!this.active || !(st instanceof OrbitState) || !st.settled || (st.port && !st.moored) || st.target !== this.route.current || this.route.index >= this.route.stops.length - 1) return null;
+    return Math.max(0, (st.port ? PORT_WAIT : this.linger) - st.time);
+  }
   /** Call before the simulation step. */
   update(input: FlightInput) {
     if (!this.active) return;
@@ -59,8 +67,10 @@ export class Autopilot {
     const st = sim.state;
     if (st instanceof WarpState && st.target === this.shortcut) return;
     if (!(st instanceof OrbitState) || st.target !== route.current) { this.go(); return; }
-    if (st.settled && st.time >= this.linger) {
-      if (route.index >= route.stops.length - 1) { route.index = route.stops.length; this.stop(); return; }
+    // At a station the way ends in front of its airlock. If it goes on after that, there is time to dock.
+    const last = route.index >= route.stops.length - 1, wait = !st.port ? this.linger : !st.moored ? Infinity : last ? 0.5 : PORT_WAIT;
+    if (st.settled && st.time >= wait) {
+      if (last) { route.index = route.stops.length; this.stop(); return; }
       route.index++;
       this.go();
     }

@@ -3,8 +3,8 @@ import type { FlightInput, Sim } from '../flight/sim';
 import { OrbitState } from '../flight/states';
 import type { CameraPose } from './renderer';
 
-/** Frame of an orbit from which the player looks around: along the orbit and down at the object. */
-const orbitBase = (o: OrbitState): Quat => qLook(norm(add(mul(cross(o.n, o.u), 0.72), mul(o.u, -0.70))), o.u);
+/** Frame of an orbit from which the player looks around: along the orbit and down at the object, or straight at the airlock of a station. During a survey more of the surface is seen. */
+const orbitBase = (o: OrbitState): Quat => (o.port ? qLook(mul(o.u, -1), o.n) : qLook(norm(add(mul(cross(o.n, o.u), o.toward ? 0.42 : 0.72), mul(o.u, o.toward ? -0.90 : -0.70))), o.u));
 
 /** Place of the camera behind the ship, ship lengths: a little above and exactly behind, so that the ship stands below the middle of the screen. */
 export const SEAT: V3 = [0, 0.45, 1.72];

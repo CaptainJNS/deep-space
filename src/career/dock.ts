@@ -1,10 +1,11 @@
 import { add, len, mad, mix, mul, norm, qLook, qNorm, qSlerp, smooth, sub, type Quat, type V3 } from '../core/math';
-import { CruiseState, type FlightState } from '../flight/states';
+import { CruiseState, MOOR, type FlightState } from '../flight/states';
 import type { Sim } from '../flight/sim';
 import { relKm } from '../space/frames';
 import type { Body } from '../universe/types';
 import { DOCK } from './balance';
-import { bayOf, berth, PORT } from './colony';
+import { bayOf } from '../universe/shapes';
+import { berth, PORT } from './colony';
 
 /** In front of the station, looking at it: where a new game of Colonization begins. */
 export function placeAtPort(sim: Sim, id: string, away = 6) {
@@ -15,7 +16,9 @@ export class DockState implements FlightState {
   readonly id = 'dock'; phase: 'in' | 'stay' | 'out' = 'in'; time = 0;
   private from: V3 | null = null; private q0: Quat = [0, 0, 0, 1];
   constructor(readonly colony: string, private arrived: () => void, private gone: () => void) {}
-  get length() { return this.phase === 'out' ? DOCK.time * 0.4 : DOCK.time; }
+  /** From the airlock itself the way in is short. */
+  private near = false;
+  get length() { return this.phase === 'out' ? DOCK.time * 0.4 : DOCK.time * (this.near ? 0.55 : 1); }
   skip() { if (this.phase !== 'stay') this.time = this.length; }
   leave() { if (this.phase !== 'stay') return; this.phase = 'out'; this.time = 0; }
   /** Place of the berth: the ship hangs in front of the bay, its nose towards the station. */
@@ -24,7 +27,7 @@ export class DockState implements FlightState {
     const b = s.system?.byKey.get(PORT); if (!b || s.loc.sys !== this.colony) { s.setState(new CruiseState()); this.gone(); return; }
     // From now on the ship moves together with the station.
     if (s.loc.body !== PORT) s.loc = { gal: s.loc.gal, sys: s.loc.sys, body: PORT, p: relKm(s.cat, { gal: s.loc.gal, sys: s.loc.sys, body: PORT, p: [0, 0, 0] }, s.loc, s.t) };
-    const at = DockState.berth(b), far = berth(b, 2.6); this.time += dt; const k = Math.min(1, this.time / this.length), was = s.loc.p;
+    const at = DockState.berth(b), far = berth(b, MOOR); if (this.phase === 'in' && !this.from) this.near = len(sub(s.loc.p, far.p)) < b.boundary * 0.7; this.time += dt; const k = Math.min(1, this.time / this.length), was = s.loc.p;
     if (this.phase === 'in') {
       this.from ??= [...s.loc.p]; if (this.time <= dt) this.q0 = [...s.q]; const e = smooth(0, 1, k), a = add(mul(this.from, 1 - e), mul(far.p, e)), c = add(mul(far.p, 1 - e), mul(at.p, e)); let p = add(mul(a, 1 - e), mul(c, e));
       // Around the station, never through it.

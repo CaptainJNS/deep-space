@@ -6,7 +6,7 @@ import { Colonization } from './career/colonization';
 import { DockState } from './career/dock';
 import { WEAPONS, type FightEvent } from './career/fight';
 import { TUNE } from './flight/tuning';
-import { COMBAT, DOCK } from './career/balance';
+import { COMBAT, DOCK, SURVEY } from './career/balance';
 import { fromSun, portId } from './career/colony';
 import { scenery } from './career/world';
 import { clamp, dot, len, norm, qFwd, qRight } from './core/math';
@@ -14,7 +14,11 @@ import type { FlightInput } from './flight/sim';
 import type { Game } from './game';
 import type { Obj } from './universe/types';
 import { num, objName, t, type Key } from './i18n/i18n';
-import { questTitle } from './ui/colony/words';
+import { isScan } from './career/quests';
+import { MAP_H, MAP_W } from './career/survey';
+import { OrbitState } from './flight/states';
+import type { SurveyView } from './bodies/survey';
+import { cr, questTitle, verdict } from './ui/colony/words';
 
 const THEMES: Record<string, Kind> = { pirates: 'fightPirates', ai: 'fightAi', hostile: 'fightHostile', aliens: 'fightAliens' };
 /** Colonization as the player meets it: keys, messages, sounds, the camera and the music. The rules themselves live in src/career and know nothing of this. */
@@ -23,6 +27,8 @@ export class ColonyMode {
   on = false;
   /** Seconds of darkness left while the rescuers carry the ship. */
   private dark = 0; private home = ''; private bill: { paid: number; debt: number; lost: boolean; wreck: number } | null = null;
+  /** Time left to read a verdict before the autopilot goes on, s. */
+  private read = 0;
   private seed = 0; private alarm = 0; private pressed = false;
   constructor(private g: Game) {
     const { sim, route } = g, career = this.career = new Career(sim, route), x = this.x = new Colonization(career), e = career.events;
@@ -48,16 +54,19 @@ export class ColonyMode {
     e.on('money', ({ sum }) => { if (sum > 0) this.cue('credits'); });
     e.on('rank', ({ rank }) => { g.ui.toast(t('col.rank', { rank: t(`rank.${rank}` as Key) }), { cls: 'find', small: t(`rank.${rank}.gives` as Key), ms: 8000, important: true }); this.cue('rank'); });
     e.on('quest', ({ quest: q, what }) => {
-      const title = questTitle(g, q);
-      if (what === 'taken') g.ui.toast(t('col.q.taken', { title }), { ms: 5000 }); else if (what === 'ready') { g.ui.toast(t('col.q.ready', { title }), { ms: 7000, small: t('col.q.report', { to: this.name(q.to) }) }); this.cue('scanDone'); }
-      else if (what === 'done') { g.ui.toast(t('col.q.done', { title }), { cls: 'find', ms: 6000 }); if (!x.docked) this.cue('arrive'); } else if (what === 'failed') { g.ui.toast(t('col.q.failed', { title }), { ms: 8000, important: true }); this.cue('error'); }
+      const title = questTitle(g, q), sum = cr(x.quests.worth(q)); if (g.mode !== 'play') return;
+      if (what === 'ready') {
+        const v = isScan(q.kind) ? verdict(q) : null, to = t('col.q.report', { to: this.name(q.to) }); this.read = SURVEY.read; this.cue('scanDone');
+        g.ui.tell(v ? { head: title, title: v.head, text: v.text, foot: `${to} · ${sum}${v.found && q.bonus ? ` (${t('col.q.bonus')})` : ''}`, good: v.found } : { head: title, title: t('col.q.half'), text: to, foot: sum });
+      } else if (what === 'done') { if (!x.docked && g.sim.state.id !== 'dock') { g.ui.track.end(q, `+${sum}`); g.ui.tell({ head: t('col.q.doneHead'), title, text: t('col.q.paid', { sum }), good: true }); this.cue('arrive'); } }
+      else if (what === 'failed') { g.ui.track.end(q, t('col.q.failedNote'), true); g.ui.toast(t('col.q.failed', { title }), { ms: 8000, important: true }); this.cue('error'); }
       else if (what === 'late') { g.ui.toast(t('col.q.late', { title }), { ms: 8000, important: true }); this.cue('notice'); } else if (what === 'step') this.cue('scan');
       g.ui.refreshPanels();
     });
     e.on('colony', ({ id, what }) => { if (what === 'raided') return; const name = this.name(id); g.ui.toast(t(`col.now.${what}` as Key, { name }), { ms: 8000, cls: what === 'grown' || what === 'founded' ? 'find' : '', important: true }); g.ui.refreshPanels(); });
     e.on('ship', () => { this.dress(); g.ui.refreshPanels(); });
     e.on('dare', () => { g.ui.toast(t('col.dared'), { ms: 5000 }); });
-    e.on('note', ({ key, vars, cue }) => { g.ui.toast(t(key as Key, vars), { ms: 6500 }); if (cue) this.cue(cue); });
+    e.on('note', ({ key, vars, cue }) => { if (key === 'col.courier') g.autopilot.stop(); g.ui.toast(t(key as Key, vars), { ms: 6500 }); if (cue) this.cue(cue); });
   }
   private cue(c: Cue, k = 1) { if (this.on && this.g.mode === 'play') this.g.audio.cue(c, k); }
   private say(k: string, ms = 5000) { this.g.ui.toast(t(k as Key), { ms }); }
@@ -127,7 +136,7 @@ export class ColonyMode {
     const was = !!this.x.loading; this.x.idle(dt); if (this.x.loading && !was) this.cue('load'); if (was && !this.x.loading) this.g.ui.refreshPanels(); if (!this.g.overlay) this.g.open('station');
   }
   step(dt: number, input: FlightInput, held: boolean, fire: boolean) {
-    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll(); g.autopilot.linger = x.quests.scanning ? 1e9 : 4; x.fight.most = g.renderer.presetName === 'minimum' ? COMBAT.few : COMBAT.most;
+    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll(); this.read -= dt; g.autopilot.linger = x.quests.scanning || this.read > 0 || this.career.s.quests.some((q) => q.kind === 'mega' && !q.step && q.target === g.sim.target) ? 1e9 : 4; x.fight.most = g.renderer.presetName === 'minimum' ? COMBAT.few : COMBAT.most;
     if (this.pressed || x.haul.hold) { if (!held) this.pressed = false; x.haul.press2(held && this.pressed, dt); }
     if (fire && x.fight.on && x.fight.armed && x.fight.target) x.fight.fire(look);
     // In front of a map the fight waits.
@@ -143,6 +152,11 @@ export class ColonyMode {
   }
 
   // ---- For the picture, the camera and the music ----
+  /** The net over the surface that is being surveyed. It fades away while the verdict is read. */
+  survey(): SurveyView | null {
+    const { x, g } = this, q = this.on ? x.quests.scanning ?? (this.read > -2 && g.sim.state instanceof OrbitState ? this.career.s.quests.find((y) => y.count > 0 && y.target === (g.sim.state as OrbitState).target) ?? null : null) : null, m = x.quests.mapOf(q); if (!m || m.body.key === 'm0') return null;
+    return { id: m.body.id, seen: m.seen, w: MAP_W, h: MAP_H, version: m.version, at: m.at, reach: q === x.quests.scanning ? m.reach : 0, find: m.spotted ? m.find : null, on: q === x.quests.scanning ? 1 : clamp((this.read + 2) / 4) };
+  }
   scene(traffic: number) { return this.on && this.g.sim.state.id !== 'tunnel' ? scenery(this.x, traffic) : null; }
   /** Below half of the hull the ship smokes, near its end it burns. */
   get wounds() { if (!this.on) return 0; const h = this.career.ship.hull / this.career.traits.hull; return h < 0.5 ? 0.35 + 0.65 * clamp(1 - h / 0.4) : 0; }

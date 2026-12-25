@@ -14,6 +14,8 @@ The mouse looks around the ship; hold **W** to fly where you look, **S** to brak
 
 Aim at something, press **F** or the left mouse button to lock it (the right button releases it) and hold **Space** to warp there. **O** holds an orbit, **M** opens the map, **T** adds what you aim at to the route, **R** finds routes, **C** is the photo mode, **H** clears the screen, **P** opens the menu with every other key and the choice of ship.
 
+The line at the top of the screen says where the ship is going. **G** hands the way over to the autopilot; at a station it stops in front of the airlock.
+
 Now and then something happens around the ship: visitors, a giant comet, a collision, the explosion of a star. In Exploration the ship is never harmed. Explosions and collisions can be switched off in the menu, "Events".
 
 Fly low along rings or an accretion disk to glide faster. Pictures from the photo mode are collected in the atlas (**J**, "Atlas") and stay in your browser. The menu, "Saves", copies a link to the place you are at. Some things are not on any map: listen to the music.
@@ -23,7 +25,7 @@ Fly low along rings or an accretion disk to glide faster. Pictures from the phot
 The start screen offers two modes with separate progress:
 
 - **Exploration**: the free flight described above. No money, no damage, no enemies.
-- **Colonization**: people are settling the Universe, and you work for them. Take quests at stations, earn credits, buy and improve four ships, trade, fight, and found colonies of your own. Fuel, shield and hull matter here, but nobody dies: rescuers tow the ship to a station and leave a bill.
+- **Colonization**: people are settling the Universe, and you work for them. Take quests at stations, earn credits, buy and improve four ships, trade, fight, and found colonies of your own. Fuel, shield and hull matter here, but nobody dies: rescuers tow the ship to a station and leave a bill. The steps of a quest and its clock are on the left. Surveys are done from orbit: the scanned part of the surface is marked on the planet, and at the end comes the verdict.
 
 Extra keys in Colonization:
 

@@ -3,7 +3,7 @@
  * from an asteroid to another galaxy. All rates are per second. See the table in section 4.1.
  */
 export const TUNE = {
-  cruiseBrake: 0.37, cruiseGrow: 0.3, boost: 2,
+  cruiseBrake: 0.37, cruiseGrow: 0.3, /** The same with a clear way ahead, near a planet or a station. */ cruiseLeave: 1.1, boost: 2,
   warpBrake: 1.5, warpGrow: 1,
   /** The onboard computer never lets the ship close in faster than this fraction of the distance. */
   guard: 0.85,

@@ -33,13 +33,13 @@ export function rescuePanel(g: Game): HTMLElement {
 
 /** Pages of the journal that only Colonization has. */
 export class ColonyJournal {
-  private sure = new Set<number>(); private renaming = '';
+  private renaming = '';
   constructor(private g: Game) {}
   quests(): HTMLElement {
     const { g } = this, { career: c } = g.colony, { s } = c, r = c.rank, done = Object.entries(s.done).reduce((n, [i, v]) => (['fights', 'towed', 'founded', 'wrecked', 'docked'].includes(i) ? n : n + (v ?? 0)), 0);
     return h('div', {}, h('div', { class: 'job' }, h('b', { text: k('jr.pilot', { rank: k(`rank.${r}`), n: num(Math.round(s.reputation)) }) }), r < 5 && h('small', { text: k('jr.next', { n: num(Math.ceil(RANKS.at[r + 1] - s.reputation)), rank: k(`rank.${r + 1}`) }) }), h('small', { text: k('jr.done', { n: num(done), sum: cr(s.earned), trade: cr(s.traded) }) }), s.debt + s.wreck > 0 && h('small', { class: 'bad', text: k('sv.debt', { sum: cr(s.debt + s.wreck) }) })),
       s.loan && h('div', { class: 'job' }, h('b', { text: k('jr.loan', { ship: k(`ship.${s.loan.ship.type}`) }) }), h('p', { text: s.loan.quest ? k('sv.loanQuest', { name: colonyName(g, s.loan.home) }) : k('sv.loanBack', { name: colonyName(g, s.loan.home), t: fmtTime(Math.max(0, s.loan.due - g.sim.playTime)) }) })),
-      ...(s.quests.length ? s.quests.map((q) => questCard(g, q, this.sure)) : [h('p', { text: k('q.none') })]), h('h3', { text: k('cl.unions') }), ...unionRows(g));
+      ...(s.quests.length ? s.quests.map((q) => questCard(g, q)) : [h('p', { text: k('q.none') })]), h('h3', { text: k('cl.unions') }), ...unionRows(g));
   }
   colonies(): HTMLElement {
     const { g } = this, { career: c, x } = g.colony, mine = x.settlers.mine(), f = c.s.founding, go = (id: string) => { g.setTarget(c.goto(id)); g.closeOverlay(); };

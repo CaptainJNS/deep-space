@@ -1,4 +1,4 @@
-import { add, clamp, dot, len, mad, mul, type V3 } from '../core/math';
+import { add, clamp, dot, len, mad, mul, smooth, type V3 } from '../core/math';
 import { boundaryDistance, boundaryNormal } from '../universe/shapes';
 import type { Body } from '../universe/types';
 
@@ -15,6 +15,11 @@ export interface Contact {
 }
 export const contactScale = (b: Body) => (b.key === 'm0' ? b.radius * 0.3 : b.boundary);
 
+/** How far aside of a body a straight path goes, in its boundaries; Infinity when it leads away. */
+export function missOf(c: Contact, dir: V3): number { const along = -dot(c.rel, dir); return along <= 0 ? Infinity : Math.sqrt(Math.max(0, dot(c.rel, c.rel) - along * along)) / Math.max(c.body.boundary, 1e-9); }
+/** 0: the path leads into the body, 1: it goes past. Only structures full of holes are always looked at closely. */
+export const goesPast = (c: Contact, dir: V3) => (c.body.key === 'm0' ? 0 : smooth(1.04, 1.5, missOf(c, dir)));
+
 /** Cancels the part of the velocity that points at an object faster than its boundary allows. */
 export function limitInward(vel: V3, contacts: Contact[], rate: number, dt: number, t: number): { vel: V3; hit: Contact | null } {
   let hit: Contact | null = null;
@@ -22,7 +27,10 @@ export function limitInward(vel: V3, contacts: Contact[], rate: number, dt: numb
     if (c.d > c.scale * 4 && len(vel) * dt < c.d) continue;
     const n = boundaryNormal(c.body, c.rel, t);
     const vin = -dot(vel, n);
-    const allowed = (Math.max(0, c.d) * (1 - Math.exp(-rate * dt))) / dt;
+    if (vin <= 0) continue;
+    // A path that goes past the object is not held back.
+    const past = goesPast(c, mul(vel, 1 / len(vel))); if (past >= 1) continue;
+    const allowed = (Math.max(0, c.d) * (1 - Math.exp(-rate * dt))) / dt / (1 - past);
     if (vin > allowed) { vel = mad(vel, n, vin - allowed); hit = c; }
   }
   return { vel, hit };
