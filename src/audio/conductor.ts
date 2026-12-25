@@ -2,7 +2,7 @@ import { clamp, mix, smooth } from '../core/math';
 import { boom, Falling, filter, gain, hit, Orchestra, Pad, pluck } from './instruments';
 import { notesOf, PEAK, pitchOf, shiftsOf, signatureOf, TOP, vary, type MotifNote, type Signature } from './motif';
 import { CALM_SPACE, roomOf, WEIGHT, type Kind, type Situation } from './situation';
-import { chordOf, THEMES, type Chord, type Drum, type PadName, type Rhythm, type Theme, type Voice } from './themes';
+import { CALLS, chordOf, THEMES, type Chord, type Drum, type PadName, type Rhythm, type Theme, type Voice } from './themes';
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 const PADS: PadName[] = ['organ', 'strings', 'brass', 'cold', 'choir', 'glass', 'sub', 'dark', 'drone'];
@@ -16,6 +16,15 @@ const SECTIONS = [
   { name: 'peak', weight: 0.5, pads: 1.12, lead: 1.1, arp: 1, drums: 1, bass: 1, bright: 1.35 },
   { name: 'decline', weight: -2, pads: 0.8, lead: 0.6, arp: 0.4, drums: 0.25, bass: 0.35, bright: 0.75 },
 ] as const;
+/** A fight has no time for silence: its quiet parts only step back. */
+const BATTLE: { [K in keyof (typeof SECTIONS)[number]]: K extends 'name' ? string : number }[] = [
+  { name: 'intro', weight: -1, pads: 0.85, lead: 0.95, arp: 0.6, drums: 0.75, bass: 0.9, bright: 0.9 },
+  { name: 'build', weight: -0.3, pads: 0.95, lead: 1, arp: 0.9, drums: 0.9, bass: 1, bright: 1.1 },
+  { name: 'peak', weight: 0.5, pads: 1.12, lead: 1.1, arp: 1, drums: 1.1, bass: 1.05, bright: 1.35 },
+  { name: 'decline', weight: -1.2, pads: 0.9, lead: 0.75, arp: 0.45, drums: 0.65, bass: 0.8, bright: 0.8 },
+];
+/** Passes of the chords in each of them: about a minute for all four, and every round has another key, rhythm and harmony. */
+const ROUND = [1, 2, 3, 1];
 type Layer = 'pads' | 'lead' | 'arp' | 'drums' | 'bass' | 'bright';
 /** Major and minor triads: stepping stones between keys. */
 const TRIADS: Chord[] = Array.from({ length: 24 }, (_, i) => ({ root: i % 12, pcs: (i < 12 ? [0, 4, 7] : [0, 3, 7]).map((x) => (i + x) % 12) }));
@@ -71,7 +80,7 @@ export class Conductor {
   private s: Situation = CALM_SPACE; private settle = false; private skim = 0; private grand = 0; private room = { dry: 0, vast: 0 };
   /** The end of the present warp. `ready`: the chords lead to the key of the theme that waits there; `swell`: the breath in has begun. */
   private goal: { at: number; id: string; kind: Kind; seed: number; ready: boolean; swell: boolean; done: boolean } | null = null; private quick = -1; private landAt = -1;
-  private call: { notes: MotifNote[]; step: number } | null = null; private callAt = -1;
+  private call: { notes: MotifNote[]; step: number; end: number } | null = null; private callAt = -1; private caller: string | undefined;
   // Score
   private bpm = 62; private step = 0; private next = -1; private last = -1; private bar = 0;
   private section = 0; private rounds = 0; private takeSince = 0; private leaving = false;
@@ -102,7 +111,7 @@ export class Conductor {
     this.drums = gain(ctx, 1, this.notes); this.drums.connect(gain(ctx, 0.08, echo));
     this.bass = gain(ctx, 1, this.notes);
     this.soft = gain(ctx, 1, this.notes); this.soft.connect(gain(ctx, 0.5, echo)); this.soft.connect(gain(ctx, 0.8, wet));
-    const band = this.band = new Orchestra(ctx, rnd, this.drums);
+    const band = this.band = new Orchestra(ctx, rnd, this.drums, this.lead);
     const organ = ctx.createPeriodicWave(new Float32Array([0, 1, 0.62, 0.42, 0.34, 0.08, 0.2, 0.02, 0.22, 0, 0.05, 0, 0.09, 0, 0, 0, 0.07]), new Float32Array(17));
     // Small speakers are silent below 60 Hz: the overtones let the ear complete the bass.
     const deep = ctx.createPeriodicWave(new Float32Array([0, 1, 0.3, 0.16, 0.06]), new Float32Array(5)), hum = ctx.createPeriodicWave(new Float32Array([0, 1, 0.85, 0.55, 0.36, 0.22, 0.12, 0.05]), new Float32Array(8));
@@ -145,9 +154,11 @@ export class Conductor {
     this.aim(now, s);
     // The theme that waits at the end of a warp is saved for the arrival.
     const saved = this.goal && !this.goal.done && (this.goal.id === id || this.goal.at - now < RISE);
-    if (id !== `${this.kind}:${this.seed}` && !saved && now - this.since >= (s.warp > 0.5 ? 5 : 2)) {
+    // A fight is no glance: its theme starts at once.
+    const alarm = !!THEMES[s.kind][0].fight;
+    if (id !== `${this.kind}:${this.seed}` && !saved && now - this.since >= (alarm ? 0.2 : s.warp > 0.5 ? 5 : 2)) {
       this.meet(s.kind, s.seed);
-      this.pending = true; this.notes.gain.setTargetAtTime(0, now, 0.45);
+      this.pending = true; this.notes.gain.setTargetAtTime(0, now, alarm ? 0.12 : 0.45);
     }
     if (s.second !== 'void' && this.otherId !== `${s.second}:${s.secondSeed}`) { const all = THEMES[s.second]; this.otherId = `${s.second}:${s.secondSeed}`; this.other = all[signatureOf(all, s.secondSeed).take]; }
 
@@ -155,10 +166,10 @@ export class Conductor {
     const fast = now < this.quick ? 0.2 : 1, ease = (cur: number, to: number, tc: number) => (this.settle ? to : cur + (to - cur) * (1 - Math.exp(-dt / (tc * fast))));
     const rise = this.rising(now), breath = this.goal && !this.goal.done && this.goal.ready && this.goal.at - now < BREATH ? 1 : 0; this.skim = ease(this.skim, s.skim, 0.9);
     this.warp = ease(this.warp, s.warp, 2.4); this.danger = ease(this.danger, s.danger, 1.2); this.worm = ease(this.worm, s.wormhole, 0.9); this.calm = ease(this.calm, orbit, 7); this.disk = ease(this.disk, s.disk, 1.5);
-    this.near = ease(this.near, empty ? 1 : seen ? s.near : this.near, 1.8); this.share = ease(this.share, seen ? s.share : 0, 2.5);
+    this.near = ease(this.near, empty ? 1 : seen ? s.near : this.near, 1.8); this.share = ease(this.share, seen && !T.fight ? s.share : 0, 2.5);
     // From afar only a hint of the theme is mixed into empty space.
-    const hint = empty ? 1 : 0.3 + 0.7 * smooth(0.05, 0.7, this.near), S = SECTIONS[this.section], S2 = this.other, G = T.gain, GV = V.gain;
-    const e = clamp(0.2 + 0.34 * this.near * (empty ? 0 : 0.55 + 0.45 * s.size) + 0.14 * s.speed + 0.42 * s.warp + 0.35 * s.danger + 0.4 * s.wormhole + 0.4 * s.disk + 0.25 * s.skim + 0.3 * rise) * (1 - 0.45 * orbit);
+    const hint = empty ? 1 : 0.3 + 0.7 * smooth(0.05, 0.7, this.near), S = (T.fight ? BATTLE : SECTIONS)[this.section], S2 = this.other, G = T.gain, GV = V.gain;
+    const e = clamp(0.2 + 0.34 * this.near * (empty ? 0 : 0.55 + 0.45 * s.size) + 0.14 * s.speed + 0.42 * s.warp + 0.35 * s.danger + 0.4 * s.wormhole + 0.4 * s.disk + 0.25 * s.skim + 0.3 * rise + (T.fight ? 0.2 : 0)) * (1 - 0.45 * orbit);
     this.energy = ease(this.energy, e, e > this.energy ? 3 : 6);
     this.z = ease(this.z, clamp(mix(V.z, T.z, hint) + 0.14 * s.warp + 0.2 * s.danger), 3);
     this.q = ease(this.q, clamp(mix(V.q, T.q, hint) + 0.5 * s.warp + 0.4 * s.wormhole), 3);
@@ -221,6 +232,11 @@ export class Conductor {
     const L = 10 ** ((WEIGHT[g.kind] ?? 0) / 14); this.note('landing', 0, at, 'rise');
     this.band.drum('taiko', at, 0.95 * L, 0, this.drums); this.band.drum('crack', at, 0.4 * L, 0, this.drums); boom(this.ctx, at, 66, 30, 3.4, 0.34 * L, this.drums); this.band.drum('far', at + 0.03, 0.8 * L, 0, this.soft);
   }
+  /** A fight begins: a stroke in the middle of the bar, and its riff is there. */
+  private strike(at: number) {
+    this.quick = at + 1.6; this.near = Math.max(this.near, 0.85); this.notes.gain.setTargetAtTime(1, at, 0.01); this.adopt(at, 1); this.bridge = []; this.wait = 0; this.restart = false; this.bpm = this.cur.bpm;
+    this.note('strike', 0, at, 'rise'); this.band.drum('taiko', at, 0.5, 0, this.drums); this.band.drum('crack', at, 0.3, 0, this.drums); boom(this.ctx, at, 66, 32, 2, 0.15, this.drums);
+  }
   /** The chord that sounds now and the next place on the grid: signals of the ship join in instead of cutting across. */
   get voice(): { chord: Chord; next: number } { return { chord: this.chord, next: this.next }; }
   /** For recordings and tests: the theme of this object as if it had been playing for a while, at the start of a section. */
@@ -239,11 +255,11 @@ export class Conductor {
       const flash = this.s.flash, goal = this.goal, len = 15 / this.bpm;
       if (goal && !goal.done) { if (this.next + len / 2 >= goal.at) this.land(this.next); else if (this.warp > 0.2) this.lead5(this.next, len); }
       // Halves of a bar are bar lines too when a theme is waiting.
-      if (this.pending && this.step % 8 === 0) {
+      if (this.pending && this.step % (this.theme.fight ? 4 : 8) === 0) {
         if (this.step) this.bar++;
         this.step = 0;
         if (this.theme.sync && flash) { this.bpm = 120 / flash.period; this.next += mod(flash.at - this.next, flash.period); }
-        this.adopt(this.next);
+        if (this.theme.fight) this.strike(this.next); else this.adopt(this.next);
         if (this.next >= now + ahead) { this.playStep(this.next); this.advance(); break; }
       }
       this.playStep(this.next); this.advance();
@@ -263,9 +279,11 @@ export class Conductor {
     }
     // The chords that led here are over: the first pass begins with a new bar.
     if (this.restart) { this.restart = false; this.step = 0; this.bar++; this.pos = 0; this.pass = 0; return; }
-    if (this.step === 15) { this.bar++; if (!this.bridging && ++this.pos >= 4 * this.hold) { this.pos = 0; this.pass++; } }
-    this.step = (this.step + 1) % 16;
+    if (++this.step < this.end) return;
+    this.step = 0; this.bar++; if (!this.bridging && ++this.pos >= 4 * this.hold) { this.pos = 0; this.pass++; }
   }
+  /** Sixteenths in this bar. */
+  private get end() { return this.cur.metre && !this.bridging ? this.cur.metre[this.pos % 4] : 16; }
 
   // ---- Form ----
   private get bridging() { return this.bridge.length > 0 || this.wait > 0; }
@@ -279,6 +297,8 @@ export class Conductor {
   }
   /** The new theme takes over the notes. The harmony gets there through chords with common tones. */
   private adopt(at: number, section = 0) {
+    // The last word of a fight that is over
+    if (this.cur.fight && !this.theme.fight) this.band.drum('far', at, 0.45, 0, this.soft);
     this.pending = false; this.leaving = false; this.cur = this.theme; this.rounds = 0; this.takeSince = at; this.shift = this.sign.shifts[this.take];
     this.openSection(section, true);
     this.notes.gain.setTargetAtTime(1, at, section ? 0.01 : 0.35);
@@ -314,10 +334,10 @@ export class Conductor {
     this.rhythm = T.rhythms[r]; this.variation = v; this.prog = T.progs[p].split(' '); this.warpArp = Math.floor(this.rnd() * WARP_ARP.length);
     // One pass lasts 9 to 15 seconds. The first intro is short: the player has already come close.
     const n = Math.round(clamp(27 / ((960 * T.stretch) / T.bpm), 2, 3));
-    this.passes = section === 0 && home ? (T.counter ? 2 : 1) : section === 3 ? n - 1 : n;
+    this.passes = T.fight ? ROUND[section] : section === 0 && home ? (T.counter ? 2 : 1) : section === 3 ? n - 1 : n;
     // Later rounds may visit a neighbouring key; the next intro returns home.
     if (section === 0) this.shift = this.sign.shifts[this.take];
-    else if (section === 1 && !opening && this.kind !== 'void' && this.rnd() < 0.4) { const near = shiftsOf(T).filter((x) => x !== this.shift && Math.abs(x - this.shift) <= 3); this.shift = near[Math.floor(this.rnd() * near.length)] ?? this.shift; }
+    else if (section === 1 && !opening && this.kind !== 'void' && (T.fight || this.rnd() < 0.4)) { const near = shiftsOf(T).filter((x) => x !== this.shift && Math.abs(x - this.shift) <= 3); this.shift = near[Math.floor(this.rnd() * near.length)] ?? this.shift; }
     this.pos = 0; this.pass = 0; this.hold = T.stretch;
     this.bridge = home || this.shift !== from ? bridge(this.chord, chordOf(this.prog[0], this.key)) : []; this.wait = 0;
     this.gap = this.bridge.length > 2 && !T.sync ? 4 : 8;
@@ -351,7 +371,8 @@ export class Conductor {
     this.lines = [];
     if (!quiet) switch (S) {
       case 0: if (first) this.lines = [own(0)]; else if (counter) this.lines = [reply()]; else if (rnd() < 0.5) this.lines = [own(6)]; break;
-      case 1: if (first || rnd() < 0.55) this.lines = [own(fresh())]; else if (this.passes === 3 && n === 2) this.lines = [own(6)]; break;
+      // A fight shows its melody as it is before it plays with it.
+      case 1: if (first && T.fight && !this.rounds) this.lines = [own(0)]; else if (first || rnd() < 0.55) this.lines = [own(fresh())]; else if (this.passes === 3 && n === 2) this.lines = [own(6)]; break;
       // At the peak the second motif only answers now and then.
       case 2: if (first) this.lines = [own(0)]; else if (counter && rnd() < 0.35) this.lines = [own(6), reply(7)]; else this.lines = [own(fresh())]; break;
       default: this.lines = first ? (counter ? [own(6), reply(7)] : [own(6)]) : counter ? [reply()] : [];
@@ -376,6 +397,7 @@ export class Conductor {
   }
   /** One sixteenth note. */
   private playStep(at: number) {
+    if (this.cur.swing) at += ((this.cur.swing * [0, 1, 2, 1][this.step % 4]) / 3) * (15 / this.bpm);
     // The last bar of a theme that is about to leave: its colours change first, the notes fade.
     if (this.leaving && this.step === 0 && this.section === 3 && !this.bridging && this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1) { const all = THEMES[this.kind]; this.theme = all[(this.take + 1) % all.length]; this.notes.gain.setTargetAtTime(0, at, 0.7); }
     if (this.step === 0 && !this.pending && !this.bridging && this.pos === 0 && this.pass >= this.passes) this.nextSection(at);
@@ -386,14 +408,14 @@ export class Conductor {
     const far = (from: number, to: number, what: Theme['sig']) => (empty ? 1 : T.sig === what ? smooth(0.05, 0.4, near) : smooth(from, to, near));
     const sig = (w: Theme['sig'], v: number) => (T.sig === w ? Math.max(v, 0.9) : v);
     const dyn = 0.6 + 0.6 * E, aL = far(0.25, 0.6, 'arp') * sig('arp', layer.arp) * (1 - 0.35 * K) * (1 - 0.5 * W) * dyn, dL = far(0.4, 0.75, 'drums') * sig('drums', layer.drums) * (1 - (T.sig === 'drums' ? 0.5 : 0.85) * K) * dyn, lL = far(0.1, 0.4, 'lead') * sig('lead', layer.lead) * (1 - 0.15 * K) * dyn;
-    const tones = [...this.voices].sort((a, b) => a - b), human = T.sync ? 0 : rnd() * 0.007, accent = step % 8 === 0 ? 1 : step % 4 === 0 ? 0.88 : 0.72;
+    const tones = [...this.voices].sort((a, b) => a - b), exact = !!T.sync || !!T.strict, human = exact ? 0 : rnd() * 0.007, accent = step % 8 === 0 ? 1 : step % 4 === 0 ? 0.88 : 0.72;
 
     // Figure
     const a = this.rhythm.arp;
-    if (a && T.arp && a[step] !== '.' && aL > 0.03 && rnd() < 0.965) {
+    if (a && T.arp && a[step] !== '.' && aL > 0.03 && (T.strict || rnd() < 0.965)) {
       const i = Number(a[step]), n = fold(tones[i % 5] + 12 * Math.floor(i / 5) + 12 * (T.arpOct ?? 0));
       let gap = 1; while (gap < 16 && a[(step + gap) % 16] === '.') gap++;
-      this.note(T.arp, n, at, 'arp'); band.play(T.arp, n, at + human, { dur: gap * len * 0.95, level: aL * G * (T.arpLevel ?? 1) * accent * (0.85 + rnd() * 0.3), pan: Math.sin(i * 1.7 + 0.4) * 0.55, tone: this.tone }, this.arp);
+      this.note(T.arp, n, at, 'arp'); band.play(T.arp, n, at + human, { dur: gap * len * 0.95, level: aL * G * (T.arpLevel ?? 1) * accent * (T.strict ? 1 : 0.85 + rnd() * 0.3), pan: Math.sin(i * 1.7 + 0.4) * 0.55, tone: this.tone }, this.arp);
     }
     // Bass; now and then it leans on a semitone next to the root
     const b = bridging ? undefined : this.rhythm.bass?.[step], root = 24 + this.chord.root + (this.chord.root < 4 ? 12 : 0), bL = far(0.3, 0.65, 'arp') * layer.bass * (1 - 0.6 * K) * dyn;
@@ -403,16 +425,18 @@ export class Conductor {
       if (cold && step % 4 === 0) this.duck(at, 0.3);
     }
     // Percussion with small accidents, so that no bar is a copy; the intro and the decline keep only the main strokes
-    if (dL > 0.03 && this.rhythm.drums && !bridging) for (const d in this.rhythm.drums) {
+    if (dL > 0.03 && this.rhythm.drums && (!bridging || T.fight)) for (const d in this.rhythm.drums) {
       const c = this.rhythm.drums[d as Drum]![step], beat = T.sync && step % 8 === 0;
-      if (c === '.') { if (!T.sync && layer.drums > 0.6 && rnd() < 0.012) this.drum(d as Drum, at, 0.22 * dL * G, rnd() - 0.5); continue; }
-      if (!beat && (rnd() < 0.05 || (!T.sync && section % 3 === 0 && c !== 'x'))) continue;
-      this.drum(d as Drum, at + human, (c === 'x' ? 1 : c === 'o' ? 0.62 : 0.34) * dL * G * (0.88 + rnd() * 0.24), d === 'kick' || d === 'taiko' || beat ? 0 : (d.length % 3 - 1) * 0.35 + (rnd() - 0.5) * 0.3);
+      if (c === '.') { if (!exact && layer.drums > 0.6 && rnd() < 0.012) this.drum(d as Drum, at, 0.22 * dL * G, rnd() - 0.5); continue; }
+      if (!beat && ((!T.strict && rnd() < 0.05) || (!T.sync && section % 3 === 0 && c !== 'x'))) continue;
+      this.drum(d as Drum, at + human, (c === 'x' ? 1 : c === 'o' ? 0.62 : 0.34) * dL * G * (T.strict ? 1 : 0.88 + rnd() * 0.24), d === 'kick' || d === 'taiko' || beat ? 0 : (d.length % 3 - 1) * 0.35 + (rnd() - 0.5) * 0.3);
     }
     if (!bridging) this.sing(at + human, len, lL * G);
 
     // Colours of the theme
-    const hint = (empty ? 1 : smooth(0.1, 0.5, near)) * G, last = this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1;
+    const hint = (empty ? 1 : smooth(0.1, 0.5, near)) * G, last = this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1, roll = step - this.end + 8;
+    // A roll at the end of a section
+    if (T.fight && last && !bridging && roll >= 0 && (roll > 3 || roll % 2 === 0)) this.drum(T.fill ?? 'tom', at, (0.3 + 0.07 * roll) * dL * G, T.strict ? 0 : 0.3 - 0.08 * roll);
     if (hint < 0.02) { /* too far to hear any of this, and a ramp must not end at zero */ }
     else if (T.swell && step === 0 && this.pos % 2 === 1 && !sharp && !bridging) { this.note('swell', tones[0], at, 'colour'); band.swell([tones[0] - 12, tones[1], tones[2]], at, len * 16, 0.17 * T.swell * hint, this.soft); }
     else if (step === 0 && section === 1 && last && T.z > 0.5 && !sharp) band.swell([tones[0], tones[2]], at, len * 16, 0.10 * hint * layer.pads, this.soft);
@@ -454,22 +478,45 @@ export class Conductor {
     this.note('glass', n, at, 'skim'); this.band.play('glass', n, at, { dur: len * 1.8, level: 0.34 * k * accent, pan: Math.sin(at * 0.9) * 0.7, tone: 1 }, this.arp);
     if (this.step % 4 === 2) this.band.drum('shaker', at, 0.35 * k, -0.2, this.drums);
   }
-  /** A work of the builders that nobody has found yet: pieces of their melody from far away, in the harmony that sounds here. */
+  /**
+   * A work of the builders that nobody has found yet: pieces of their melody from far away, in the harmony that sounds here.
+   * The antenna hears other voices in the same way, only sooner and more often: the player turns the ship and waits for the answer.
+   */
   private calling(at: number, len: number) {
-    const s = this.s.signal; if (!s || s.level < 0.03 || (this.goal && !this.goal.done)) { this.call = null; if (this.callAt < at) this.callAt = at + 6; return; }
-    if (this.callAt < 0) this.callAt = at + 6;
+    const s = this.s.signal, soon = s?.voice ? 0.8 : 6;
+    if (s && s.voice !== this.caller) { this.caller = s.voice; this.call = null; this.callAt = at + soon; }
+    if (!s || s.level < 0.03 || this.cur.fight || (this.goal && !this.goal.done)) { this.call = null; if (this.callAt < at) this.callAt = at + soon; return; }
+    if (this.callAt < 0) this.callAt = at + soon;
+    const own = s.voice && s.voice !== 'builders' ? CALLS[s.voice] : null;
     if (!this.call && at >= this.callAt && this.step % 8 === 0 && !this.bridging) {
-      const all = notesOf(THEMES.dyson[0].melody), from = this.rnd() < 0.65 ? 0 : 16 * (1 + Math.floor(this.rnd() * 3)), notes = all.filter((n) => n.at >= from && n.at < from + 32).slice(0, 5).map((n) => ({ ...n, at: n.at - from, fit: true }));
-      this.call = { notes, step: 0 };
+      if (own) this.call = { notes: notesOf(own.melody), step: 0, end: 16 * own.melody.length + 2 };
+      else {
+        const all = notesOf(THEMES.dyson[0].melody), from = this.rnd() < 0.65 ? 0 : 16 * (1 + Math.floor(this.rnd() * 3)), notes = all.filter((n) => n.at >= from && n.at < from + 32).slice(0, 5).map((n) => ({ ...n, at: n.at - from, fit: true }));
+        this.call = { notes, step: 0, end: 34 };
+      }
     }
     const c = this.call; if (!c) return;
-    for (const n of c.notes) if (n.at === c.step) {
-      const p = this.pitch(n, { notes: c.notes, stretch: 1, lead: 'hollow', oct: 0, level: 1, pan: s.pan, part: 'answer' }); this.note('hollow', p, at, 'signal');
-      this.band.play('hollow', p, at, { dur: Math.max(n.len, 3) * len * 0.95, level: 0.25 + 0.95 * s.level, pan: s.pan * 0.85, tone: 1 }, this.soft);
+    const loud = 0.25 + 0.95 * s.level, pan = s.pan * 0.85;
+    c.notes.forEach((n, i) => {
+      if (n.at !== c.step) return;
+      if (!own) {
+        const p = this.pitch(n, { notes: c.notes, stretch: 1, lead: 'hollow', oct: 0, level: 1, pan: s.pan, part: 'answer' }); this.note('hollow', p, at, 'signal');
+        this.band.play('hollow', p, at, { dur: Math.max(n.len, 3) * len * 0.95, level: loud, pan, tone: 1 }, this.soft); return;
+      }
+      if (i > 1 && (i + 0.5) / c.notes.length > 0.2 + 0.85 * s.level) return;
+      const p = this.rung(own.low, n.deg); this.note(own.lead, p, at, 'signal'); this.band.play(own.lead, p, at, { dur: n.len * len * 0.95, level: loud * own.level, pan, tone: 1 }, this.soft);
+    });
+    if (own?.ticks && own.ticks[c.step % 16] === 'x' && c.step < 32 && this.rnd() < 0.3 + 0.8 * s.level) { this.note('tick', 0, at, 'signal'); this.band.drum('metal', at, 0.8 * loud, pan, this.soft); this.band.drum('tick', at, 0.5 * loud, pan, this.soft); }
+    if (own?.breath) {
+      // In and out, once in a bar, and a heart below as soon as the signal is near
+      if (c.step % 16 === 0 || c.step % 16 === 8) hit(this.ctx, this.band.noise, at, { dur: 7 * len, level: 0.1 * loud, type: 'bandpass', f: c.step % 16 ? 420 : 640, q: 1.6, attack: 4 * len, pan }, this.soft, this.rnd() * 2);
+      if (s.level > 0.4 && (c.step % 16 === 0 || c.step % 16 === 3)) boom(this.ctx, at, 74, 48, 0.4, (c.step % 16 ? 0.05 : 0.08) * s.level, this.soft);
     }
     // The closer the ship and the better its course, the more often it is called.
-    if (++c.step > 34) { this.call = null; this.callAt = at + mix(24, 5, s.level) + 3 * this.rnd(); }
+    if (++c.step > c.end) { this.call = null; this.callAt = at + (s.voice ? mix(7, 1, s.level) : mix(24, 5, s.level) + 3 * this.rnd()); }
   }
+  /** The tone of the chord `i` steps above the lowest one from `low` upwards. */
+  private rung(low: number, i: number) { const pcs = this.chord.pcs.slice(0, 3); let p = low; for (let left = i; ; p++) if (pcs.includes(mod(p, 12)) && left-- === 0) return fold(p); }
   private duck(at: number, depth: number) { const g = this.pulse.gain; g.setTargetAtTime(1 - depth, at, 0.012); g.setTargetAtTime(1, at + 0.07, 0.11); }
   /** The melody of the object, its second motif and the answers of a second object nearby. */
   private sing(at: number, len: number, level: number) {
