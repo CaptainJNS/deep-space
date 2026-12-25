@@ -3,6 +3,7 @@ import { offerName, type Colony } from '../../career/colony';
 import { isFight, isScan, type Offer } from '../../career/quests';
 import { canUpgrade, levelsOf, newShip, SYSTEMS, traits, upgradePrice, type Ship, type SystemId } from '../../career/ships';
 import type { Quest } from '../../career/state';
+import { len } from '../../core/math';
 import type { Game } from '../../game';
 import { fmtDist, fmtTime, lang, num, objName, typeLabel } from '../../i18n/i18n';
 import { DETAILS, EMBLEMS, MODELS, PATTERNS, PLAIN_LIVERY, SHIP_IDS, type Livery, type RGB, type ShipId } from '../../ships/look';
@@ -59,10 +60,12 @@ export class StationPanel {
     const { g, x, c } = this, no = x.quests.refusal(o), lent = o.loan && o.ship !== c.ship.type, away = o.target && (isScan(o.kind) || isFight(o.kind) || o.kind === 'tow') ? g.sim.cat.lookup(o.target) : null, warnFuel = !lent && o.fuel > c.ship.fuel;
     const what = [o.volume ? m3(o.volume) : '', o.units && o.kind !== 'tow' ? k(o.kind === 'module' ? 'q.sections' : 'q.containers', { n: o.units }) : '', o.seats ? k('q.passengers', { n: o.seats }) : ''].filter(Boolean).join(', ');
     const tags = [o.chain && 'chain', o.urgent && 'urgent', o.dangerous && 'dangerous', o.fragile && 'fragile', o.flight && 'flight'].filter((y) => !!y) as string[], star = away?.sys ? g.sim.cat.lookup(`${away.sys}#0`) : null;
+    // Within a system light years say nothing.
+    const d = away && away.sys === g.sim.loc.sys ? len(g.sim.relTo(away)) : Math.max(o.ly, 0) * KM_PER_LY;
     return h('div', { class: `job ${no ? 'shut' : ''}` }, h('div', { class: 'head' }, h('b', { text: questTitle(g, o) }), h('span', { class: 'pay', text: cr(o.pay) })),
       h('div', { class: 'tags' }, h('span', { class: o.ship && o.ship !== c.ship.type && !lent ? 'bad' : '', text: o.ship ? k(`ship.${o.ship}`) : k('q.any') }), ...tags.map((y) => h('span', { class: y, text: k(`q.tag.${y}`), attr: y === 'fragile' || y === 'dangerous' ? { title: k(`q.${y}About`) } : {} }))),
       h('p', { text: questText(g, o) }),
-      facts([k('q.where'), away ? [objName(star && star.id !== away.id ? star.name : away.name), k('q.away', { d: fmtDist(Math.max(o.ly, 0) * KM_PER_LY) })].join(', ') : [colonyName(g, o.to), k('q.away', { d: fmtDist(Math.max(o.ly, 0) * KM_PER_LY) })].join(', ')], [k('q.time'), fmtTime(o.limit)], [k('q.fuel'), k('q.fuelAbout', { n: num(Math.ceil(o.fuel)), tank: num(Math.round(lent ? SHIPS[o.ship!].tank : c.traits.tank)) }), warnFuel ? 'bad' : ''],
+      facts([k('q.where'), away ? [objName(star && star.id !== away.id ? star.name : away.name), k('q.away', { d: fmtDist(d) })].join(', ') : [colonyName(g, o.to), k('q.away', { d: fmtDist(d) })].join(', ')], [k('q.time'), fmtTime(o.limit)], [k('q.fuel'), k('q.fuelAbout', { n: num(Math.ceil(o.fuel)), tank: num(Math.round(lent ? SHIPS[o.ship!].tank : c.traits.tank)) }), warnFuel ? 'bad' : ''],
         what ? [k('q.cargo'), what] : null, o.risk > 0 ? [k('q.risk'), k(`q.risk.${Math.min(3, o.risk)}`), o.risk > 1 ? 'bad' : ''] : null, o.against ? [k('cl.union'), k('q.against', { union: unionName(o.against) }), 'bad'] : null),
       no ? h('small', { class: 'bad', text: refusalText(no, o) }) : h('div', { class: 'line' }, btn(k(lent ? 'q.borrow' : 'q.accept'), () => { if (!x.accept(o)) g.audio.cue('error'); this.refresh(); }, 'small main')));
   }
@@ -125,7 +128,7 @@ export class StationPanel {
   // ---- Colony ----
   private colony(at: Colony): HTMLElement {
     const { c, x, g } = this, n = x.settlers.needs(at), grow = !n ? k('cl.top') : n.stalled ? k('cl.stalled') : k(n.quests && n.lots ? 'cl.needs' : n.quests ? 'cl.needsQuests' : 'cl.needsLots', { quests: n.quests, lots: n.lots });
-    return h('div', {}, h('p', { class: 'story', text: aboutColony(at) }), at.burnt && h('p', { class: 'bad', text: k('cl.burnt') }), h('h3', { text: k('cl.growth') }), h('p', { text: grow }), at.mine && h('p', { text: k('cl.mineAbout', { sum: cr(GROWTH.share[at.level - 1]) }) }), at.mine && this.rename(at),
+    return h('div', {}, !!aboutColony(at) && h('p', { class: 'story', text: aboutColony(at) }), at.burnt && h('p', { class: 'bad', text: k('cl.burnt') }), h('h3', { text: k('cl.growth') }), h('p', { text: grow }), at.mine && h('p', { text: k('cl.mineAbout', { sum: cr(GROWTH.share[at.level - 1]) }) }), at.mine && this.rename(at),
       h('h3', { text: k('cl.news') }), ...(c.s.news.length ? c.s.news.slice(0, 6).map((y, i) => h('p', { class: 'news', text: newsText(g, y, i) })) : [h('p', { text: k('cl.noNews') })]),
       ...this.founding(at), h('h3', { text: k('cl.unions') }), ...unionRows(g, at), at.union === null && UNIONS.some((u) => c.s.attitude[u] < 0) && h('p', { text: k('cl.peaceAbout', { sum: cr(ATTITUDE.fee) }) }));
   }

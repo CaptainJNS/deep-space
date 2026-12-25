@@ -1,10 +1,11 @@
-import { mul, qAxis, qLook, qMul, qRot, type Quat, type V3 } from '../core/math';
+import { mul, qAxis, qLook, qMul, qRot, sub, type Quat, type V3 } from '../core/math';
 import { hash, Rng } from '../core/rng';
 import { TIME_SCALE } from '../core/time';
 import type { Loc } from '../space/frames';
 import { universeLy } from '../space/frames';
 import type { Catalog } from '../universe/catalog';
-import type { Body, System } from '../universe/types';
+import { bodyPositions, isGiant, orbitPos } from '../universe/system';
+import type { Body, Orbit, System } from '../universe/types';
 import { GROWTH, KINDS, type ColonyKind, type Union } from './balance';
 
 /**
@@ -67,12 +68,26 @@ export function portBody(c: Colony, sys: System): Body | null {
   // Never inside the rings, and below the lowest moon.
   const moons = sys.bodies.filter((b) => b.orbit && b.parent === (host?.key ?? null) && !b.port && b !== host).map((b) => b.orbit!.a * (1 - b.orbit!.e) - b.clearance * 2).filter((x) => x > near * 0.9);
   const a = Math.min(Math.max(near, host?.ring ? host.ring.outer * 1.16 : 0), host ? Math.max(host.radius * 1.7, Math.min(...moons, Infinity) * 0.86) : Infinity);
+  const o: Orbit = { a, e: 0, incl: r.range(-0.12, 0.12), node: r.range(0, 6.28), peri: 0, period: Math.max(86400 * 30, (6.2832 * a * TIME_SCALE) / DRIFT), phase: r.f() }, axis = facing(sys, host ?? null, o, r);
   return {
     id: portId(sys.id), key: PORT, type: 'port', name: c.name, parent: host?.key ?? null, radius: size / 2, boundary: size * 0.62, clearance: size * 2, arrive: size * 2.6, mode: 'blocked', hidden: false,
-    orbit: { a, e: 0, incl: r.range(-0.12, 0.12), node: r.range(0, 6.28), peri: 0, period: Math.max(86400 * 30, (6.2832 * a * TIME_SCALE) / DRIFT), phase: r.f() }, axis: stationTurn(r), spin: 0, seed: r.seed(), over: true, port: { level: c.level, kind: c.kind },
+    orbit: o, axis, spin: 0, seed: r.seed(), over: true, port: { level: c.level, kind: c.kind },
   };
 }
-const stationTurn = (r: Rng): Quat => qMul(qAxis([0, 1, 0], r.range(0, 6.28)), qAxis([1, 0, 0], r.range(-0.15, 0.15)));
+/** A station hangs over the day side with its bay turned outwards: whoever comes to it sees the lit planet behind. The orbit is slow, so this lasts for hours of play. */
+function facing(sys: System, host: Body | null, o: Orbit, r: Rng): Quat {
+  const want = r.range(0.5, 0.85) * (r.chance(0.5) ? 1 : -1), side = r.range(0.3, 0.5) * (r.chance(0.5) ? 1 : -1), tilt = r.range(-0.12, 0.12);
+  const place = (p: number): V3 => { const v = orbitPos({ ...o, phase: p }, 0); return !host ? qRot(sys.tilt, v) : host.planet && isGiant(host.planet.kind) ? qRot(host.axis, v) : v; };
+  const angle = (v: V3) => Math.atan2(v[0], v[2]), turn = (x: number) => Math.abs(Math.atan2(Math.sin(x), Math.cos(x)));
+  if (host) {
+    const at = bodyPositions(sys, 0), sun = angle(sub(at.get('0')!, at.get(host.key)!)); let best = Infinity, phase = o.phase;
+    for (let i = 0; i < 48; i++) { const d = turn(angle(place(i / 48)) - sun - want); if (d < best) { best = d; phase = i / 48; } }
+    o.phase = phase;
+  }
+  // Around a star the light must not come from straight behind.
+  const out = angle(place(o.phase)) + (host ? side : Math.sign(side) * 1.9);
+  return qMul(qAxis([0, 1, 0], out + Math.PI), qAxis([1, 0, 0], tilt));
+}
 /** The way out of the docking bay of a station. */
 export const bayOf = (b: Body): V3 => qRot(b.axis, [0, 0, -1]);
 /** Where a ship floats after it has left the station: relative to its centre, and the way it looks. */
