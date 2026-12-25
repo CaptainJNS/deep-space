@@ -5,7 +5,7 @@ import { FLAME_GOLD, GLASS, L_AMBER, L_RED, light, paintOf, rooms } from './pain
 import { bay } from './stations';
 
 // An army: olive and navy armour in flat plates, white numbers, amber lamps.
-const OLIVE = paintOf([0.080, 0.092, 0.048], 0.22, 0.2, 0.6), MOSS = paintOf([0.040, 0.048, 0.027], 0.15, 0.25, 0.6), NAVY = paintOf([0.030, 0.055, 0.115], 0.15, 0.3, 0.5), DEEP = paintOf([0.016, 0.026, 0.050], 0.1, 0.35, 0.5), GUN: Mat = { c: [0.050, 0.052, 0.055], metal: 0.75, rough: 0.45 }, MARK: Mat = { c: [0.80, 0.80, 0.78], metal: 0, rough: 0.7, plain: true }, SLIT = light(L_AMBER);
+const OLIVE = paintOf([0.110, 0.126, 0.060], 0.22, 0.2, 0.6), MOSS = paintOf([0.055, 0.066, 0.034], 0.15, 0.25, 0.6), NAVY = paintOf([0.042, 0.060, 0.100], 0.15, 0.3, 0.5), DEEP = paintOf([0.026, 0.037, 0.060], 0.1, 0.35, 0.5), GUN: Mat = { c: [0.050, 0.052, 0.055], metal: 0.75, rough: 0.45 }, MARK: Mat = { c: [0.80, 0.80, 0.78], metal: 0, rough: 0.7, plain: true }, SLIT = light(L_AMBER);
 type P2 = [number, number][];
 const WEDGE: P2 = [[-1, 0], [-0.55, -1], [0.55, -1], [1, 0], [0.55, 1], [-0.55, 1]], BLOCK: P2 = [[-1, -0.55], [-0.7, -1], [0.7, -1], [1, -0.55], [1, 0.55], [0.7, 1], [-0.7, 1], [-1, 0.55]];
 const barrel = (k: Forge, x: number, y: number, z: number, l: number, r: number) => { k.cyl(r, r, l * 1.02, [x, y, z - l * 0.51], GUN, 'z', 10); k.box(r * 3.2, r * 2.4, l * 0.16, [x, y, z - l * 0.92], GUN, r * 0.4); k.box(r * 3, r * 3, l * 0.30, [x, y, z - l * 0.14], MOSS, r * 0.4); };
@@ -21,7 +21,7 @@ export const wasp = (a: Mat, b: Mat, no: string): Build => function* (k) {
     k.slab([[s * 0.205, -0.055, 0.10], [s * 0.232, 0.135, 0.26], [s * 0.236, 0.150, 0.42], [s * 0.214, 0.02, 0.44], [s * 0.196, -0.085, 0.34]], 0.017, b); k.slab([[s * 0.2215, 0.063, 0.198], [s * 0.232, 0.135, 0.258], [s * 0.2325, 0.138, 0.282], [s * 0.2218, 0.066, 0.225]], 0.020, SLIT); k.digits(no, [s * 0.2365, 0.055, 0.345], [0, 0, -s], [s * 0.115, 0.99, 0], 0.062, MARK);
     k.box(0.062, 0.050, 0.17, [s * 0.120, -0.045, 0.02], b, 0.010); k.box(0.048, 0.034, 0.006, [s * 0.120, -0.047, -0.066], GUN); barrel(k, s * 0.120, -0.052, -0.05, 0.25, 0.0085); k.box(0.055, 0.006, 0.16, [s * 0.150, 0.056, 0.22], b, 0.002); for (let i = 0; i < 4; i++) k.box(0.045, 0.004, 0.012, [s * 0.150, 0.0605, 0.165 + i * 0.034], GUN);
     k.box(0.105, 0.066, 0.05, [s * 0.090, 0.002, 0.40], GUN, 0.008); for (const q of [-1, 1]) thruster(k, s * (0.090 + q * 0.026), 0.002, 0.41, 0.026, 0.055, GUN, FLAME_GOLD); k.lamp([s * 0.238, 0.150, 0.40], L_AMBER, 0.006); k.lamp([s * 0.045, -0.020, -0.36], L_AMBER, 0.004);
-  }); yield; k.digits(no, [-0.105, 0.0608, 0.10], [1, 0, 0], [0, 0.045, -0.999], 0.050, MARK); k.lamp([0, 0.093, 0.30], L_RED, 0.006, 1);
+  }); yield; k.lamp([0, 0.093, 0.30], L_RED, 0.006, 1);
 };
 /** Twin booms with a gun pod between them. */
 export const lancer = (a: Mat, b: Mat, no: string): Build => function* (k) {

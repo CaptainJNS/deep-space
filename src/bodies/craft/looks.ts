@@ -155,7 +155,7 @@ void main() {
   if (kind < 6.5) {
     // The beam: rings of light sink through a soft cone toward the ship.
     float y = q.y / vD.x, x = q.x, body = sqrt(max(1.0 - y * y, 0.0)), arc = x * vD.y - 0.10 * body, n = nz(vec3(x * vD.y * 1.4 + uTime * 0.9, y * 2.2, 3.0)).x, ring = pow(0.5 + 0.5 * sin(arc * 9.0 + uTime * 5.0), 7.0);
-    float a = body * (0.07 + 0.20 * pow(abs(y), 2.0) + 0.17 * ring + 0.18 * sat(n)) * smoothstep(0.0, 0.10, x) * smoothstep(1.0, 0.60, x + 0.22 * y * y) * smoothstep(1.0, 0.72, abs(y)); gl_FragColor = vec4(c * a * age, 0.0); return;
+    float a = body * (0.07 + 0.20 * pow(abs(y), 2.0) + 0.17 * ring + 0.18 * sat(n)) * smoothstep(0.0, 0.10, x) * smoothstep(1.08, 0.76, x + 0.16 * y * y) * smoothstep(1.0, 0.72, abs(y)); gl_FragColor = vec4(c * a * age, 0.0); return;
   }
   // The ray of the aliens: threads of light wound around a core.
   float L = vD.x, u = q.x / max(L, 1.0), y = q.y, k = q.x * 0.10, e = smoothstep(1.02, 0.96, abs(u)), t1 = 0.42 * sin(k + uTime * 23.0 + seed), t2 = 0.42 * sin(k * 1.31 - uTime * 19.0 + 2.0 + seed);

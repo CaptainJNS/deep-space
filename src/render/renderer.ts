@@ -261,7 +261,8 @@ export class SpaceRenderer {
     }
     const near = rocks.length > 0 && at.speed < ROCK_SPEED && this.shaders.ready(this.rocks.meshes[0]);
     this.near.visible = near;
-    const crafts = !tunnel && this.placeThings(camKm, dt, time);
+    // In a tunnel only the docked cargo is seen, in the light of the tunnel.
+    const crafts = this.placeThings(camKm, dt, time) && !tunnel;
     const target = this.canvasFor(near || !!huge || this.here.edges || (crafts && this.craft!.solid), dt);
     this.bg.render(c, target, v, this.h / 900, at.loc.sys ? 0 : sim.speed / KM_PER_LY);
     drawParts(gl, this.here.scene, c, target, split(this.here.load));
