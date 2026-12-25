@@ -16,6 +16,7 @@ import { installPortals } from './portals/portals';
 import { CameraRig, HullMotion, SEAT } from './render/camera';
 import { SHIP_KM } from './render/ship';
 import type { ShipLook } from './ships/look';
+import { ColonyMode } from './colony';
 import { openDurable } from './save/durable';
 import { lifeNear } from './universe/mega';
 import { boundaryDistance, diskAt, flashOf } from './universe/shapes';
@@ -27,7 +28,7 @@ import { LaunchGuard, type Quality } from './launch';
 import { Pace } from './render/pace';
 import { bestPreset, foretell, guessPreset, median, PRESET_NAMES, ROOM, TOO_LONG, type PresetName } from './render/presets';
 import { SpaceRenderer } from './render/renderer';
-import { SaveManager, type Store } from './save/autosave';
+import { SaveManager, type SaveMode, type Store } from './save/autosave';
 import { encodeCode, type SaveData } from './save/codec';
 import { capture, reset, type Game as Progress } from './save/progress';
 import { loadSettings, saveSettings, type Settings } from './settings';
@@ -43,7 +44,7 @@ import { Pool } from './worker/pool';
 
 /** A frozen moment with a free camera. */
 export interface Photo { q: Quat; dist: number; ship: boolean; line: boolean; busy: boolean }
-export type Overlay = null | 'menu' | 'map' | 'routes' | 'journal' | 'debug';
+export type Overlay = null | 'menu' | 'map' | 'routes' | 'journal' | 'debug' | 'station' | 'jump' | 'rescue';
 
 function storage(): Store | null {
   try { localStorage.setItem('ds.test', '1'); localStorage.removeItem('ds.test'); return localStorage; } catch { return null; }
@@ -65,7 +66,10 @@ export class Game implements Progress {
   readonly renderer: SpaceRenderer;
   readonly map: MapView;
   readonly ui: Ui;
-  private pool = new Pool();
+  readonly pool = new Pool();
+  /** The second mode. While it is off nothing of it touches the game. */
+  readonly colony = new ColonyMode(this);
+  get career() { return this.colony.on ? this.colony.career : null; }
   mode: 'boot' | 'start' | 'play' = 'boot';
   overlay: Overlay = null;
   /** The cursor is free and the "click to continue" prompt is shown. */
@@ -100,7 +104,7 @@ export class Game implements Progress {
     const store = storage(); this.saves = new SaveManager(this, store, undefined, openDurable()); this.guard = new LaunchGuard(store, PRESET_NAMES);
     this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.look());
     this.input = new Input(canvas);
-    this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route); this.renderer.extra = this.map.kinds;
+    this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route); this.renderer.extra = this.map.kinds; this.colony.chart();
     this.ui = new Ui(root, this);
     this.applySettings();
     this.renderer.bg.sky = (gal) => ({ t: this.sim.t, now: this.sim.cat.novae(gal) });
@@ -119,9 +123,8 @@ export class Game implements Progress {
     if (s.preset !== r.presetName) r.preparePreset(s.preset);
     this.resize();
     await r.init((x) => this.ui.progress(x * 0.5));
-    await this.saves.prepare();
-    const best = this.saves.newest();
-    if (best) { try { this.saves.load(best.data); } catch { reset(this); } }
+    await this.saves.prepare(); this.colony.set(s.mode === 'colony'); this.saves.use(s.mode);
+    const best = this.restore();
     this.rig.snap(this.sim, best?.data.view);
     // The first frames are small. They fetch everything this place needs and tell whether a full one may be drawn.
     r.probe = 0.25; this.resize(); await this.settle(20000, (x) => this.ui.progress(0.5 + 0.35 * x));
@@ -130,7 +133,7 @@ export class Game implements Progress {
     r.probe = 1; this.resize(); if (r.lost) return;
     this.ui.progress(1);
     this.mode = 'start';
-    this.ui.showStart(best?.data ?? null);
+    this.ui.showStart();
     this.last = performance.now(); this.armed = 40;
     requestAnimationFrame(this.frame);
     void this.visitLink(); window.addEventListener('hashchange', () => void this.visitLink());
@@ -160,7 +163,7 @@ export class Game implements Progress {
   private async visitLink() {
     const hash = location.hash; if (!codeIn(hash)) return;
     history.replaceState(null, '', location.pathname + location.search);
-    try { const d = await placeIn(hash); if (d) this.ui.invite(d); else throw new Error('not a place'); } catch { this.ui.toast(t('msg.badLink'), { ms: 9000, important: true }); }
+    try { const d = await placeIn(hash); if (d && this.colony.on && this.mode === 'play') this.ui.toast(t('msg.linkExplore'), { ms: 9000, important: true }); else if (d) this.ui.invite(d); else throw new Error('not a place'); } catch { this.ui.toast(t('msg.badLink'), { ms: 9000, important: true }); }
   }
   async copyLink(): Promise<string> {
     const url = linkOf(await this.code('short'));
@@ -244,15 +247,25 @@ export class Game implements Progress {
     const q = t(('gfx.' + p) as never); this.ui.toast(was.preset === p ? t('msg.back') : t('msg.revived', { name: q }), { ms: 15000, important: true, action: was.preset === p ? undefined : [t('gfx.restore', { name: t(('gfx.' + was.preset) as never) }), () => void this.retry(was)] });
   }
   /** The ship as it is drawn. */
-  look(): ShipLook { return { type: this.settings.ship, model: this.settings.model }; }
+  look(): ShipLook { return this.career ? this.career.look : { type: this.settings.ship, model: this.settings.model }; }
   setShip(look: ShipLook) { this.settings.ship = look.type; this.settings.model = look.model; saveSettings(this.settings); this.renderer.setShip(this.look()); }
   setLanguage(code: string) { this.settings.lang = code; saveSettings(this.settings); setLang(code); }
+
+  // ---- Two modes ----
+  /** Opens the last progress of the present mode, or a new one. */
+  private restore() { const best = this.saves.newest(); try { if (best) this.saves.load(best.data); else reset(this); } catch { reset(this); } this.colony.again(); return best; }
+  /** Each mode has saves, a journal and a route of its own. */
+  setMode(mode: SaveMode) {
+    if (mode === this.settings.mode) return; this.debug?.end(true); this.settings.mode = mode; saveSettings(this.settings);
+    this.colony.set(mode === 'colony'); this.saves.use(mode); const best = this.restore(); this.map.selected = null; this.renderer.setShip(this.look()); this.renderer.bg.renew(); this.rig.snap(this.sim, best?.data.view);
+  }
+  enter(mode: SaveMode, fresh: boolean) { this.setMode(mode); this.play(fresh); }
 
   // ---- Starting and stopping ----
   resize() { this.renderer.resize(window.innerWidth, window.innerHeight); }
   play(fresh: boolean) {
     this.audio.start();
-    if (fresh) { this.debug?.forget(); reset(this); this.saves.stable.reset(); this.rig.snap(this.sim); }
+    if (fresh) { this.debug?.forget(); reset(this); this.colony.again(); this.saves.stable.reset(); this.rig.snap(this.sim); }
     this.mode = 'play'; this.setClean(false); this.photo = null; this.hull.reset();
     this.saves.start(); this.saves.save();
     this.ui.hideStart();
@@ -269,7 +282,7 @@ export class Game implements Progress {
     this.ui.setWaiting(this.waiting);
     this.audio.setMode(this.mode === 'play' && this.overlay !== 'menu' && !this.photo);
   }
-  toStart() { this.saves.save(); this.closeOverlay(false); this.mode = 'start'; this.input.release(); this.setWaiting(false); this.ui.showStart(this.saves.newest()?.data ?? null); }
+  toStart() { this.saves.save(); this.closeOverlay(false); this.mode = 'start'; this.input.release(); this.setWaiting(false); this.ui.showStart(); }
   open(o: Exclude<Overlay, null>) {
     if (this.mode !== 'play') return;
     if (this.photo) this.leavePhoto();
@@ -282,6 +295,8 @@ export class Game implements Progress {
   }
   closeOverlay(capture = true) {
     if (!this.overlay) return;
+    // Whatever is opened at a station leads back to its window.
+    if (capture && this.overlay !== 'station' && this.colony.x.docked) { this.overlay = null; this.open('station'); return; }
     this.overlay = null; this.input.onSteps = null; this.ui.showOverlay(null);
     if (capture) this.resume(); else this.setWaiting(false);
   }
@@ -399,13 +414,15 @@ export class Game implements Progress {
     this.saves.events.on('failed', () => ui.toast(t('msg.saveFailed'), { ms: 20000, important: true, action: [t('msg.copyCode'), () => void this.copyCode('full')] }));
     this.saves.events.on('otherTab', ({ active }) => { if (active) ui.toast(t('msg.otherTab'), { ms: 9000, important: true }); });
   }
+  /** A blow shakes the view. */
+  shake(k: number) { this.rumble = Math.max(this.rumble, k); }
   private action(a: Action) {
     const { sim, ui, audio } = this;
     if (a === 'fullscreen') { if (this.mode !== 'boot') void this.fullscreen(); return; }
     if (this.mode !== 'play') { if (a === 'escape') ui.dismiss(); return; }
     if (a === 'escape') {
       if (ui.dismiss()) return;
-      if (this.overlay && !document.fullscreenElement) this.closeOverlay();
+      if (this.overlay === 'station' && !document.fullscreenElement) this.colony.leave(); else if (this.overlay && !document.fullscreenElement) this.closeOverlay();
       return;
     }
     if (this.photo) {
@@ -415,9 +432,17 @@ export class Game implements Progress {
       else if (a === 'menu') this.open('menu');
       return;
     }
+    if (this.colony.on && a === 'dock' && this.overlay === 'station') { this.colony.leave(); return; }
     if (a === 'menu' || a === 'map' || a === 'routes' || a === 'journal') { this.open(a); return; }
     if (a === 'debug') { if (this.debug) this.open(a); return; }
     if (this.overlay && a !== 'autopilot') return;
+    if (this.colony.on && !this.waiting) {
+      const { colony: c } = this, { fight } = c.x;
+      if (a === 'dock') { c.dock(); return; } if (a === 'perk') { c.press(); return; } if (a === 'next') { c.aim(true); return; } if (a.startsWith('slot')) { c.digit(+a[4] - 1); return; }
+      // The left button fires as soon as an enemy is locked; until then it locks.
+      if (a === 'pick' && fight.on && fight.target) return; if ((a === 'lock' || a === 'pick') && c.aim()) return; if (a === 'unlock' && fight.lock !== null) { fight.lock = null; return; }
+      if (sim.state.id === 'dock') return;
+    }
     switch (a) {
       case 'lock': this.lock(); break;
       case 'pick': this.lock(false); break;
@@ -437,17 +462,17 @@ export class Game implements Progress {
     }
   }
   toggleAutopilot() {
-    if (this.sim.state instanceof TunnelState) return;
+    if (this.sim.state instanceof TunnelState || this.sim.state.id === 'dock') return;
     if (this.autopilot.active) this.autopilot.stop();
     else if (this.autopilot.toggle()) { this.ui.toast(t('msg.autoOn')); this.audio.cue('auto'); this.ui.hint(); }
     else { this.ui.toast(t('msg.noRoute')); this.audio.cue('error'); }
     this.ui.refreshPanels();
   }
-  setTarget(id: string | null) {
+  setTarget(id: string | null, sound = true) {
     if (id) this.course.aim(id); else this.course.release();
     const o = this.sim.targetObj();
     this.renderer.preload(o ? this.sim.cat.resolve(o.id) : null);
-    if (o) this.audio.cue('target');
+    if (o && sound) this.audio.cue('target');
     this.ui.hint();
   }
   /** Adds a stop to the end of the route. */
@@ -521,13 +546,15 @@ export class Game implements Progress {
   }
   load(d: SaveData) {
     const wasPlaying = this.mode === 'play';
+    // On the start screen a save opens in the mode it was made in; in flight the other mode refuses it.
+    if (!wasPlaying) this.setMode(d.career ? 'colony' : 'explore');
     this.debug?.end(true);
-    const { relocated } = this.saves.load(d);
+    const { relocated } = this.saves.load(d); this.colony.again();
     this.rig.snap(this.sim, d.view); this.hull.reset(); this.map.selected = null;
     if (!wasPlaying) this.play(false); else { this.saves.save(); this.closeOverlay(); }
     this.ui.toast(t(relocated ? 'msg.relocated' : 'msg.loaded'), { ms: 9000, action: [t('msg.undo'), () => this.undoLoad()] });
   }
-  undoLoad() { this.debug?.end(true); if (this.saves.undo()) { this.rig.snap(this.sim); this.saves.save(); this.ui.toast(t('msg.undone')); this.ui.refreshPanels(); } }
+  undoLoad() { this.debug?.end(true); if (this.saves.undo()) { this.colony.again(); this.rig.snap(this.sim); this.saves.save(); this.ui.toast(t('msg.undone')); this.ui.refreshPanels(); } }
 
   // ---- Frame ----
   private frame = (now: number) => {
@@ -549,7 +576,9 @@ export class Game implements Progress {
   /** Simulation part of a frame. */
   advance(dt: number, real: number, input: FlightInput) {
     const { sim } = this;
-    if (this.mode === 'play' && this.overlay !== 'menu' && !this.photo) {
+    if (this.mode === 'play' && this.colony.on && this.overlay !== 'menu' && !this.photo && this.colony.resting) { this.rig.look(dt, NO_INPUT); this.colony.rest(dt); }
+    // Deadlines do not run while the player is away.
+    else if (this.mode === 'play' && this.overlay !== 'menu' && !this.photo && !(this.colony.on && this.waiting)) {
       const free = !this.waiting && !this.overlay;
       this.rig.look(dt, free ? input : NO_INPUT);
       const active = free ? { ...input, look: this.rig.q } : NO_INPUT;
@@ -564,7 +593,7 @@ export class Game implements Progress {
       this.lastWarp = active.warp;
       const before = sim.state.id;
       this.autopilot.update(active);
-      sim.step(dt, active); this.course.update();
+      sim.step(dt, active); this.course.update(); if (this.colony.on) this.colony.step(dt, active, free && this.input.down('KeyX'), free && this.input.firing);
       if (before === 'warp' && sim.state.id === 'cruise') this.audio.cue('warpOut');
       const blow = sim.director.blow(); if (blow) { this.rumble = Math.max(this.rumble, blow); this.audio.cue('blast', blow); }
       this.boosting = active.boost && active.thrust;
@@ -588,8 +617,9 @@ export class Game implements Progress {
     this.time += dt;
     const preview = this.ui.preview();
     if (preview) r.renderPreview(preview, this.time);
-    const flown = sim.state.id === 'warp' || this.autopilot.active || (sim.state instanceof OrbitState && !sim.state.settled);
+    const flown = sim.state.id === 'warp' || sim.state.id === 'dock' || this.autopilot.active || (sim.state instanceof OrbitState && !sim.state.settled);
     const pose: CameraPose = { ...this.rig.update(sim, dt, this.mode === 'play' ? r.warpAmount : 0, flown), hull: this.hull };
+    if (this.colony.on) pose.off = mul(pose.off, this.colony.back);
     if (this.mode === 'play' && this.disk.gas > 0.01) {
       const a = this.disk.gas * (0.25 + 0.75 * this.disk.deep) * 0.006, T = this.time;
       pose.q = qMul(pose.q, qMul(qAxis([1, 0, 0], a * (Math.sin(T * 31) + Math.sin(T * 47.3 + 1))), qAxis([0, 1, 0], a * (Math.sin(T * 37.7) + Math.sin(T * 53.1 + 2)))));
@@ -608,6 +638,8 @@ export class Game implements Progress {
       pose.q = [q[0] * c - q[2] * s, q[1] * c + q[3] * s, q[2] * c + q[0] * s, q[3] * c - q[1] * s];
       pose.off = qRot(pose.q, [-0.42, 0.24, 1.7]);
     }
+    // Stations, traffic, cargo and enemies. Fewer ships come and go on weak cards.
+    r.things = this.colony.scene(r.presetName === 'minimum' ? 0.4 : 1);
     r.render(sim, pose, dt, this.time, { ship: this.overlay !== 'map' });
     const w = window.innerWidth, h = window.innerHeight;
     if (this.mode === 'play') {
@@ -692,14 +724,14 @@ export class Game implements Progress {
     if (now) { second = first; first = { id: '', kind: `ev${now[0].toUpperCase()}${now.slice(1)}` as Seen['kind'], seed: 7, near: 1, size: 1, score: 1 }; }
     else first = this.ruin(first); if (second.body?.mega) second = this.ruin(second, false);
     const danger = { none: 0, warning: 0.45, intercept: 0.8, lockout: 0.6 }[sim.danger.phase];
-    return {
+    return this.colony.situation({
       kind: first.kind, seed: first.seed, near: first.near, size: first.size,
       second: second.kind, secondSeed: second.seed, share: first.score > 0 ? clamp((second.score / first.score) * 1.6 - 0.15) * clamp(second.near * 1.5) : 0,
       flash: first.kind === 'pulsar' && first.body ? flashOf(first.body, sim.relTo(sim.cat.bodyObj(sys!, first.body)), sim.t) : null,
       speed: clamp(sim.speed / Math.max(sim.scale * 0.8, 1e-6)), warp: this.renderer.warpAmount > 0.1 && (st.id === 'warp' || (orbit && !orbit.settled)) ? clamp(this.renderer.warpAmount * 1.3) : 0,
       orbit: orbit?.settled ? orbit.time : 0, danger, disk: this.disk.gas * (0.4 + 0.6 * this.disk.deep), wormhole: st.id === 'tunnel' ? 1 : 0,
       landing: this.landing(), skim: sim.skim, signal: now || danger ? null : this.beacon.listen(this.rig.q),
-    };
+    });
   }
 }
 /** Gives the browser a word. Without a visible page there are no frames, so it does not wait for one. */

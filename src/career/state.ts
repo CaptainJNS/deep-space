@@ -66,7 +66,7 @@ export interface State {
   paints: string[];
   things: Thing[]; /** Large cargo on the docks of the ship, and people picked up on the way. */ cargo: Thing[]; rescued: number; news: News[]; founding: Founding | null;
   /** Finished quests by kind, and other counts. */
-  done: Partial<Record<QuestKind | 'fights' | 'towed' | 'founded' | 'wrecked', number>>;
+  done: Partial<Record<QuestKind | 'fights' | 'towed' | 'founded' | 'wrecked' | 'docked', number>>;
   /** Step of the first ten minutes. */
   lesson: number;
   /** Last station the ship was at. */
@@ -136,7 +136,7 @@ export function readState(raw: unknown): State {
   const lent = o.loan ? ship(lo.ship) : null, own = new Set(ships.map((s) => s.id)); if (lent) while (own.has(lent.id)) lent.id++;
   const active = int(o.active, 1, 1e6, 1), here = own.has(active) || lent?.id === active ? active : ships[0].id, ammo = Array.isArray(lo.ammo) ? lo.ammo : [];
   const quests = list(o.quests, QUESTS.most + 6, quest), top = Math.max(f.next, ...ships.map((s) => s.id + 1), (lent?.id ?? 0) + 1, ...quests.map((q) => q.id + 1));
-  const done: State['done'] = {}; for (const k of [...QUEST_KINDS, 'fights', 'towed', 'founded', 'wrecked'] as const) if (d[k] !== undefined) done[k] = int(d[k], 0, 1e6, 0);
+  const done: State['done'] = {}; for (const k of [...QUEST_KINDS, 'fights', 'towed', 'founded', 'wrecked', 'docked'] as const) if (d[k] !== undefined) done[k] = int(d[k], 0, 1e6, 0);
   const s: State = {
     credits: int(o.credits, 0, RICH, f.credits), debt: int(o.debt, 0, MONEY.debt, 0), wreck: int(o.wreck, 0, 1e5, 0), reputation: int(o.reputation, 0, 1e5, 0), ships, active: here, next: int(o.next, top, 1e9, top),
     loan: lent && word(lo.home) ? { ship: lent, fuel: num(lo.fuel, 0, 999, 0), hull: num(lo.hull, 0, 999, 0), ammo: [int(ammo[0], 0, 8, 0), int(ammo[1], 0, 2, 0)], home: word(lo.home), quest: int(lo.quest, 0, 1e9, 0), due: num(lo.due, 0, LONG, 0), late: int(lo.late, 0, 1e5, 0) } : null,

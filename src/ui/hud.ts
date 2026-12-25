@@ -4,6 +4,7 @@ import { OrbitState } from '../flight/states';
 import { fmtDist, fmtSpeed, fmtTime, label, t, typeLabel, type Key } from '../i18n/i18n';
 import { surfaceDist, type Game } from '../game';
 import type { Obj } from '../universe/types';
+import { k as word } from './colony/words';
 import { h, setText, show } from './dom';
 
 interface Mark { root: HTMLElement; name: HTMLElement; info: HTMLElement; id: string }
@@ -37,6 +38,8 @@ export class Hud {
   saved() { this.savedAge = 0; }
   hint() { this.hintAge = 0; this.hintFor = ''; }
 
+  /** In Colonization a warp has a price, and it is known before it begins. */
+  private fuel(id: string): string { const f = this.g.career?.forecast(id); return f && f.need > 0.5 ? ` · ${word(f.need > this.g.career!.ship.fuel ? 'route.fuelNo' : 'route.fuel', { n: Math.ceil(f.need) })}` : ''; }
   private mark(i: number): Mark {
     let m = this.marks[i];
     if (!m) {
@@ -102,7 +105,7 @@ export class Hud {
       if (target) {
         shown.add(target.id);
         const d = len(sim.relTo(target)), arrive = target.arrive || target.radius * 4, far = d > arrive * 1.3;
-        put(target, 'target', `${fmtDist(surfaceDist(target, d))}${far && st.id !== 'orbit' ? ` · ${t('hud.eta', { time: fmtTime(warpTime(Math.max(1, d - arrive), sim.scale, arrive)) })}` : ''}`, true);
+        put(target, 'target', `${fmtDist(surfaceDist(target, d))}${far && st.id !== 'orbit' ? ` · ${t('hud.eta', { time: fmtTime(warpTime(Math.max(1, d - arrive), sim.scale, arrive, sim.pace, sim.push)) })}` : ''}${this.fuel(target.id)}`, true);
       }
       const next = g.route.current;
       if (next && !shown.has(next)) { const o = sim.cat.lookup(next); if (o) { shown.add(next); put(o, 'target', null, true); } }
@@ -146,6 +149,8 @@ export class Hud {
     setText(this.fpsEl, `${Math.round(g.fps)} FPS · ${r.size.w}×${r.size.h}`);
     setText(this.savedEl, t('hud.saved'));
 
+    // In Colonization a line of its own tells what the keys do.
+    this.root.classList.toggle('busy', g.colony.on);
     let key: Key = 'hint.cruise';
     if (g.autopilot.active) key = 'hint.auto'; else if (orbit) key = 'hint.orbit'; else if (st.id === 'warp') key = 'hint.warp'; else if (g.route.current) key = 'hint.route'; else if (sim.target) key = 'hint.target';
     if (key !== this.hintFor) { this.hintFor = key; this.hintAge = 0; }

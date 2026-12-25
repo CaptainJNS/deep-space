@@ -4,6 +4,8 @@ import type { Autopilot } from '../autopilot/autopilot';
 import type { Career } from '../career/career';
 import { cloneLoc, type Loc } from '../space/frames';
 import type { Sim } from '../flight/sim';
+import { HOME } from '../career/colony';
+import { placeAtPort } from '../career/dock';
 import { placeAtStart } from '../flight/start';
 import { CruiseState, OrbitState } from '../flight/states';
 import type { Route } from '../navigation/route';
@@ -129,5 +131,5 @@ export function reset(g: Game) {
   sim.visited.clear(); sim.t = 0; sim.playTime = 0; sim.limit = 1; sim.halt = false;
   sim.setTarget(null); sim.state = new CruiseState();
   sim.director.reset(); g.career?.reset();
-  placeAtStart(sim);
+  if (g.career) placeAtPort(sim, HOME); else placeAtStart(sim);
 }

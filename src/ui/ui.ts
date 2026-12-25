@@ -3,8 +3,14 @@ import { fmtDate, fmtTime, num, onLang, t, type Key } from '../i18n/i18n';
 import type { Game, Overlay, Photo } from '../game';
 import type { Quality } from '../launch';
 import type { Shot } from '../save/album';
+import type { SaveMode } from '../save/autosave';
 import type { SaveData } from '../save/codec';
+import { PORT } from '../career/colony';
 import { btn, h, setText, show } from './dom';
+import { ColonyHud } from './colony/hud';
+import { JumpPanel, rescuePanel } from './colony/panels';
+import { StationPanel } from './colony/station';
+import { cr, k } from './colony/words';
 import { Hud } from './hud';
 import { MapUi } from './mapui';
 import { JournalPanel, langChips, loadForm, Menu, RoutesPanel, saveFile } from './panels';
@@ -14,19 +20,21 @@ interface ToastOpt { important?: boolean; cls?: string; small?: string; ms?: num
 
 export class Ui {
   private hud: Hud; private menu: Menu; private routes: RoutesPanel; private journal: JournalPanel; private mapUi: MapUi;
+  private col: ColonyHud; private station: StationPanel; private jump: JumpPanel; private dark = h('div', { class: 'blackout' });
   private toasts = h('div', { class: 'toasts', attr: { role: 'status' } }); private panel = h('div'); private startBox = h('div'); private modal = h('div');
   private waiting = h('div', { class: 'resume off', attr: { role: 'button', tabindex: '0' } });
   private photoLine = h('div', { class: 'photo-line off' }); private flashEl = h('div', { class: 'flash off' }); private clean = false; private photo = false; private later: [string, ToastOpt][] = [];
   private bar = h('i'); private troubleBox = h('div', { class: 'off', attr: { role: 'alert' } }); private troubleBar = h('i');
   /** Shaders are still being prepared: some things look simpler than they are. */
   private prepText = h('span'); private prepBar = h('i'); private prep = h('div', { class: 'prep off' }, this.prepText, h('div', { class: 'load' }, this.prepBar));
-  private startSave: SaveData | null = null; private loading = true;
+  private loading = true;
 
   constructor(private root: HTMLElement, private g: Game) {
     this.hud = new Hud(g); this.menu = new Menu(g); this.routes = new RoutesPanel(g); this.journal = new JournalPanel(g); this.mapUi = new MapUi(g);
+    this.col = new ColonyHud(g); this.station = new StationPanel(g); this.jump = new JumpPanel(g); this.hud.root.prepend(this.col.root);
     show(this.hud.root, false);
     this.waiting.addEventListener('click', () => g.resume());
-    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts, this.photoLine, this.prep, this.flashEl, this.troubleBox);
+    root.append(this.hud.root, this.dark, this.panel, this.waiting, this.startBox, this.modal, this.toasts, this.photoLine, this.prep, this.flashEl, this.troubleBox);
     this.renderStart();
     // Switching the language redraws everything that is on the screen, at once.
     onLang(() => { this.texts(); this.renderStart(); this.showOverlay(this.g.overlay); this.modal.replaceChildren(); });
@@ -37,7 +45,7 @@ export class Ui {
 
   // ---- Start screen ----
   progress(v: number) { this.bar.style.setProperty('--v', String(v)); }
-  showStart(save: SaveData | null) { this.loading = false; this.startSave = save; show(this.hud.root, false); this.renderStart(); show(this.startBox, true); }
+  showStart() { this.loading = false; show(this.hud.root, false); this.renderStart(); show(this.startBox, true); }
   preparing(x: number | null) { show(this.prep, x !== null && !this.clean && !this.photo); if (x !== null) this.prepBar.style.setProperty('--v', String(x)); }
   /** The picture is gone for a while. Says why and how far its return has come. */
   trouble(title: string | null, about = '', action?: [string, () => void]) {
@@ -47,13 +55,18 @@ export class Ui {
   troubleAt(x: number) { this.troubleBar.style.setProperty('--v', String(x)); }
   hideStart() { show(this.startBox, false); show(this.hud.root, true); this.modal.replaceChildren(); }
   private renderStart() {
-    const { g } = this, s = this.startSave;
+    const { g } = this;
     const acts = this.loading
       ? h('div', {}, h('div', { text: t('start.loading') }), h('div', { class: 'load' }, this.bar))
-      : h('div', { class: 'acts' }, s && btn(t('start.continue'), () => g.play(false), 'main'),
-        btn(t('start.new'), () => (s ? this.confirmNew(s) : g.play(true)), s ? '' : 'main'), btn(t('start.load'), () => this.loadDialog()), btn(t('start.fullscreen'), () => void g.fullscreen()),
-        h('div', { class: 'note', text: s ? t('start.lastSave', { date: fmtDate(s.date), place: g.placeName(s.loc).main }) : t('start.mouse') }), g.offer && this.safeNote(g.offer));
+      : h('div', { class: 'acts' }, h('div', { class: 'modes' }, ...(['explore', 'colony'] as const).map((m) => this.modeCard(m))),
+        h('div', { class: 'line' }, btn(t('start.load'), () => this.loadDialog()), btn(t('start.fullscreen'), () => void g.fullscreen())), h('div', { class: 'note', text: t('start.mouse') }), g.offer && this.safeNote(g.offer));
     this.startBox.replaceChildren(h('div', { class: 'start' }, h('h1', { text: t('title') }), h('div', { class: 'tag', text: t('tagline') }), acts, h('div', { class: 'foot' }, langChips(g))));
+  }
+  /** Both ways to play, each with its own progress. The one that was played last stands out. */
+  private modeCard(m: SaveMode) {
+    const { g } = this, s = g.saves.newest(m)?.data ?? null, last = g.settings.mode === m, body = s?.loc.body === PORT ? null : s?.loc.body ?? null;
+    return h('section', { class: `mode ${last ? 'last' : ''}` }, h('h2', { text: t(`mode.${m}`) }), h('p', { text: t(`mode.${m}About`) }), h('small', { text: s ? t('start.lastSave', { date: fmtDate(s.date), place: g.placeName({ ...s.loc, body }).main }) : t('mode.never') }),
+      h('div', { class: 'line' }, s && btn(t('start.continue'), () => g.enter(m, false), last ? 'main' : ''), btn(t('start.new'), () => (s ? this.confirmNew(s, m) : g.enter(m, true)), !s && last ? 'main' : '')));
   }
   /** The last launch has broken off, so this one is light. The player decides whether to go back. */
   private safeNote(q: Quality) {
@@ -65,9 +78,9 @@ export class Ui {
     this.modal.replaceChildren(h('div', { class: 'veil menu', on: { click: (e) => { if (e.target === e.currentTarget) this.dismiss(); } } }, d));
     d.querySelector<HTMLElement>('button, textarea')?.focus();
   }
-  private confirmNew(s: SaveData) {
-    this.dialog(t('start.new'), h('p', { text: t('start.newConfirm', { visited: t('count.objects', { n: num(s.visited.length) }), time: fmtTime(s.playTime) }) }),
-      h('div', { class: 'line' }, btn(t('start.newYes'), () => this.g.play(true), 'main'), btn(t('cancel'), () => this.dismiss())));
+  private confirmNew(s: SaveData, m: SaveMode) {
+    this.dialog(`${t(`mode.${m}`)}: ${t('start.new')}`, h('p', { text: t('start.newConfirm', { visited: t('count.objects', { n: num(s.visited.length) }), time: fmtTime(s.playTime) }) }),
+      h('div', { class: 'line' }, btn(t('start.newYes'), () => this.g.enter(m, true), 'main'), btn(t('cancel'), () => this.dismiss())));
   }
   private loadDialog() { this.dialog(t('start.load'), h('p', { text: t('save.codeAbout') }), loadForm(this.g)); }
   /** A place from the address of the page: the player decides whether to go there. */
@@ -83,17 +96,22 @@ export class Ui {
       h('div', { class: 'line' }, seen && btn(t('map.setTarget'), () => { this.dismiss(); g.setTarget(s.id); g.closeOverlay(); }, 'main'), btn(t('close'), () => this.dismiss()), btn(t('atlas.remove'), () => void g.album.remove(s.key).then(() => { this.dismiss(); this.refreshPanels(); }))));
     this.modal.querySelector('.dialog')?.classList.add('shot');
   }
+  /** Rescuers: darkness while they fly, then what it has cost. */
+  blackout(on: boolean) { this.dark.classList.toggle('on', on); }
+  towed(name: string, b: { paid: number; debt: number; lost: boolean; wreck: number }) {
+    this.dialog(k(b.lost ? 'rs.lost' : 'rs.towed'), h('p', { text: [k('rs.where', { name }), b.paid || b.debt ? k(b.debt ? 'rs.billDebt' : 'rs.bill', { paid: cr(b.paid), debt: cr(b.debt) }) : '', b.wreck ? k('rs.wreck', { sum: cr(b.wreck) }) : ''].filter(Boolean).join(' ') }), h('div', { class: 'line' }, btn(t('ok'), () => this.dismiss(), 'main')));
+  }
   /** Closes the topmost dialog. */
   dismiss(): boolean { const had = this.modal.childElementCount > 0; this.modal.replaceChildren(); return had; }
 
   // ---- In flight ----
   showOverlay(o: Overlay) {
     const keep = this.panel.querySelector('[data-scroll]')?.scrollTop ?? 0;
-    const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'debug' ? this.g.debug?.render() : o === 'map' ? this.mapUi.render() : null;
+    const el = o === 'menu' ? this.menu.render() : o === 'routes' ? this.routes.render() : o === 'journal' ? this.journal.render() : o === 'debug' ? this.g.debug?.render() : o === 'station' ? this.station.render() : o === 'jump' ? this.jump.render() : o === 'rescue' ? rescuePanel(this.g) : o === 'map' ? this.mapUi.render() : null;
     this.panel.replaceChildren(...(el ? [el] : []));
     const s = this.panel.querySelector('[data-scroll]'); if (s) s.scrollTop = keep;
-    this.toasts.classList.toggle('low', o === 'map');
-    show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu' && !this.photo);
+    this.toasts.classList.toggle('low', o === 'map'); this.toasts.classList.toggle('aside', o === 'station');
+    show(this.hud.root, this.g.mode === 'play' && o !== 'map' && o !== 'menu' && o !== 'station' && !this.photo);
     document.body.classList.toggle('no-cursor', this.clean && !o);
     if (!o && this.clean) this.toasts.replaceChildren();
   }
@@ -117,8 +135,11 @@ export class Ui {
   saved() { this.hud.saved(); }
   hint() { this.hud.hint(); }
   /** Canvas of the ship page, when it is open. */
-  preview() { return this.g.overlay === 'menu' ? this.panel.querySelector<HTMLCanvasElement>('canvas.preview') : null; }
-  update(dt: number) { if (this.g.overlay === 'map') this.mapUi.update(); else if (this.g.overlay !== 'menu') this.hud.update(dt); }
+  preview() { return this.g.overlay === 'menu' || this.g.overlay === 'station' ? this.panel.querySelector<HTMLCanvasElement>('canvas.preview') : null; }
+  update(dt: number) {
+    const o = this.g.overlay; if (o === 'map') this.mapUi.update(); else if (o === 'station') this.station.update(); else if (o !== 'menu') { this.hud.update(dt); this.col.update(dt); }
+    if (o !== 'station') this.g.renderer.showing = null;
+  }
 
   toast(text: string, o: ToastOpt = {}) {
     // A clean screen stays clean; panels opened over it work as usual.

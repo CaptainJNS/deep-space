@@ -10,6 +10,9 @@ import { isMega, searchTypes, SECRET_TYPES, secretsFound, type Query } from '../
 import type { EventRec } from '../universe/fate';
 import { ALL_TYPES, MEGA_TYPES } from '../universe/types';
 import { variantOf, variantsOf } from '../universe/variants';
+import { portId } from '../career/colony';
+import { ColonyJournal } from './colony/panels';
+import { k as word } from './colony/words';
 import { btn, h, setText } from './dom';
 
 type MenuTab = 'saves' | 'ship' | 'graphics' | 'sound' | 'world' | 'controls' | 'language';
@@ -26,13 +29,14 @@ export function loadForm(g: Game): HTMLElement {
   const file = h('input', { attr: { type: 'file', accept: '.dssave,text/plain' }, class: 'off' });
   const fail = (e: unknown) => {
     const code = e instanceof SaveError ? e.code : 'corrupt';
-    out.replaceChildren(h('p', { class: 'err', text: `${t(('err.' + code) as Key)} ${t('err.unchanged')}` }));
+    out.replaceChildren(h('p', { class: 'err', text: `${t(('err.' + code) as Key, { mode: t(g.colony.on ? 'mode.explore' : 'mode.colony') })} ${t('err.unchanged')}` }));
   };
   const check = async () => {
     try { summary(await decodeCode(area.value)); } catch (e) { fail(e); }
   };
   const summary = (d: SaveData) => {
     const p = g.placeName(d.loc), full = d.kind === 'full';
+    if (g.mode === 'play' && !!d.career !== g.colony.on) { fail(new SaveError('mode')); return; }
     const rows: [Key, string][] = [['save.date', fmtDate(d.date)], ['save.place', [p.main, p.sub].filter(Boolean).join(' · ')]];
     if (full) rows.push(['save.discoveries', num(d.journal.length)], ['save.visited', num(d.visited.length)], ['save.playTime', fmtTime(d.playTime)]);
     out.replaceChildren(h('div', { class: 'found' }, h('b', { text: t(full ? 'save.found' : 'save.foundShort') }),
@@ -66,13 +70,13 @@ export class Menu {
   private saves(): HTMLElement {
     const g = this.g, area = h('textarea', { attr: { readonly: '', 'aria-label': t('save.code') } }), size = h('small'), short = h('textarea', { attr: { readonly: '', 'aria-label': t('save.short') } });
     short.style.height = '62px';
-    void g.code('full').then((c) => { area.value = c; setText(size, t('save.length', { n: num(c.length) })); }); void g.code('short').then((c) => { short.value = c; });
+    void g.code('full').then((c) => { area.value = c; setText(size, t('save.length', { n: num(c.length) })); }); if (!g.colony.on) void g.code('short').then((c) => { short.value = c; });
     const sel = (a: HTMLTextAreaElement, k: 'full' | 'short') => () => { void g.copyCode(k).then((c) => { a.value = c; a.focus(); a.select(); }); };
     return h('div', {}, h('h3', { text: t('save.title') }), h('p', { text: t('save.auto') }),
       h('div', { class: 'line' }, btn(t('save.now'), () => { if (!g.saves.save() && g.saves.blocked) g.ui.toast(t('msg.otherTab')); }), g.saves.canUndo && btn(t('save.undo'), () => g.undoLoad())),
       h('h3', { text: t('save.code') }), h('p', { text: t('save.codeAbout') }), area,
       h('div', { class: 'line' }, btn(t('save.copy'), sel(area, 'full'), 'main'), btn(t('save.file'), () => void g.code('full').then(download)), size),
-      h('h3', { text: t('save.short') }), h('p', { text: t('save.shortAbout') }), short, h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short')), btn(t('save.link'), () => void g.copyLink().then((u) => { short.value = u; short.focus(); short.select(); }))),
+      h('h3', { text: t('save.short') }), h('p', { text: t(g.colony.on ? 'save.noShort' : 'save.shortAbout') }), !g.colony.on && short, !g.colony.on && h('div', { class: 'line' }, btn(t('save.copy'), sel(short, 'short')), btn(t('save.link'), () => void g.copyLink().then((u) => { short.value = u; short.focus(); short.select(); }))),
       h('h3', { text: t('save.load') }), loadForm(g));
   }
   private toggle(key: 'autoPreset' | 'dynamic' | 'grain' | 'fps' | 'invertY' | 'disasters', label: Key, after?: () => void) {
@@ -94,6 +98,7 @@ export class Menu {
   }
   /** The preview canvas is filled by the renderer every frame while this page is open. */
   private ship(): HTMLElement {
+    if (this.g.colony.on) return h('div', {}, h('h3', { text: t('ship.title') }), h('canvas', { class: 'preview', attr: { role: 'img', 'aria-label': t(`ship.${this.g.look().type}`) } }), h('p', { text: word('hg.none') }));
     const g = this.g, cur = g.settings.ship, model = g.settings.model, view = h('canvas', { class: 'preview', attr: { 'aria-label': t(`ship.${cur}`), role: 'img' } });
     const chips = (label: Key, list: { text: string; on: boolean; pick: () => void }[]) => h('div', { class: 'chips', attr: { role: 'radiogroup', 'aria-label': t(label) } }, ...list.map((x) => h('button', { class: 'chip', text: x.text, attr: { type: 'button', role: 'radio', 'aria-checked': String(x.on) }, on: { click: () => { x.pick(); g.ui.refreshPanels(); } } })));
     return h('div', {}, h('h3', { text: t('ship.title') }), h('p', { text: t('ship.about') }), view,
@@ -102,9 +107,12 @@ export class Menu {
       h('p', { class: 'below', text: t(`ship.${cur}About`) }));
   }
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }
-  private world() { return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t('world.about') }), this.toggle('disasters', 'world.disasters')); }
+  private world() {
+    const { colony, ui } = this.g, { s } = colony.career;
+    return h('div', {}, h('h3', { text: t('world.title') }), h('p', { text: t('world.about') }), this.toggle('disasters', 'world.disasters'), colony.on && h('div', {}, h('h3', { text: t('world.difficulty') }), h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...(['easy', 'normal', 'none'] as const).map((d) => h('button', { class: 'chip', text: t(`world.${d}`), attr: { type: 'button', role: 'radio', 'aria-checked': String(s.difficulty === d) }, on: { click: () => { colony.setDifficulty(d); ui.refreshPanels(); } } }))), h('p', { text: t('world.colAbout') })));
+  }
   private controls() {
-    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 't', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p'];
+    const keys = ['mouse', 'ws', 'ad', 'qe', 'wheel', 'shift', 'space', 'f', 't', 'rmb', 'o', 'g', 'm', 'r', 'j', 'c', 'v', 'h', 'enter', 'esc', 'p', ...(this.g.colony.on ? ['n', 'x', 'digits', 'tab'] : [])];
     return h('div', {}, h('h3', { text: t('menu.controls') }), h('dl', { class: 'keys' }, ...keys.flatMap((k) => [h('dt', { text: t(('keys.' + k) as Key) }), h('dd', { text: t(('keys.' + k + 'Do') as Key) })])), h('h3', { text: t('keys.mouse') }), this.range('sensitivity', 'ctl.sensitivity', 0.2, 3), this.toggle('invertY', 'ctl.invert'), h('h3', { text: t('photo.title') }), h('p', { text: t('photo.tip') }));
   }
   private language() { return h('div', {}, h('h3', { text: t('menu.language') }), langChips(this.g)); }
@@ -136,9 +144,13 @@ export class RoutesPanel {
     const single = options.length ? options[options.length - 1].stops : [];
     const picks = single.length > 1 && h('div', {}, h('h3', { text: t('route.single') }), h('div', { class: 'chips' }, ...single.map((s) => h('button', { class: 'chip', text: objName(s.name), attr: { type: 'button', 'aria-pressed': String(route.has(s.id)) }, on: { click: () => { if (route.has(s.id)) g.course.edit((r) => r.remove(r.stops.indexOf(s.id))); else g.addStop(s.id); g.ui.refreshPanels(); } } }))));
     const stops = route.stops.map((id) => sim.cat.lookup(id)), ok = stops.filter((o) => o !== null);
-    const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true);
+    const { legs } = describeStops(sim.cat, sim.loc, ok.slice(route.index), sim.t, sim.scale, true, sim.pace, sim.push);
+    // Fuel of every leg. A station on the way fills the tank again, if there is money for it.
+    const col = g.career; let tank = col?.ship.fuel ?? 0, dry = -1; const fuel = legs.map((km, i) => { if (!col) return ''; const n = col.cost(km), o = ok[route.index + i]; tank -= n; const bad = tank < 0; if (bad && dry < 0) dry = i; if (o?.type === 'port' || bad) tank = col.traits.tank; return word(bad ? 'route.fuelNo' : 'route.fuel', { n: Math.ceil(n) }); });
+    const refuel = () => { const prev = ok[route.index + dry - 1], id = portId(col!.haven(prev ? sim.cat.locOf(prev) : sim.loc).id); g.autopilot.stop(); g.course.edit((r) => { const at = r.index + dry; if (r.stops.indexOf(id, r.index) < 0) r.stops.splice(at, 0, id); }); g.ui.refreshPanels(); };
+    const star = col && sim.system && !col.daring && route.current && route.current !== `${sim.loc.sys}#0` ? `${sim.loc.sys}#0` : null;
     const mine = stops.map((o, i) => o && h('div', { class: `stop ${i < route.index ? 'past' : i === route.index ? 'now' : ''}` }, h('span', { text: String(i + 1) }),
-      h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeLabel(o)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` })),
+      h('div', {}, h('b', { text: objName(o.name) }), h('small', { text: `${typeLabel(o)}${i >= route.index ? ' · ' + fmtDist(legs[i - route.index] ?? 0) : ''}` }), !!fuel[i - route.index] && h('small', { class: dry === i - route.index ? 'bad' : '', text: fuel[i - route.index] })),
       h('div', { class: 'btns' }, ...([['↑', 'route.up', () => g.course.edit((r) => r.move(i, -1))], ['↓', 'route.down', () => g.course.edit((r) => r.move(i, 1))], ['✕', 'route.remove', () => g.course.edit((r) => r.remove(i))]] as const).map(([s, l, f]) =>
         h('button', { class: 'btn icon', text: s, attr: { type: 'button', 'aria-label': t(l), title: t(l) }, on: { click: () => { f(); g.ui.refreshPanels(); } } })))));
     return h('div', { class: 'side wide', attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('route.title') } },
@@ -146,6 +158,7 @@ export class RoutesPanel {
       h('div', {}, h('h3', { text: t('route.what') }), h('div', { class: 'chips' }, ...searchTypes(sim.cat).map((q) => h('button', { class: 'chip', text: typeName(q), attr: { type: 'button', 'aria-pressed': String(q === this.query) }, on: { click: () => { this.query = q; g.ui.refreshPanels(); } } }))),
       h('div', { class: 'row' }, h('label', { text: t('route.skip'), attr: { for: 'r-skip' } }), skip), ...list, picks),
       h('div', {}, h('h3', { text: t('route.mine') }), ...(mine.length ? mine : [h('p', { text: t('route.empty') })]),
+      dry >= 0 && h('div', { class: 'line' }, btn(word('route.refuel'), refuel, 'small')), star && h('div', { class: 'job' }, h('b', { text: word('route.dare') }), h('p', { text: word('route.dareAbout') }), h('div', { class: 'line' }, btn(word('route.dareGo'), () => { g.setTarget(star); g.closeOverlay(); }, 'small'))),
       mine.length > 0 && h('div', {}, h('div', { class: 'dialog-line row' }, btn(t(g.autopilot.active ? 'route.stop' : 'route.start'), () => { g.toggleAutopilot(); if (g.autopilot.active) g.closeOverlay(); }, 'main'), btn(t('route.clear'), () => { g.autopilot.stop(); g.course.edit((r) => r.clear()); g.ui.refreshPanels(); })), h('p', { text: t('route.follow') }))));
   }
 }
@@ -184,9 +197,12 @@ class Atlas {
 }
 
 export class JournalPanel {
-  private tab: 'finds' | 'visited' | 'events' | 'atlas' = 'finds'; private filter = ''; private atlas: Atlas;
-  constructor(private g: Game) { this.atlas = new Atlas(g); }
+  private tab: 'quests' | 'colonies' | 'finds' | 'visited' | 'events' | 'atlas' = 'finds'; private filter = ''; private atlas: Atlas; private col: ColonyJournal; private wasOn = false;
+  constructor(private g: Game) { this.atlas = new Atlas(g); this.col = new ColonyJournal(g); }
   render(): HTMLElement {
+    // Work comes first in Colonization.
+    if (this.g.colony.on !== this.wasOn) { this.wasOn = this.g.colony.on; this.tab = this.wasOn ? 'quests' : 'finds'; }
+    const own = this.tab === 'quests' || this.tab === 'colonies', tabs = [...(this.wasOn ? ['quests', 'colonies'] as const : []), ...(['finds', 'events', 'visited', 'atlas'] as const)];
     const g = this.g, { cat } = g.sim, box = h('div');
     const line = (id: string, find: boolean): HTMLElement | null => {
       const o = cat.lookup(id); if (!o) return null;
@@ -205,6 +221,7 @@ export class JournalPanel {
     };
     const fill = () => {
       if (this.tab === 'atlas') { this.atlas.render(box); return; }
+      if (this.tab === 'quests') { box.replaceChildren(this.col.quests()); return; } if (this.tab === 'colonies') { box.replaceChildren(this.col.colonies()); return; }
       const f = this.filter.trim().toLowerCase();
       if (this.tab === 'events') {
         const list = [...cat.events].reverse().map((r) => ({ r, text: `${t(`event.${r.kind}`)} ${objName(cat.lookup(`${r.sys}#0`)?.name ?? '')}`.toLowerCase() })).filter((x) => !f || x.text.includes(f)).slice(0, 150).map((x) => happened(x.r));
@@ -224,7 +241,7 @@ export class JournalPanel {
     search.addEventListener('input', () => { this.filter = search.value; fill(); });
     fill();
     return h('div', { class: `side ${this.tab === 'atlas' ? 'broad' : ''}`, attr: { 'data-scroll': '', role: 'dialog', 'aria-label': t('journal.title') } }, h('header', {}, h('h2', { text: t('journal.title') }), btn(t('close'), () => g.closeOverlay(), 'small')),
-      h('div', { class: 'chips' }, ...(['finds', 'events', 'visited', 'atlas'] as const).map((k) => h('button', { class: 'chip', text: k === 'atlas' ? t('journal.atlas') : `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : k === 'events' ? cat.events.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
-      this.tab !== 'atlas' && h('div', { class: 'row' }, search), box);
+      h('div', { class: 'chips' }, ...tabs.map((k) => h('button', { class: 'chip', text: k === 'quests' || k === 'colonies' ? word(`jr.${k}`) : k === 'atlas' ? t('journal.atlas') : `${t(('journal.' + k) as Key)} ${num(k === 'finds' ? g.journal.length : k === 'events' ? cat.events.length : g.sim.visited.size)}`, attr: { type: 'button', 'aria-pressed': String(this.tab === k) }, on: { click: () => { this.tab = k; g.ui.refreshPanels(); } } }))),
+      this.tab !== 'atlas' && !own && h('div', { class: 'row' }, search), box);
   }
 }

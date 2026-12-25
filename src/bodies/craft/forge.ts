@@ -25,7 +25,7 @@ export const SPIN = 0.07;
 /** The kit of the ships with coordinates for plating and windows, turning parts, lamps and shapes made for stations. */
 export class Forge extends Kit {
   lamps: Lamp[] = []; engines: CraftModel['engines'] = [];
-  private us: [number, number] | null = null; private cap = -1; private turning = 0;
+  private us: [number, number] | null = null; private cap = -1; private way = 0;
   constructor(/** False on weak cards: fewer sides and small parts. */ readonly fine: boolean, readonly r: Rng) { super(); }
   n(seg: number) { return this.fine || seg < 6 ? seg : Math.max(5, Math.round(seg * 0.5)); }
 
@@ -33,7 +33,7 @@ export class Forge extends Kit {
     const f = g.index ? g.toNonIndexed() : g; if (f !== g) g.dispose(); if (!f.getAttribute('normal')) f.computeVertexNormals();
     if (!f.getAttribute('aUV')) f.setAttribute('aUV', unwrap(f, this.us, this.cap)); this.us = null; this.cap = -1;
     super.add(f, m, at);
-    if (this.turning) { const k = this.parts[this.parts.length - 1].getAttribute('aK'); for (let i = 0; i < k.count; i++) k.setW(i, k.getW(i) + (this.turning > 0 ? 4 : 8)); }
+    if (this.way) { const k = this.parts[this.parts.length - 1].getAttribute('aK'); for (let i = 0; i < k.count; i++) k.setW(i, k.getW(i) + (this.way > 0 ? 4 : 8)); }
     return this;
   }
   override box(w: number, h: number, d: number, at: V, m: Mat, bevel = 0) { return this.add(bevel && this.fine ? chamfer(w, h, d, Math.min(bevel, w * 0.45, h * 0.45, d * 0.45)) : new THREE.BoxGeometry(w, h, d), m, at); }
@@ -45,7 +45,7 @@ export class Forge extends Kit {
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
     return this.add(g, m, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
   }
-  override dish(r: number, at: V, tilt: [number, number], m: Mat) { return this.at(new M().makeRotationZ(tilt[1]).multiply(new M().makeRotationX(tilt[0] - Math.PI / 2)).setPosition(...at), () => { this.lathe([[0.02 * r, 0], [0.45 * r, 0.07 * r], [0.78 * r, 0.22 * r], [r, 0.36 * r]], m, 20, true); this.strut([0, 0, 0], [0, 0, 0.55 * r], r * 0.03, m); this.ball(r * 0.07, [0, 0, 0.55 * r], m, [1, 1, 1], 6); }); }
+  override dish(r: number, at: V, tilt: [number, number], m: Mat) { return this.at(new M().makeRotationZ(tilt[1]).multiply(new M().makeRotationX(tilt[0] - Math.PI / 2)).setPosition(...at), () => { this.turned([[0.02 * r, 0], [0.45 * r, 0.07 * r], [0.78 * r, 0.22 * r], [r, 0.36 * r]], m, 20, true); this.strut([0, 0, 0], [0, 0, 0.55 * r], r * 0.03, m); this.ball(r * 0.07, [0, 0, 0.55 * r], m, [1, 1, 1], 6); }); }
 
   // ---- Places and turns ----
   /** Everything added inside is moved by the matrix. */
@@ -61,13 +61,13 @@ export class Forge extends Kit {
   /** The same thing n times around the long axis. */
   around(n: number, f: (i: number) => void, from = 0) { for (let i = 0; i < n; i++) this.turn('z', from + (i / n) * tau, () => f(i)); return this; }
   /** Everything added inside turns around the long axis. */
-  spin(dir: 1 | -1, f: () => void) { const l = this.lamps.length; this.turning = dir; f(); this.turning = 0; for (const x of this.lamps.slice(l)) x.spin = dir; return this; }
+  spin(dir: 1 | -1, f: () => void) { const l = this.lamps.length; this.way = dir; f(); this.way = 0; for (const x of this.lamps.slice(l)) x.spin = dir; return this; }
 
   // ---- Shapes ----
   lamp(at: V, c: V, r = 0.004, blink = 0) { this.lamps.push({ at: [...at], c, r, blink, spin: 0 }); return this.add(new THREE.OctahedronGeometry(r, 0), { c, metal: 0, em: blink ? 4 : 1 }, at); }
   engine(x: number, y: number, z: number, r: number) { this.engines.push([x, y, z, r]); return this; }
   /** A body of rotation around Z from pairs of radius and z. Every edge may have a material of its own; `soft` smooths the edges between them, `arc` leaves only a part of the circle. */
-  lathe(prof: [number, number][], m: Mat | (Mat | null)[], seg = 40, soft = false, arc: [number, number] = [0, tau]) {
+  turned(prof: [number, number][], m: Mat | (Mat | null)[], seg = 40, soft = false, arc: [number, number] = [0, tau]) {
     const s = Math.max(1, this.n(seg)), turn = arc[1] - arc[0], nr = prof.slice(1).map((b, i) => { const a = prof[i], x = b[1] - a[1], y = a[0] - b[0], l = Math.hypot(x, y) || 1; return [x / l, y / l]; });
     const pos: number[] = [], nor: number[] = [], uv: number[] = [], out = (mat: Mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aUV', new THREE.Float32BufferAttribute(uv, 2)); pos.length = nor.length = uv.length = 0; this.add(g, mat); };
     let run = 0;
@@ -113,7 +113,7 @@ export class Forge extends Kit {
     return this.surf((u, v) => { const i = Math.min(N, Math.round(v * N)), a = u * tau, k = r(v), x = Math.cos(a) * k, y = Math.sin(a) * k * flatten, p = P[i], n = fr.normals[i], b = fr.binormals[i]; return [p.x + n.x * x + b.x * y, p.y + n.y * x + b.y * y, p.z + n.z * x + b.z * y]; }, this.fine ? sides : Math.max(8, sides), N, m);
   }
   /** A square lattice beam along Z. */
-  truss(z0: number, z1: number, w: number, bays: number, m: Mat, r = w * 0.12, x = 0, y = 0) {
+  girder(z0: number, z1: number, w: number, bays: number, m: Mat, r = w * 0.12, x = 0, y = 0) {
     const n = this.fine ? bays : Math.max(2, bays >> 1), c = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([a, b]) => [a + x, b + y]);
     for (const [a, b] of c) this.strut([a, b, z0], [a, b, z1], r, m, 5);
     for (let i = 0; i <= n; i++) for (let j = 0; j < 4; j++) { const z = z0 + ((z1 - z0) * i) / n, p = c[j], q = c[(j + 1) % 4]; this.strut([p[0], p[1], z], [q[0], q[1], z], r * 0.7, m, 4); if (i < n) { const e = (i + j) % 2 ? [p, q] : [q, p]; this.strut([e[0][0], e[0][1], z], [e[1][0], e[1][1], z + (z1 - z0) / n], r * 0.55, m, 4); } }
