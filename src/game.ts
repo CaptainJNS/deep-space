@@ -645,7 +645,7 @@ export class Game implements Progress {
       pose.off = qRot(pose.q, [-0.42, 0.24, 1.7]);
     }
     // Stations, traffic, cargo and enemies. Fewer ships come and go on weak cards.
-    r.things = this.colony.scene(r.presetName === 'minimum' ? 0.4 : 1);
+    r.hurt = this.colony.wounds; r.things = this.colony.scene(r.presetName === 'minimum' ? 0.4 : 1);
     r.render(sim, pose, dt, this.time, { ship: this.overlay !== 'map' });
     const w = window.innerWidth, h = window.innerHeight;
     if (this.mode === 'play') {

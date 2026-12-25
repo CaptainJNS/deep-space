@@ -80,6 +80,26 @@ void main() {
   gl_FragColor = vec4(vec3(0.80, 0.90, 1.0) * f * exp(-x * 3.4) * smoothstep(1.0, 0.5, x) * max(n, 0.0) * uPuff * 1.5, 0.0);
 }`;
 
+const SMOKE = 20, SPARKS = 16;
+/** Smoke and sparks of a damaged hull. They depend only on the time and the damage, nothing is remembered about them. */
+const WOUND_VERT = /* glsl */ `attribute vec3 aQ; uniform float uHurt, uTime, uPower; uniform vec3 uSpot[3]; varying vec2 vC; varying vec4 vS;
+float h(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+void main() {
+  float i = aQ.z, spark = step(${SMOKE}.0 - 0.5, i), s = uTime / mix(1.9 + 1.5 * h(i), 0.45 + 0.5 * h(i + 7.0), spark) + h(i + 3.0) * 9.0, no = floor(s), age = s - no, r = i * 17.0 + mod(no, 97.0);
+  vec3 d = vec3(h(r + 1.0), h(r + 2.0), h(r + 3.0)) * 2.0 - 1.0, p = uSpot[int(mod(i + (spark > 0.5 ? no : 0.0), 3.0))];
+  p += spark > 0.5 ? (d + vec3(0.0, 0.5, 0.6 * uPower)) * 0.26 * age : d * 0.012 + vec3(d.x * 0.13, 0.12 + 0.08 * d.y, 0.16 + 0.62 * uPower) * age;
+  float on = step(h(r + 5.0), spark > 0.5 ? uHurt * 1.1 : 0.45 + uHurt), size = spark > 0.5 ? 0.0065 : 0.026 + 0.15 * age; p.y += 0.02;
+  vC = aQ.xy; vS = vec4(age, spark, h(r + 9.0) * 40.0, on * uHurt); vec4 v = modelViewMatrix * vec4(p, 1.0); v.xy += aQ.xy * size * on; gl_Position = projectionMatrix * v;
+}`;
+const WOUND = COMMON + /* glsl */ `uniform vec3 uSunCol, uFill; varying vec2 vC; varying vec4 vS;
+void main() {
+  float r = dot(vC, vC), a = sat(1.0 - r);
+  if (vS.y > 0.5) { gl_FragColor = vec4(vec3(1.0, 0.45, 0.12) * a * a * 5.0 * pow(1.0 - vS.x, 2.0) * step(0.01, vS.w), 0.0); return; }
+  float n = 0.55 + 0.75 * nz(vec3(vC * 1.6 + vS.z, vS.x * 2.5)).x, k = sat(a * 1.5 * max(n, 0.0)) * smoothstep(0.0, 0.12, vS.x) * pow(1.0 - vS.x, 1.3) * (0.55 + 0.45 * vS.w) * step(0.01, vS.w);
+  // Young smoke is lit by the fire under it.
+  gl_FragColor = vec4((vec3(0.05) + 0.11 * uSunCol * (0.7 + 0.3 * vC.y) + 0.25 * uFill + vec3(1.6, 0.5, 0.09) * exp(-vS.x * 9.0)) * k, k * 0.9);
+}`;
+
 /** The ship with its flames. Units: ship lengths. */
 export function makeShip(look: ShipLook) {
   const model = buildShip(look.type, look.model), livery = look.livery ?? null, coats = livery && coatsOf(model.geometry), paint = liveryUniforms(livery, model, coats);
@@ -112,6 +132,12 @@ export function makeShip(look: ShipLook) {
     return { u, list };
   });
   model.geometry.computeBoundingBox();
+  // Three places where the hull breaks: on its upper side, along its length.
+  const spots = [0.3, 0.52, 0.74].map((k) => { const p = model.geometry.getAttribute('position'), { min, max } = model.geometry.boundingBox!, z = min.z + (max.z - min.z) * k; let best = Infinity, at = 0; for (let i = 0; i < p.count; i++) { const e = Math.abs(p.getZ(i) - z) * 4 + Math.abs(p.getX(i)) * 0.8 - p.getY(i) * 0.25; if (e < best) { best = e; at = i; } } return new THREE.Vector3(p.getX(at), p.getY(at), p.getZ(at)); });
+  const wq = new THREE.BufferGeometry(), wa: number[] = [], wi: number[] = []; for (let i = 0; i < SMOKE + SPARKS; i++) { wa.push(-1, -1, i, 1, -1, i, 1, 1, i, -1, 1, i); wi.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); }
+  wq.setAttribute('aQ', new THREE.Float32BufferAttribute(wa, 3)); wq.setAttribute('position', new THREE.Float32BufferAttribute(wa, 3)); wq.setIndex(wi); geos.push(wq);
+  const hurt = { value: 0 }, wm = new THREE.ShaderMaterial({ uniforms: { ...uniforms, uHurt: hurt, uSpot: { value: spots } }, vertexShader: WOUND_VERT, fragmentShader: WOUND, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  const wounds = new THREE.Mesh(wq, wm); wounds.frustumCulled = false; wounds.renderOrder = 7; wounds.visible = false; mats.push(wm); group.add(wounds);
   const b = model.geometry.boundingBox!, hullBox: number[][] = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z]);
   // Whatever turns can be anywhere around its axle.
   for (const s of model.spin ?? []) {
@@ -121,17 +147,20 @@ export function makeShip(look: ShipLook) {
     for (let i = 0; i < 8; i++) hullBox.push(at.clone().addScaledVector(axis, i & 4 ? hi : lo).addScaledVector(x, i & 1 ? r : -r).addScaledVector(y, i & 2 ? r : -r).toArray());
   }
   return {
-    look, group, uniforms, places: model.places, is: (other: ShipLook) => sameLook(look, other),
+    look, group, uniforms, wounds, places: model.places, is: (other: ShipLook) => sameLook(look, other),
     /** Points around everything that is drawn: hull, flames, jets and, when they are up, shields. */
     reach(warp: number, shield: readonly number[] | null): number[][] {
       const out = [...hullBox];
       for (const [x, y, z, r] of model.engines) { const far = z + (0.22 + r * 11) * (0.35 + 0.75 * uniforms.uPower.value + 1.6 * warp); for (const s of [-1, 1]) out.push([x + s * r, y + s * r, far], [x - s * r, y + s * r, z]); }
       if (sides.some((s) => s.u.value > 0.01)) for (const [x, y, z] of model.puffs) for (const s of [-1, 1]) out.push([s * (x + 0.16), y + 0.04, z], [s * (x + 0.16), y - 0.04, z]);
+      if (wounds.visible) for (const s of spots) for (const x of [-0.2, 0.2]) out.push([s.x + x, s.y - 0.1, s.z - 0.12], [s.x + x, s.y + 0.26, s.z + 0.28 + 0.7 * uniforms.uPower.value]);
       if (shield) for (let i = 0; i < 8; i++) out.push([(i & 1 ? 1 : -1) * shield[0], (i & 2 ? 1 : -1) * shield[1], (i & 4 ? 1 : -1) * shield[2]]);
       return out;
     },
     /** Turns the moving parts. */
     update(time: number) { for (const s of spins) { s.mesh.quaternion.setFromAxisAngle(s.axis, (time * s.speed) % (Math.PI * 2)); s.mesh.position.copy(s.at).applyQuaternion(s.mesh.quaternion).negate().add(s.at); } },
+    /** 0 whole .. 1 falling apart. */
+    damage(k: number) { hurt.value = k; },
     puffs(left: number, right: number) { [left, right].forEach((v, i) => { sides[i].u.value = v; sides[i].list.forEach((m) => { m.visible = v > 0.01; }); }); },
     dispose() { mats.forEach((m) => m.dispose()); geos.forEach((g) => g.dispose()); paint.signs?.dispose(); },
   };

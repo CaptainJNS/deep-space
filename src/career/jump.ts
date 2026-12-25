@@ -25,7 +25,7 @@ export class Jump {
   }
   /** Places it can lead to: quests first, then colonies, then what has been visited. */
   places(): { id: string; from: 'quest' | 'colony' | 'visited' }[] {
-    const { c } = this, out = new Map<string, 'quest' | 'colony' | 'visited'>(); for (const q of c.s.quests) out.set(this.quests.goal(q), 'quest'); for (const x of c.living()) if (c.welcome(x) && !out.has(portId(x.id))) out.set(portId(x.id), 'colony');
+    const { c } = this, out = new Map<string, 'quest' | 'colony' | 'visited'>(); for (const q of c.s.quests) out.set(this.quests.goal(q), 'quest'); for (const x of c.living()) if (x.id !== c.sim.loc.sys && c.welcome(x) && !out.has(portId(x.id))) out.set(portId(x.id), 'colony');
     for (const id of [...c.sim.visited.keys()].reverse()) { if (out.size > 90) break; if (!out.has(id) && /#(\d+|m0|c0)$/.test(id) && c.sim.cat.lookup(id)) out.set(id, 'visited'); } return [...out].map(([id, from]) => ({ id, from }));
   }
   open(to: string): JumpRefusal | null {

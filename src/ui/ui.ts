@@ -46,7 +46,7 @@ export class Ui {
   // ---- Start screen ----
   progress(v: number) { this.bar.style.setProperty('--v', String(v)); }
   showStart() { this.loading = false; show(this.hud.root, false); this.renderStart(); show(this.startBox, true); }
-  preparing(x: number | null) { show(this.prep, x !== null && !this.clean && !this.photo); if (x !== null) this.prepBar.style.setProperty('--v', String(x)); }
+  preparing(x: number | null) { show(this.prep, x !== null && !this.clean && !this.photo && (!this.g.overlay || this.g.mode !== 'play')); if (x !== null) this.prepBar.style.setProperty('--v', String(x)); }
   /** The picture is gone for a while. Says why and how far its return has come. */
   trouble(title: string | null, about = '', action?: [string, () => void]) {
     show(this.troubleBox, !!title); if (!title) return; this.troubleAt(0);
@@ -122,6 +122,8 @@ export class Ui {
     if (on) this.toasts.replaceChildren(); else this.flush();
   }
   /** The one line that is still shown when the interface goes away. */
+  /** What was said about the danger does not matter any more. */
+  hush() { this.toasts.replaceChildren(); }
   farewell(text: string) { const e = h('div', { class: 'toast last', text }); this.toasts.replaceChildren(e); setTimeout(() => e.remove(), 1500); }
   setPhoto(p: Photo | null) {
     this.photo = !!p; show(this.photoLine, !!p?.line); show(this.hud.root, !p && this.g.mode === 'play' && !this.g.overlay);

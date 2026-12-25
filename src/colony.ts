@@ -40,7 +40,7 @@ export class ColonyMode {
     });
     e.on('shield', ({ on }) => { if (!on) { g.ui.toast(t('col.shieldDown'), { ms: 5000 }); this.cue('shieldsDown'); } });
     e.on('hull', ({ state }) => { g.ui.toast(t(state === 'smoke' ? 'col.smoke' : 'col.alarm'), { ms: 7000, important: true }); this.cue(state === 'smoke' ? 'notice' : 'alarm'); });
-    e.on('tow', ({ to, paid, debt, lost, wreck }) => { this.dark = 2.6; this.home = to; this.bill = { paid, debt, lost, wreck }; g.autopilot.stop(); g.closeOverlay(); g.ui.blackout(true); this.cue(lost ? 'explosion' : 'tow'); if (lost) setTimeout(() => this.cue('tow'), 900); });
+    e.on('tow', ({ to, paid, debt, lost, wreck }) => { this.dark = 2.6; this.home = to; this.bill = { paid, debt, lost, wreck }; g.autopilot.stop(); g.closeOverlay(); g.ui.hush(); g.ui.blackout(true); this.cue(lost ? 'explosion' : 'tow'); if (lost) setTimeout(() => this.cue('tow'), 900); });
     e.on('docked', () => { this.cue('dock'); g.open('station'); g.saves.save(); });
     e.on('left', () => { g.saves.save(); });
     e.on('money', ({ sum }) => { if (sum > 0) this.cue('credits'); });
@@ -67,7 +67,7 @@ export class ColonyMode {
   /** Stations and signals on the map belong to this mode only. */
   chart(on = this.on) {
     const { map } = this.g, { career: c, x } = this; map.ports = on ? () => c.living().map((y) => ({ id: portId(y.id), level: y.level, hostile: c.hostile(y.union), mine: y.mine })) : null;
-    map.echoes = on ? () => (x.antenna.on && x.antenna.turning <= 0 ? x.antenna.fixes().filter((f) => f.stage !== 'orbit').map((f) => ({ rel: f.rel, spread: f.spread, power: f.power })) : []) : null;
+    map.echoes = on ? () => (x.antenna.on && x.antenna.turning <= 0 ? x.antenna.fixes().filter((f) => f.stage !== 'orbit').sort((a, b) => b.power - a.power).slice(0, 6).map((f) => ({ rel: f.rel, spread: f.spread, power: f.power })) : []) : null;
   }
   /** After a load or a new game: nothing of the earlier flight is left. */
   again() { this.dark = 0; this.bill = null; this.pressed = false; this.x.loading = null; this.x.finished = []; if (this.x.antenna.on) this.x.antenna.toggle(); this.x.fight.stopAll(); this.g.ui?.blackout(false); this.worn = ''; this.dress(); }
@@ -133,6 +133,8 @@ export class ColonyMode {
 
   // ---- For the picture, the camera and the music ----
   scene(traffic: number) { return this.on && this.g.sim.state.id !== 'tunnel' ? scenery(this.x, traffic) : null; }
+  /** Below half of the hull the ship smokes, near its end it burns. */
+  get wounds() { if (!this.on) return 0; const h = this.career.ship.hull / this.career.traits.hull; return h < 0.5 ? 0.35 + 0.65 * clamp(1 - h / 0.4) : 0; }
   /** Containers outside push the camera back. */
   get back() { return this.on ? 1 + 0.085 * this.career.cargo.length : 1; }
   situation(s: Situation): Situation {
