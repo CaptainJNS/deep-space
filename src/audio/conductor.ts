@@ -155,10 +155,10 @@ export class Conductor {
     // The theme that waits at the end of a warp is saved for the arrival.
     const saved = this.goal && !this.goal.done && (this.goal.id === id || this.goal.at - now < RISE);
     // A fight is no glance: its theme starts at once.
-    const alarm = !!THEMES[s.kind][0].fight;
-    if (id !== `${this.kind}:${this.seed}` && !saved && now - this.since >= (alarm ? 0.2 : s.warp > 0.5 ? 5 : 2)) {
+    const urgent = !!THEMES[s.kind][0].fight;
+    if (id !== `${this.kind}:${this.seed}` && !saved && now - this.since >= (urgent ? 0.2 : s.warp > 0.5 ? 5 : 2)) {
       this.meet(s.kind, s.seed);
-      this.pending = true; this.notes.gain.setTargetAtTime(0, now, alarm ? 0.12 : 0.45);
+      this.pending = true; this.notes.gain.setTargetAtTime(0, now, urgent ? 0.12 : 0.45);
     }
     if (s.second !== 'void' && this.otherId !== `${s.second}:${s.secondSeed}`) { const all = THEMES[s.second]; this.otherId = `${s.second}:${s.secondSeed}`; this.other = all[signatureOf(all, s.secondSeed).take]; }
 
@@ -232,7 +232,7 @@ export class Conductor {
     const L = 10 ** ((WEIGHT[g.kind] ?? 0) / 14); this.note('landing', 0, at, 'rise');
     this.band.drum('taiko', at, 0.95 * L, 0, this.drums); this.band.drum('crack', at, 0.4 * L, 0, this.drums); boom(this.ctx, at, 66, 30, 3.4, 0.34 * L, this.drums); this.band.drum('far', at + 0.03, 0.8 * L, 0, this.soft);
   }
-  /** A fight begins: a stroke in the middle of the bar, and its riff is there. */
+  /** A fight begins: no way through the keys, a stroke on the next beat, and its riff is there. */
   private strike(at: number) {
     this.quick = at + 1.6; this.near = Math.max(this.near, 0.85); this.notes.gain.setTargetAtTime(1, at, 0.01); this.adopt(at, 1); this.bridge = []; this.wait = 0; this.restart = false; this.bpm = this.cur.bpm;
     this.note('strike', 0, at, 'rise'); this.band.drum('taiko', at, 0.5, 0, this.drums); this.band.drum('crack', at, 0.3, 0, this.drums); boom(this.ctx, at, 66, 32, 2, 0.15, this.drums);
@@ -484,7 +484,7 @@ export class Conductor {
    */
   private calling(at: number, len: number) {
     const s = this.s.signal, soon = s?.voice ? 0.8 : 6;
-    if (s && s.voice !== this.caller) { this.caller = s.voice; this.call = null; this.callAt = at + soon; }
+    if (s?.voice !== this.caller) { this.caller = s?.voice; this.call = null; this.callAt = at + soon; }
     if (!s || s.level < 0.03 || this.cur.fight || (this.goal && !this.goal.done)) { this.call = null; if (this.callAt < at) this.callAt = at + soon; return; }
     if (this.callAt < 0) this.callAt = at + soon;
     const own = s.voice && s.voice !== 'builders' ? CALLS[s.voice] : null;
