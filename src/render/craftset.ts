@@ -176,7 +176,7 @@ export class CraftSet {
       const e = a.length(), r = Math.max(l.r * k * 5, 1.9 * pix * e); this.disc(a.x, a.y, a.z, r, 0, 0, l.c, g * Math.min(1, 0.25 + (l.r * k * 5) / (1.9 * pix * e)), 0, 0.6, l.r * k * 1.5);
     }
     if (c.power > 0.02) for (const e of model.engines) {
-      const L = e[3] * k * (4 + 9 * c.power), w = e[3] * k * 1.25; a.set(e[0], e[1], e[2]).applyQuaternion(q).multiplyScalar(k); const x = a.x + p[0], y = a.y + p[1], z = a.z + p[2]; a.set(0, 0, L).applyQuaternion(q);
+      const L = e[3] * k * (3.5 + 6.5 * c.power), w = e[3] * k * 1.15; a.set(e[0], e[1], e[2]).applyQuaternion(q).multiplyScalar(k); const x = a.x + p[0], y = a.y + p[1], z = a.z + p[2]; a.set(0, 0, L).applyQuaternion(q);
       const pts = [[x, y, z], [x + a.x, y + a.y, z + a.z]]; this.ribbon(pts, () => w, 3, seed, flame, 1.5 * dead, 0.35 + c.power, w, 0); this.disc(x, y, z, Math.max(w * 2.6, 2 * pix * d), 0, 0, flame, (0.35 + 0.9 * c.power) * dead, 0, 0.5, w * 1.5);
     }
     if (c.hit && !model.geometry.getAttribute('aS')) this.disc(p[0], p[1], p[2], model.radius * k * 0.7, 0, 0, col, c.hit * 0.5, 0, 0, model.radius * k);

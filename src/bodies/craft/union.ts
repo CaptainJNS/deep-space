@@ -5,10 +5,10 @@ import { FLAME_GOLD, GLASS, L_AMBER, L_RED, light, paintOf, rooms } from './pain
 import { bay } from './stations';
 
 // An army: olive and navy armour in flat plates, white numbers, amber lamps.
-const OLIVE = paintOf([0.115, 0.135, 0.060], 0.22, 0.2, 0.6), MOSS = paintOf([0.062, 0.075, 0.036], 0.15, 0.25, 0.6), NAVY = paintOf([0.030, 0.055, 0.115], 0.15, 0.3, 0.5), DEEP = paintOf([0.016, 0.026, 0.050], 0.1, 0.35, 0.5), GUN: Mat = { c: [0.050, 0.052, 0.055], metal: 0.75, rough: 0.45 }, MARK: Mat = { c: [0.80, 0.80, 0.78], metal: 0, rough: 0.7, plain: true }, SLIT = light(L_AMBER);
+const OLIVE = paintOf([0.080, 0.092, 0.048], 0.22, 0.2, 0.6), MOSS = paintOf([0.040, 0.048, 0.027], 0.15, 0.25, 0.6), NAVY = paintOf([0.030, 0.055, 0.115], 0.15, 0.3, 0.5), DEEP = paintOf([0.016, 0.026, 0.050], 0.1, 0.35, 0.5), GUN: Mat = { c: [0.050, 0.052, 0.055], metal: 0.75, rough: 0.45 }, MARK: Mat = { c: [0.80, 0.80, 0.78], metal: 0, rough: 0.7, plain: true }, SLIT = light(L_AMBER);
 type P2 = [number, number][];
 const WEDGE: P2 = [[-1, 0], [-0.55, -1], [0.55, -1], [1, 0], [0.55, 1], [-0.55, 1]], BLOCK: P2 = [[-1, -0.55], [-0.7, -1], [0.7, -1], [1, -0.55], [1, 0.55], [0.7, 1], [-0.7, 1], [-1, 0.55]];
-const barrel = (k: Forge, x: number, y: number, z: number, l: number, r: number) => { k.cyl(r, r, l, [x, y, z - l / 2], GUN, 'z', 10); k.box(r * 3.2, r * 2.4, l * 0.16, [x, y, z - l * 0.92], GUN, r * 0.4); k.box(r * 3, r * 3, l * 0.30, [x, y, z - l * 0.14], MOSS, r * 0.4); };
+const barrel = (k: Forge, x: number, y: number, z: number, l: number, r: number) => { k.cyl(r, r, l * 1.02, [x, y, z - l * 0.51], GUN, 'z', 10); k.box(r * 3.2, r * 2.4, l * 0.16, [x, y, z - l * 0.92], GUN, r * 0.4); k.box(r * 3, r * 3, l * 0.30, [x, y, z - l * 0.14], MOSS, r * 0.4); };
 /** A closed turret with two barrels. */
 const turretOn = (k: Forge, x: number, y: number, z: number, s: number, m: Mat, up = 1) => k.move(x, y, z, () => { k.cyl(s * 0.62, s * 0.62, s * 0.24, [0, up * s * 0.10, 0], GUN, 'y', 16); k.hull([[-1, 0], [1, 0], [0.7, up], [-0.7, up]], [[-s * 0.85, s * 0.40, s * 0.22, up * s * 0.2], [-s * 0.45, s * 0.62, s * 0.52, up * s * 0.2], [s * 0.55, s * 0.62, s * 0.58, up * s * 0.2], [s * 0.85, s * 0.42, s * 0.40, up * s * 0.2]], m); for (const q of [-1, 1]) barrel(k, q * s * 0.24, up * s * 0.42, -s * 0.55, s * 1.35, s * 0.075); });
 

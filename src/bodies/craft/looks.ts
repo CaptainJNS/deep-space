@@ -36,11 +36,11 @@ void main() {
     float fine = 16.0 * pow(km / 0.06, 0.6);
     if (plain < 0.5) {
       // Plating: the larger the thing, the more plates it is made of. Broad sections differ a little in tone.
-      vec2 q = vT * fine * vec2(1.0, 1.7); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 c = floor(q), f = abs(fract(q) - 0.5), Q = floor(vT * fine * 0.19 + 0.37);
-      float fade = 1.0 - smoothstep(0.12, 0.6, foot * fine * 1.7), rnd = hash13(vec3(c, 3.0)), broad = hash13(vec3(Q, 11.0)), line = max(smoothstep(0.46, 0.49, f.x), smoothstep(0.44, 0.48, f.y)) * fade;
+      float row = floor(vT.y * fine * 1.15), rh = hash13(vec3(row, 17.0, 5.0)); vec2 q = vec2(vT.x * fine * (0.38 + 0.50 * rh) + rh * 37.0, vT.y * fine * 1.15), c = vec2(floor(q.x), row), f = abs(fract(q) - 0.5), Q = floor(vT * fine * 0.19 + 0.37), g = max(vec2(0.012), vec2(0.7, 0.9) * foot * fine);
+      float fade = 1.0 - smoothstep(0.12, 0.6, foot * fine * 1.7), rnd = hash13(vec3(c, 3.0)), broad = hash13(vec3(Q, 11.0)), line = max(smoothstep(0.5 - g.x * 1.6, 0.5 - g.x * 0.4, f.x), smoothstep(0.5 - g.y * 1.6, 0.5 - g.y * 0.4, f.y)) * fade;
       vec2 q2 = vT * fine * vec2(4.3, 6.1), f2 = abs(fract(q2) - 0.5); float bits = step(0.87, hash13(vec3(floor(q2), 7.0))) * step(max(f2.x, f2.y), 0.38) * (1.0 - smoothstep(0.08, 0.35, foot * fine * 6.0));
-      if (wear > 0.85) col = mix(col, broad > 0.5 ? vec3(0.15, 0.145, 0.14) : col.gbr * 0.5 + 0.05, step(0.80, rnd) * 0.8);
-      col *= (0.88 + 0.20 * rnd * fade + 0.10 * (1.0 - fade)) * (0.84 + 0.30 * broad); col *= 1.0 - 0.5 * line - 0.30 * bits; rough += 0.16 * (rnd - 0.5) * fade;
+      if (wear > 0.85) col = mix(col, broad > 0.5 ? vec3(0.13, 0.125, 0.12) : vec3(0.26, 0.20, 0.14), step(0.80, rnd) * 0.75);
+      col *= (0.88 + 0.20 * rnd * fade + 0.10 * (1.0 - fade)) * (0.84 + 0.30 * broad); col *= 1.0 - 0.42 * line - 0.26 * bits; rough += 0.16 * (rnd - 0.5) * fade;
     }
     if (wear > 0.01) {
       float g = nz(vL * 15.0 + seed).x + 0.6 * nz(vL * 47.0).x + 0.35 * nz(vL * 140.0).x, chips = smoothstep(0.50, 0.66, g) * wear, dirt = sat(0.2 + nz(vL * vec3(22.0, 7.0, 9.0) + 3.0).x * 0.9) * wear;
@@ -52,19 +52,22 @@ void main() {
       else if (code < 7.5) {
         // Fields, woods and ponds under a roof of glass.
         float a = nz(vL * 11.0 + 5.0).x + 0.5 * nz(vL * 31.0).x + 0.35 * nz(vL * 90.0).x * smoothstep(0.02, 0.004, foot); vec2 q = vT * fine * 0.22; float h = hash13(vec3(floor(q), 2.0)), pond = smoothstep(0.42, 0.50, -a);
-        vec3 land = mix(vec3(0.030, 0.10, 0.018), vec3(0.16, 0.22, 0.05), sat(0.5 + a)); land = mix(land, h > 0.6 ? vec3(0.30, 0.24, 0.07) : vec3(0.08, 0.20, 0.04), step(0.45, h) * 0.7); col = mix(land, vec3(0.02, 0.07, 0.10), pond) * 1.25;
+        vec3 land = mix(vec3(0.018, 0.055, 0.016), vec3(0.085, 0.13, 0.038), sat(0.5 + a)); land = mix(land, h > 0.72 ? vec3(0.17, 0.145, 0.055) : vec3(0.05, 0.11, 0.030), step(0.45, h) * 0.6); col = mix(land, vec3(0.012, 0.045, 0.065), pond) * 0.95;
         vec2 g = abs(fract(vT * fine * 0.30) - 0.5); float frame = max(smoothstep(0.46, 0.485, g.x), smoothstep(0.44, 0.475, g.y)) * (1.0 - smoothstep(0.1, 0.5, foot * fine)); vec4 w = windows(vT + 0.3, 0.012 / km, foot, 9.0);
-        e = land * 0.35 * vec3(1.0, 0.92, 0.72) + w.rgb * 0.5 * step(0.55, h) * (1.0 - pond); col = mix(col, vec3(0.5), frame); e *= 1.0 - frame; rough = 0.12; metal = 0.0;
+        e = land * 0.55 * vec3(1.0, 0.90, 0.68) + w.rgb * 0.5 * step(0.55, h) * (1.0 - pond); col = mix(col, vec3(0.5), frame); e *= 1.0 - frame; rough = 0.12; metal = 0.0;
       } else if (code < 8.5) {
         vec2 q = vT * fine * 0.9, f = abs(fract(q) - 0.5), f2 = abs(fract(q * 6.0) - 0.5); float fd = 1.0 - smoothstep(0.1, 0.5, foot * fine), h = hash13(vec3(floor(q), 4.0));
         col *= 0.7 + 0.7 * h; col = mix(col, vec3(0.5, 0.42, 0.25), max(smoothstep(0.465, 0.485, f.x), smoothstep(0.465, 0.485, f.y)) * fd * 0.8); col = mix(col, vec3(0.10, 0.13, 0.22), smoothstep(0.42, 0.46, f2.y) * (1.0 - smoothstep(0.02, 0.1, foot * fine)) * 0.6);
       } else if (code < 9.5) {
         // Colours of a thin film run over the skin, and light wanders through its veins.
         float nv = sat(dot(n, v)); vec4 w = nz(vL * 5.0 + seed), w2 = nz(vL * 14.0 + w.yzw * 0.35); float t = nv * 1.15 + 0.30 * w.x + 0.10 * w2.x + vL.z * 0.7; vec3 film = 0.5 + 0.5 * cos(6.2832 * (t * vec3(1.0, 1.12, 0.94) + vec3(0.02, 0.42, 0.72)));
-        film = mix(film, vec3(0.42, 0.22, 0.95), 0.45); float vein = pow(sat(1.0 - abs(w2.x + 0.4 * w.x) * 1.7), 9.0), beat = 0.55 + 0.45 * sin(uTime * 1.9 + vL.z * 9.0 + w.x * 3.0 + seed);
-        e = vec3(0.48, 0.14, 1.0) * (vein * beat * 0.85 + pow(1.0 - nv, 3.0) * 0.55); col = mix(col, film * 0.8 + 0.02, 0.35 + 0.65 * (1.0 - nv)); metal = 0.85; rough = vK.z + 0.10 * w2.x; n = normalize(n - w2.yzw * 0.03);
+        film = mix(film, vec3(0.40, 0.22, 0.90), 0.32); float vein = pow(sat(1.0 - abs(w2.x + 0.4 * w.x) * 1.7), 9.0), beat = 0.55 + 0.45 * sin(uTime * 1.9 + vL.z * 9.0 + w.x * 3.0 + seed);
+        e = vec3(0.48, 0.14, 1.0) * (vein * beat * 0.42 + pow(1.0 - nv, 3.0) * 0.42); col = mix(col, film * 0.8 + 0.02, 0.35 + 0.65 * (1.0 - nv)); metal = 0.85; rough = vK.z + 0.10 * w2.x; n = normalize(n - w2.yzw * 0.03);
       } else if (code < 10.5) { vec2 q = vT * fine * 0.5, f = abs(fract(q) - 0.5); float bar = smoothstep(0.40, 0.44, f.x) * smoothstep(0.30, 0.26, f.y); e = col * vec3(1.0, 0.86, 0.66) * (0.34 + 0.25 * hash13(vec3(floor(q), 1.0))) * (0.5 + 0.5 * vA) + vec3(1.0, 0.85, 0.62) * bar * 0.8; }
-      else {
+      else if (code > 11.5) {
+        // Bare rock: the same uneven ground as that of asteroids.
+        vec4 a = nz(vL * 7.0), b = nz(vL * 23.0), d = nz(vL * 80.0) * (1.0 - smoothstep(0.004, 0.015, foot)); n = normalize(n - (a.yzw * 0.09 + b.yzw * 0.12 + d.yzw * 0.12)); col *= 0.80 + 0.45 * a.x + 0.35 * b.x + 0.25 * d.x;
+      } else {
         // Pressed ribs of a container wall: the normal leans to the sides.
         float k = fine * 14.0, a = 1.0 - smoothstep(0.12, 0.45, foot * k / 6.28), h = sin(vT.x * k) * a * 0.35 * vJ.y / k; vec3 px = dFdx(vW), py = dFdy(vW), r1 = cross(py, n), r2 = cross(n, px); float det = dot(px, r1);
         n = normalize(abs(det) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * 2.2); col *= 0.90 + 0.10 * sin(vT.x * k) * a;
@@ -87,7 +90,7 @@ void main() {
   if (code > 3.5 && code < 4.5) c = vC * (0.15 + 7.0 * smoothstep(0.93, 1.0, sin(uTime * 2.6 + seed)));
   else if (code > 2.5 && code < 3.5) c = vC * (1.35 + 0.5 * sin(vL.z * 26.0 - uTime * 3.2 + seed)) * (1.0 - 0.8 * vI.y * step(0.4, fract(uTime * 3.1 + seed + vL.z)));
   else if (code > 1.5 && code < 2.5) { float t = sat((vK.y - 2.0) / 0.4), core = exp(-t * t * mix(14.0, 4.0, vI.x)), ring = exp(-pow((t - 0.80) / 0.12, 2.0)); c = vC * (0.10 + 1.5 * vI.x) * (1.0 - 0.6 * t) + vC * ring * (0.16 + 1.7 * vI.x) + mix(vC, vec3(1.0), 0.75) * core * (0.4 + 7.0 * vI.x) * (0.93 + 0.07 * sin(uTime * 31.0 + seed)); }
-  else if (code > 0.5 && code < 1.5) c = vC * 1.9;
+  else if (code > 0.5 && code < 1.5) c = vC * (1.25 + 0.75 * nv);
   float edge = pow(1.0 - nv, 2.0);
   c += uSides[side] * edge * vI.z * 1.4 + vec3(0.34, 1.0, 0.70) * vJ.x * (edge * 0.9 + 0.05) * (0.75 + 0.25 * sin(uTime * 3.4));
   gl_FragColor = vec4(c, 1.0);

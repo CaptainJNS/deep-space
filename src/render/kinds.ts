@@ -12,6 +12,7 @@ import { VISITORS } from '../events/aliens';
 import { realDsoList, realStarList } from '../universe/stars';
 import { generateSystem } from '../universe/system';
 import type { Body, Dso, System } from '../universe/types';
+import { craftSample } from './craftset';
 import { boxMesh } from './glsl';
 import type { Preset } from './presets';
 import type { Kind } from './shaders';
@@ -51,6 +52,8 @@ export function allKinds(live: Kind[]): Kind[] {
     ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i): Kind => ({ id: 'mega', make: (q) => megaPart(q.planetQ, i) })),
     ...([0, 1] as const).map((i): Kind => ({ id: 'shell', heavy: true, make: (q) => sample(shellMaterial(star('remnant'), shellSteps(q), i), [0, 0, 0.6]) })),
     { id: 'ejecta', make: () => makeEjecta(4, 1).mesh },
+    // Stations, ships, cargo and shots: Exploration never asks for them, so nothing waits for these.
+    { id: 'craft', make: () => craftSample('hull') }, { id: 'craftGlow', make: () => craftSample('glow') }, { id: 'flash', make: () => craftSample('flash') },
     ...VISITORS.map((kind): Kind => ({ id: 'visitor', heavy: kind !== 'flock', make: (q) => { const v = makeVisitor({ kind, seed: 1, hue: 0 }, q.planetQ); if (v.uniforms.uCam) { const d = v.reach * 0.7; v.uniforms.uCam.value.set(0, 0, d); if (kind !== 'flock') v.objs[0].position.set(0, 0, -d); } return v.objs[0]; } })),
   ];
 }

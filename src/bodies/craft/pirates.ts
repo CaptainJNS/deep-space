@@ -6,7 +6,7 @@ import { COAL, FLAME_FIRE, GLASS, HAZARD, L_FIRE, L_RED, light, ribs, rooms, STE
 import { thruster } from './civil';
 
 // Nothing here matches: hulls of other ships, bare primer, paint put on with a broom.
-const RUST: Mat = { c: [0.30, 0.125, 0.045], metal: 0.35, rough: 0.75, wear: 1 }, IRON: Mat = { c: [0.115, 0.105, 0.10], metal: 0.65, rough: 0.65, wear: 0.9 }, PRIMER: Mat = { c: [0.33, 0.29, 0.23], metal: 0.2, rough: 0.75, wear: 1 }, BLOOD: Mat = { c: [0.46, 0.028, 0.015], metal: 0.05, rough: 0.6, wear: 0.7 }, BONE: Mat = { c: [0.56, 0.50, 0.40], metal: 0.02, rough: 0.7, wear: 0.5 }, SMUT: Mat = { c: [0.035, 0.032, 0.03], metal: 0.4, rough: 0.85, wear: 0.4 }, GLOW = light(L_FIRE);
+const RUST: Mat = { c: [0.25, 0.105, 0.042], metal: 0.35, rough: 0.75, wear: 1 }, IRON: Mat = { c: [0.115, 0.105, 0.10], metal: 0.65, rough: 0.65, wear: 0.9 }, PRIMER: Mat = { c: [0.33, 0.29, 0.23], metal: 0.2, rough: 0.75, wear: 1 }, BLOOD: Mat = { c: [0.34, 0.020, 0.012], metal: 0.05, rough: 0.65, wear: 0.84 }, BONE: Mat = { c: [0.56, 0.50, 0.40], metal: 0.02, rough: 0.7, wear: 0.5 }, SMUT: Mat = { c: [0.035, 0.032, 0.03], metal: 0.4, rough: 0.85, wear: 0.4 }, GLOW = light(L_FIRE);
 const OCT: [number, number][] = [[-1, -0.5], [-0.5, -1], [0.5, -1], [1, -0.5], [1, 0.5], [0.5, 1], [-0.5, 1], [-1, 0.5]];
 const spike = (k: Forge, a: V, b: V, r: number, m = IRON) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), l = d.length(), g = new THREE.ConeGeometry(r, l, 5); g.translate(0, l / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); k.add(g, m, a); };
 const gun = (k: Forge, x: number, y: number, z: number, l: number, r: number) => { k.cyl(r, r, l, [x, y, z - l / 2], SMUT, 'z', 10); k.cyl(r * 1.5, r * 1.5, l * 0.14, [x, y, z - l * 0.93], IRON, 'z', 10); k.box(r * 5, r * 4.5, l * 0.34, [x, y, z + l * 0.1], RUST, r * 0.6); k.add(new THREE.CircleGeometry(r * 0.75, 8), GLOW, [x, y, z - l - r * 0.1]); };
@@ -56,7 +56,7 @@ export const junkTurret: Build = function* (k) {
 };
 /** 1.5 km: a rock with a harbour cut into it, wrecks and towers all over. */
 export const den: Build = function* (k) {
-  const win = rooms([0.20, 0.13, 0.08]), n = (x: number, y: number, z: number) => Math.sin(x * 9 + 1.3) * Math.sin(y * 8 + 0.4) * Math.sin(z * 7 + 2.1), h = (x: number, y: number, z: number) => 1 + 0.16 * n(x, y, z) + 0.09 * n(y * 2.3, z * 2.1, x * 2.6) + 0.045 * n(z * 5.1, x * 4.7, y * 5.3) - 0.10 * Math.max(0, n(x * 1.7 + 2, y * 1.9, z * 1.8));
+  const win = rooms([0.20, 0.13, 0.08]), n = (x: number, y: number, z: number) => Math.sin(x * 9 + 1.3) * Math.sin(y * 8 + 0.4) * Math.sin(z * 7 + 2.1), h = (x: number, y: number, z: number) => 1 + 0.20 * n(x * 0.35, y * 0.4, z * 0.4 + 0.2) + 0.13 * n(y * 0.7 + 1, z * 0.75, x * 0.7) + 0.035 * n(z * 1.6, x * 1.7, y * 1.5) - 0.12 * Math.max(0, n(x * 0.55 + 2, y * 0.6, z * 0.5));
   // The front is cut flat for the harbour
   const rock = (u: number, v: number): V => { const a = u * Math.PI * 2, b = v * Math.PI, x = Math.sin(b) * Math.cos(a), y = Math.sin(b) * Math.sin(a), z = -Math.cos(b), q = h(x, y, z); return [x * q * 0.30, y * q * 0.24, Math.max(-0.29 - 0.02 * n(x * 3, y * 3, 1), z * q * 0.37) + 0.03]; };
   k.surf(rock, 64, 40, ROCK); yield;
