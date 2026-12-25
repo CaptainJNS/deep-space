@@ -1,37 +1,36 @@
 import * as THREE from 'three';
 import { add, clamp, damp, dot, len, mix, mul, norm, qAxis, qMul, qRot, smooth, type Quat, type V3 } from '../core/math';
-import { makeVisitor } from '../bodies/aliens';
-import { makeEjecta, makeShield, SHIELD_SIZE, shellMaterial } from '../bodies/fx';
-import { cometMaterial, makeBelt, makeRocks } from '../bodies/small';
-import { nebulaMaterial } from '../bodies/deep';
-import { holeMaterial, wormholeMaterial } from '../bodies/hole';
-import { warmMega } from '../bodies/mega';
-import { planetMaterial } from '../bodies/planet';
-import { starMaterial } from '../bodies/star';
+import { makeShield, SHIELD_SIZE } from '../bodies/fx';
+import { makeSimple } from '../bodies/simple';
+import { makeRocks } from '../bodies/small';
 import type { Sim } from '../flight/sim';
 import { TunnelState } from '../flight/states';
-import { VISITORS, visitorPlan } from '../events/aliens';
+import { visitorPlan } from '../events/aliens';
 import { COMET_KEY } from '../universe/fate';
 import { galaxyLy, systemKm, universeLy } from '../space/frames';
 import { KM_PER_LY } from '../space/units';
-import { bodyPositions, generateSystem } from '../universe/system';
-import { realDsoList, realStarList } from '../universe/stars';
+import { bodyPositions } from '../universe/system';
 import { ROCK_SPEED } from '../universe/rocks';
-import type { Body, Dso, Obj } from '../universe/types';
+import type { Obj } from '../universe/types';
 import type { Pool } from '../worker/pool';
-import { Background, SkyCube, type Viewpoint } from './background';
+import { Background, type Front, type SkyCube, type Viewpoint } from './background';
 import { Assets, BodySet, setV, type Light, type Scenery } from './bodyset';
-import { boxMesh, quadMaterial, quadMesh, SHARED } from './glsl';
+import { quadMaterial, quadMesh, SHARED } from './glsl';
+import { allKinds, kindsOf, nebulaKind } from './kinds';
+import { drawParts, split } from './portions';
 import { Post, TUNNEL_FRAG } from './post';
 import { PRESETS, type Preset, type PresetName } from './presets';
+import { Shaders, type Kind } from './shaders';
 import { makeDust, makeShip, SHIP_KM } from './ship';
 import type { ShipId } from './ships';
+import { cubeBytes, megabytes, targetBytes, Vram } from './vram';
 
 export interface CameraPose { q: Quat; /** Camera position relative to the ship, ship lengths. */ off: V3; /** Ship orientation shown on screen. */ shipQ: Quat; fov: number; /** Banking and side thrusters. */ hull?: { bank: number; left: number; right: number } }
 
 export class SpaceRenderer {
   readonly gl: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.002, 20000);
+  readonly shaders: Shaders; readonly vram = new Vram();
   readonly post: Post;
   readonly bg: Background;
   preset: Preset; presetName: PresetName;
@@ -48,11 +47,17 @@ export class SpaceRenderer {
   /** The system the ship is in, or is about to leave a tunnel into, and the one on the other side of a wormhole. */
   readonly here: BodySet; private there: BodySet;
   private near = new THREE.Scene(); private front = new THREE.Scene(); private tunnel = new THREE.Scene();
-  private rocks = makeRocks();
-  private ship: ReturnType<typeof makeShip>;
+  private rocks: ReturnType<typeof makeRocks>;
+  private ship: ReturnType<typeof makeShip>; /** The next one waits for its shaders. */ private coming: ReturnType<typeof makeShip> | null = null;
   private previewShip: ReturnType<typeof makeShip> | null = null; private previewRT: THREE.WebGLRenderTarget | null = null; private previewScene = new THREE.Scene(); private previewCam = new THREE.PerspectiveCamera(26, 1, 0.05, 20); private previewOut = new THREE.Scene(); private previewMat: THREE.ShaderMaterial;
   /** While a picture is taken: pixel ratio of the screen instead of the preset's. */
   private still = 0;
+  /** Part of the usual size, for measurements with small frames. */
+  probe = 1;
+  /** The graphics card has lost everything and nothing can be drawn. */
+  lost = false;
+  /** Shaders used outside of this class, such as those of the map. */
+  extra: Kind[] = [];
   private dust = makeDust(); private shield = makeShield(); 
   /** Nucleus of a giant comet, made when the first one appears. */
   private giant: ReturnType<typeof makeRocks> | null = null; private giantScene = new THREE.Scene();
@@ -60,7 +65,7 @@ export class SpaceRenderer {
   private skyHereKey = '';
   private blackCube: THREE.CubeTexture;
   private tunnelMat: THREE.ShaderMaterial;
-  private warm: THREE.ShaderMaterial[] = [];
+  private tunnelQuad: THREE.Mesh; private idle = 0;
   private exposure = 1; private warpFx = 0; private flow: V3 = [0, 0, 0]; private dustA = 0; private seen = 0;
   fade = 0;
   /** Star the current system is lit by. */
@@ -73,17 +78,19 @@ export class SpaceRenderer {
     this.gl.toneMapping = THREE.NoToneMapping;
     this.presetName = preset; this.preset = PRESETS[preset];
     this.rt = this.makeTarget(0); this.shipRT = this.makeTarget(this.preset.msaa);
-    this.bg = new Background(this.gl, pool, this.preset);
+    this.vram.budget = megabytes(this.preset.memory); this.shaders = new Shaders(this.gl, makeSimple);
+    this.vram.spare(() => this.dropSky(true)); this.vram.spare(() => this.dropSky(false));
+    this.bg = new Background(this.gl, pool, this.preset, this.shaders, this.vram);
     this.post = new Post(this.gl);
-    this.rocks.meshes.forEach((m) => this.near.add(m));
+    this.rocks = makeRocks(undefined, this.preset.rock); this.rocks.meshes.forEach((m) => this.near.add(m));
     this.front.add(this.ship.group, this.shield.group); this.dusty.add(this.dust.lines);
     this.previewMat = quadMaterial('uniform sampler2D uSrc; void main() { vec3 x = texture2D(uSrc, vUv).rgb * 1.15; x = sat((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); gl_FragColor = vec4(pow(x + vec3(0.0012, 0.0016, 0.003), vec3(1.0 / 2.2)), 1.0); }', { uSrc: { value: null } });
     this.previewOut.add(quadMesh(this.previewMat));
     const px = () => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; return t; };
     this.blackCube = new THREE.CubeTexture([px(), px(), px(), px(), px(), px()] as never); this.blackCube.needsUpdate = true;
-    this.assets = new Assets(pool, this.preset); this.here = new BodySet(this.gl, this.assets, this.blackCube); this.there = new BodySet(this.gl, this.assets, this.blackCube);
+    this.assets = new Assets(pool, this.preset, this.shaders, this.vram); this.here = new BodySet(this.gl, this.assets, this.blackCube); this.there = new BodySet(this.gl, this.assets, this.blackCube);
     this.tunnelMat = quadMaterial(TUNNEL_FRAG, { uInvView: { value: new THREE.Matrix4() }, uTan: { value: new THREE.Vector2(1, 1) }, uP: { value: 0 }, uSeen: { value: 0 }, uAxis: { value: new THREE.Vector3(0, 0, -1) } }, 'over');
-    this.tunnel.add(quadMesh(this.tunnelMat));
+    this.tunnelQuad = quadMesh(this.tunnelMat); this.tunnel.add(this.tunnelQuad);
   }
   private makeTarget(samples: number) {
     return new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -95,60 +102,53 @@ export class SpaceRenderer {
     t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
     SHARED.uNoise.value = t;
-    progress(0.25);
-    await this.compile((x) => progress(0.25 + 0.75 * x));
+    this.vram.hold('noise', n.size ** 3 * 8 * 1.15); progress(0.2);
+    this.shaders.kinds = allKinds(this.live()); await this.shaders.use(this.preset, (x) => progress(0.2 + 0.8 * x));
   }
-  /** Compiles every shader in advance, so that nothing stalls when an object appears for the first time. */
-  private async compile(progress: (x: number) => void) {
-    this.warm.forEach((m) => m.dispose());
-    const scene = new THREE.Scene(), q = this.pq, sol = generateSystem(0, realStarList()[0]);
-    const mats: THREE.ShaderMaterial[] = [];
-    const star = (type: Body['type'], extra: Partial<Body> = {}): Body => ({ ...sol.bodies[0], type, star: { temp: 5000, lum: 1, type }, ...extra });
-    for (const k of ['1', '3', '5', '5.1']) mats.push(planetMaterial(sol.byKey.get(k)!, q));
-    mats.push(starMaterial(sol.bodies[0], q.quality), starMaterial(star('pulsar'), q.quality), wormholeMaterial(), cometMaterial(), cometMaterial(true));
-    mats.push(holeMaterial(star('blackHole', { hole: { disk: true, rs: 1, diskIn: 3, diskOut: 13, jet: false } }), this.preset.holeSteps));
-    const dso = realDsoList();
-    for (const d of [dso[0], dso[1], dso[5], dso[7], dso[9]]) mats.push(nebulaMaterial(d as Dso, this.preset.volSteps));
-    this.warm = mats;
-    const list: THREE.Object3D[] = mats.map((m) => boxMesh(m));
-    const belt = makeBelt(sol.byKey.get('b0')!, 4), mega = warmMega(q.quality);
-    const guests = VISITORS.map((kind) => makeVisitor({ kind, seed: 1, hue: 0 }, q.quality)), shards = makeEjecta(4, 1), shell = [0, 1].map((i) => shellMaterial(star('remnant'), [10, 16, 26][q.quality], i as 0 | 1));
-    this.warm.push(...shell, shards.mat, ...guests.flatMap((g) => g.objs.map((o) => (o as THREE.Mesh).material as THREE.ShaderMaterial))); list.push(...shell.map((m) => boxMesh(m)), shards.mesh, ...guests.flatMap((g) => g.objs));
-    this.warm.push(belt.mat, ...mega.map((m) => m.material as THREE.ShaderMaterial)); list.push(belt.mesh, ...mega);
-    for (let i = 0; i < list.length; i++) {
-      scene.clear(); scene.add(list[i]);
-      list[i].visible = true; this.gl.setRenderTarget(this.rt);
-      await this.gl.compileAsync(scene, this.camera);
-      progress((i + 1) / (list.length + 2));
-    }
-    this.shield.group.visible = true;
-    for (const s of [...this.bg.scenes, this.here.scene, this.near, this.front, this.dusty, this.tunnel]) await this.gl.compileAsync(s, this.camera);
-    this.gl.setRenderTarget(null);
-    progress(1);
+  /** Things that exist once and are always there. Without the first ones no picture is possible. */
+  private live(): Kind[] {
+    const keep = (id: string, make: () => THREE.Object3D, core = true, screen = false): Kind => ({ id, core, screen, keep: true, make }), { down, up, final } = this.post.materials;
+    return [...this.bg.live, keep('flares', () => this.here.lights), keep('glow', () => quadMesh(down)), keep('glow', () => quadMesh(up)), keep('final', () => quadMesh(final), true, true),
+      { id: 'ship', core: true, make: () => makeShip((this.coming ?? this.ship).id).group }, keep('dust', () => this.dust.lines), ...this.extra,
+      keep('shield', () => this.shield.group, false), keep('tunnel', () => this.tunnelQuad, false), keep('preview', () => quadMesh(this.previewMat), false, true)];
   }
-  private get pq() { return { octaves: this.preset.octaves, atm: this.preset.atm, quality: this.preset.planetQ }; }
 
-  /** Chooses the preset before the shaders are compiled for the first time. */
+  /** Puts a preset in place. Its shaders have to be ready, or simple shapes will be seen for a while. */
   preparePreset(name: PresetName) {
-    this.presetName = name; this.preset = PRESETS[name]; this.scale = 1;
-    for (const t of [this.rt, this.shipRT, this.edged]) t?.dispose(); this.rt = this.makeTarget(0); this.shipRT = this.makeTarget(this.preset.msaa); this.edged = null;
+    this.presetName = name; this.preset = PRESETS[name]; this.scale = 1; this.vram.budget = megabytes(this.preset.memory);
+    for (const t of [this.rt, this.shipRT, this.edged]) t?.dispose(); this.rt = this.makeTarget(0); this.shipRT = this.makeTarget(this.preset.msaa); this.edged = null; this.vram.drop('edges');
     this.bg.setPreset(this.preset); this.assets.preset = this.preset;
-    this.here.clear(); this.there.clear(); this.skyHere?.dispose(); this.skyHere = null; this.skyFar?.dispose(); this.skyFar = null; this.skyFarId = '';
+    if (this.rocks.detail !== this.preset.rock) { this.near.remove(...this.rocks.meshes); this.rocks.dispose(); this.rocks = makeRocks(undefined, this.preset.rock); this.near.add(...this.rocks.meshes); }
+    this.clean();
   }
-  async setPreset(name: PresetName) {
-    this.preparePreset(name);
-    this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
-    await this.compile(() => {});
+  /** Everything that is drawn once and kept, and everything made for the present system. */
+  private clean() { this.here.clear(); this.there.clear(); this.dropSky(true, true); this.dropSky(false, true); }
+  private switching: Promise<void> = Promise.resolve();
+  /** Prepares the shaders of another preset while the present one is still shown, then changes over. */
+  setPreset(name: PresetName): Promise<void> {
+    return (this.switching = this.switching.catch(() => {}).then(async () => { if (!(await this.shaders.use(PRESETS[name])) || this.lost) return; this.preparePreset(name); this.resize(this.canvas.clientWidth, this.canvas.clientHeight); }));
+  }
+  /** The context is gone together with everything that was in the memory of the graphics card. */
+  drop() { this.lost = true; this.shaders.paused = true; this.bg.forget(); this.clean(); this.edged?.dispose(); this.edged = null; this.vram.drop('edges'); }
+  /** The context is back. Textures and shapes return by themselves at the first use; shaders have to be built again. */
+  async restore(name: PresetName, progress: (x: number) => void = () => {}) {
+    // Three.js starts from its own defaults, and with an opaque background the ship would sit in a black frame.
+    this.gl.setClearColor(0x000000, 0);
+    this.shaders.reset(); this.lost = false; this.preparePreset(name); this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
+    await this.shaders.use(this.preset, progress);
   }
   setShip(id: ShipId) {
-    if (this.ship.id === id) return;
-    this.front.remove(this.ship.group); this.ship.dispose();
-    this.ship = makeShip(id); this.front.add(this.ship.group);
+    if ((this.coming ?? this.ship).id === id) return;
+    this.coming?.dispose(); this.coming = this.ship.id === id ? null : makeShip(id);
+  }
+  private changeShip() {
+    const next = this.coming; if (!next || !this.shaders.ready(next.group)) return;
+    this.front.remove(this.ship.group); this.ship.dispose(); this.ship = next; this.coming = null; this.front.add(next.group);
   }
   /** Draws the chosen model, slowly turning, into a canvas of the menu. */
   renderPreview(out: HTMLCanvasElement, time: number) {
     const gl = this.gl, ratio = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(out.clientWidth * ratio), h = Math.round(out.clientHeight * ratio), c = this.canvas;
-    if (w < 8 || h < 8 || w > c.width || h > c.height) return;
+    if (this.lost || w < 8 || h < 8 || w > c.width || h > c.height || !this.shaders.ready(this.previewOut)) return;
     if (this.previewShip?.id !== this.ship.id) { if (this.previewShip) { this.previewScene.remove(this.previewShip.group); this.previewShip.dispose(); } this.previewShip = makeShip(this.ship.id); this.previewScene.add(this.previewShip.group); }
     this.previewRT ??= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.previewRT.setSize(w, h);
@@ -178,37 +178,48 @@ export class SpaceRenderer {
     return b;
   }
   resize(cssW: number, cssH: number) {
-    const ratio = this.still || Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = this.still || Math.min(window.devicePixelRatio || 1, this.preset.canvasRatio) * this.probe;
     this.gl.setPixelRatio(ratio); this.gl.setSize(Math.max(1, cssW), Math.max(1, cssH), false);
     this.camera.aspect = Math.max(1, cssW) / Math.max(1, cssH);
     this.applyScale();
   }
   applyScale() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2), want = this.still || Math.min(this.preset.pixelRatio, ratio * Math.max(1, this.preset.pixelRatio / 2)) * this.scale;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2), want = this.still || Math.min(this.preset.pixelRatio, ratio * Math.max(1, this.preset.pixelRatio / 2)) * this.scale * this.probe;
     this.w = Math.max(8, Math.round(this.canvas.clientWidth * want)); this.h = Math.max(8, Math.round(this.canvas.clientHeight * want));
-    this.rt.setSize(this.w, this.h); this.edged?.setSize(this.w, this.h); this.bg.resize(this.w, this.h); this.bg.pixel = (2 * Math.tan(Math.PI / 6)) / this.h; this.post.resize(this.w, this.h);
+    this.rt.setSize(this.w, this.h); this.edged?.setSize(this.w, this.h); this.bg.resize(this.w, this.h); this.bg.pixel = ((2 * Math.tan(Math.PI / 6)) / this.h) * this.scale * this.probe; this.post.resize(this.w, this.h);
+    this.vram.hold('screen', targetBytes(this.w, this.h) + this.post.pixels * 8 + this.canvas.width * this.canvas.height * 12); if (this.edged) this.vram.hold('edges', targetBytes(this.w, this.h, this.edged.samples));
   }
 
   // ---- Skies for lensing ----
-  private updateSkies(s: Scenery, v: Viewpoint, exit: string | null) {
+  /** Throws away the sky for lenses of this place or of the far side of a wormhole, unless it is in use. */
+  private dropSky(far: boolean, always = false): boolean {
+    const have = far ? this.skyFar : this.skyHere; if (!have || (!always && this.idle === 0)) return false;
+    have.dispose(); this.vram.drop(far ? 'skyFar' : 'skyHere'); if (far) { this.skyFar = null; this.skyFarId = ''; this.here.skyFar = null; } else { this.skyHere = null; this.here.skyHere = null; } return true;
+  }
+  private newSky(v: Viewpoint, far: boolean, front?: Front): SkyCube {
+    const side = this.vram.cube(this.preset.skyCube, !!front); this.vram.hold(far ? 'skyFar' : 'skyHere', cubeBytes(side, !!front)); return this.bg.skyCube(v, side, far, front);
+  }
+  private updateSkies(s: Scenery, v: Viewpoint, exit: string | null, dt: number) {
     const sys = s.system, hole = sys?.bodies.find((b) => b.hole);
     const worm = sys?.bodies.find((b) => b.type === 'wormhole' && (b.id === exit || len(sub3(systemKm(s.cat, s.loc, s.t), bodyPositions(sys, s.t).get(b.key)!)) < b.radius * 160));
     // A guest that bends light needs the sky as well.
     const bender = s.recs?.().some((r) => r.kind === 'aliens' && Math.abs(s.t - r.at) < 3200 && visitorPlan(r).kind === 'monolith');
+    // What no lens needs goes away after a while.
+    this.idle = hole || worm || bender || exit ? 0 : this.idle + dt; if (this.idle > 15) { this.dropSky(false); this.dropSky(true); }
     if ((hole || worm || bender) && sys && this.bg.stars.field?.gal === v.gal) {
       const key = `${sys.id}:${this.preset.skyCube}`;
-      if (this.skyHereKey !== key || !this.skyHere) { this.skyHere?.dispose(); this.skyHere = this.bg.skyCube(v, this.preset.skyCube, false); this.skyHereKey = key; }
+      if (this.skyHereKey !== key || !this.skyHere) { this.dropSky(false, true); this.skyHere = this.newSky(v, false); this.skyHereKey = key; }
       this.skyHere.next();
     }
     if (worm && this.skyFarId !== worm.id) {
       const to = s.cat.wormholeExit(worm.id), o = to ? s.cat.system(to.split('#')[0]) : null;
       if (o && to) {
-        this.skyFar?.dispose(); this.skyFarId = worm.id; s.cat.prepareExit(worm.id, to);
+        this.dropSky(true, true); this.skyFarId = worm.id; s.cat.prepareExit(worm.id, to);
         // The mouth on the other side shows its star, planets and structures, not only the distant sky.
         const loc = { gal: o.gal, sys: o.id, body: to.split('#')[1], p: [0, 0, 0] as V3 }, view = { get t() { return s.t; }, loc, system: o, cat: s.cat };
         this.there.skip = to.split('#')[1]; this.there.clear();
-        this.skyFar = this.bg.skyCube({ gal: o.gal, p: galaxyLy(s.cat, loc, s.t), u: universeLy(s.cat, loc, s.t), hide: (o.radius * 1.2) / KM_PER_LY }, this.preset.skyCube, true, {
-          draw: (cam, size) => { this.there.height = size; this.there.update(view, [0, 0, 0], SHARED.uTime.value); this.gl.render(this.there.scene, cam); }, settled: () => this.there.complete,
+        this.skyFar = this.newSky({ gal: o.gal, p: galaxyLy(s.cat, loc, s.t), u: universeLy(s.cat, loc, s.t), hide: (o.radius * 1.2) / KM_PER_LY }, true, {
+          draw: (cam, size) => { this.there.height = size; this.there.aspect = 1; this.there.update(view, [0, 0, 0], SHARED.uTime.value); drawParts(this.gl, this.there.scene, cam, this.gl.getRenderTarget() as THREE.WebGLRenderTarget, split(this.there.load), this.gl.getActiveCubeFace()); }, settled: () => this.there.complete,
         });
       }
     }
@@ -217,12 +228,13 @@ export class SpaceRenderer {
     this.here.skyFar = this.skyFar?.ready ? this.skyFar.rt.texture : null; this.here.skyFarId = this.skyFarId;
   }
   /** Everything at the end of the tunnel is in place: sky, star, planets, structures, their textures. */
-  exitReady(st: TunnelState): boolean { return this.exitShown === st.to && this.bg.hereReady(this.exitView!) && this.here.complete && !!this.skyFar?.ready && this.skyFarId === st.to; }
+  exitReady(st: TunnelState): boolean { return this.exitShown === st.to && this.bg.hereReady(this.exitView!) && this.bg.calm(this.exitView!) && this.here.complete && !!this.skyFar?.ready && this.skyFarId === st.to; }
   private exitShown = ''; private exitView: Viewpoint | null = null;
 
   // ---- Frame ----
   render(sim: Sim, cam: CameraPose, dt: number, time: number, opt: { ship: boolean }) {
-    SHARED.uTime.value = time;
+    if (this.lost) return;
+    SHARED.uTime.value = time; this.changeShip();
     const c = this.camera;
     c.fov = cam.fov; c.updateProjectionMatrix(); c.position.set(0, 0, 0); c.quaternion.set(...cam.q); c.updateMatrixWorld(true);
     SHARED.uPix.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.h;
@@ -230,20 +242,20 @@ export class SpaceRenderer {
     const gl = this.gl, st = sim.state, tunnel = st instanceof TunnelState ? st : null, at = tunnel ? tunnel.far : sim;
     const v: Viewpoint = { gal: at.loc.gal, p: at.loc.gal >= 0 ? galaxyLy(sim.cat, at.loc, at.t) : [0, 0, 0], u: universeLy(sim.cat, at.loc, at.t), hide: at.loc.sys ? (at.system!.radius * 1.2) / KM_PER_LY : 0 };
     this.bg.follow(v, at.loc.sys ? 0 : sim.speed / KM_PER_LY);
-    this.updateSkies(at, v, tunnel?.to ?? null);
+    this.updateSkies(at, v, tunnel?.to ?? null, dt);
 
-    this.here.height = this.h; this.here.update(at, camKm, time); this.light = this.here.light;
+    this.here.height = this.h; this.here.aspect = c.aspect; this.here.update(at, camKm, time); this.light = this.here.light;
     // Asteroids around the ship
     let rocks = at.rocks;
     const comet = at.system?.bodies.find((b) => b.type === 'comet' && !b.tail), huge = at.system?.byKey.get(COMET_KEY);
     if (comet && !rocks.length && len(at.relTo(at.cat.bodyObj(at.system!, comet))) < 1300) {
       rocks = [{ p: bodyPositions(at.system!, at.t).get(comet.key)!, r: comet.radius, seed: comet.seed, axis: [0.3, 0.9, 0.2], spin: 0.02 }];
     }
-    const near = rocks.length > 0 && at.speed < ROCK_SPEED;
+    const near = rocks.length > 0 && at.speed < ROCK_SPEED && this.shaders.ready(this.rocks.meshes[0]);
     this.near.visible = near;
     const target = this.canvasFor(near || !!huge || this.here.edges, dt);
     this.bg.render(c, target, v, this.h / 900, at.loc.sys ? 0 : sim.speed / KM_PER_LY);
-    gl.setRenderTarget(target); gl.render(this.here.scene, c);
+    drawParts(gl, this.here.scene, c, target, split(this.here.load));
     if (near) {
       const u = this.rocks.mat.uniforms; setV(u.uSun, this.light.dir); setV(u.uSunCol, this.light.col); u.uFade.value = smooth(ROCK_SPEED, ROCK_SPEED * 0.4, at.speed);
       this.rocks.update(rocks, add(systemKm(sim.cat, at.loc, at.t), camKm), time);
@@ -252,8 +264,8 @@ export class SpaceRenderer {
     if (huge) {
       // The nucleus of a giant comet, drawn at a scale that suits the depth of the scene.
       const k = 40 / huge.radius, p = bodyPositions(at.system!, at.t).get(COMET_KEY)!, c0 = add(systemKm(sim.cat, at.loc, at.t), camKm), rel: V3 = [(p[0] - c0[0]) * k, (p[1] - c0[1]) * k, (p[2] - c0[2]) * k];
-      if (40 / len(rel) / SHARED.uPix.value > 0.7) {
-        if (!this.giant) { this.giant = makeRocks(1); const w = this.giant.mat.uniforms; w.uFar.value = 1e6; w.uIce.value = 1; w.uTint.value.set(0.17, 0.15, 0.14); this.giantScene.add(...this.giant.meshes); }
+      if (40 / len(rel) / SHARED.uPix.value > 0.7 && this.shaders.ready(this.rocks.meshes[0])) {
+        if (!this.giant) { this.giant = makeRocks(1, this.preset.rock < 14 ? 16 : 36); const w = this.giant.mat.uniforms; w.uFar.value = 1e6; w.uIce.value = 1; w.uTint.value.set(0.17, 0.15, 0.14); this.giantScene.add(...this.giant.meshes); }
         const u = this.giant.mat.uniforms; setV(u.uSun, norm(mul(p, -1))); setV(u.uSunCol, this.light.col); u.uFade.value = this.here.event.looks.get(COMET_KEY)?.gain ?? 1;
         this.giant.update([{ p: rel, r: 40, seed: 0, axis: [0.3, 0.9, 0.2], spin: 0.012 }], [0, 0, 0], time); gl.clearDepth(); gl.render(this.giantScene, c);
       }
@@ -264,16 +276,21 @@ export class SpaceRenderer {
       this.seen = tunnel.time < 0.3 ? 0 : mix(this.seen, this.bg.hereReady(v) ? 1 : 0, damp(2.5, dt));
       const u = this.tunnelMat.uniforms, th = Math.tan((cam.fov * Math.PI) / 360), p = tunnel.progress, k = smooth(0.8, 1, p);
       u.uInvView.value.copy(c.matrixWorld); u.uTan.value.set(th * c.aspect, th); u.uP.value = p; u.uSeen.value = Math.max(this.seen, smooth(0.9, 0.97, p)); setV(u.uAxis, sim.dir);
-      gl.render(this.tunnel, c);
+      if (this.shaders.ready(this.tunnelQuad)) gl.render(this.tunnel, c); else gl.clear();
       const l = this.light; this.light = { dir: norm([0, 1, 2].map((i) => mix(sim.dir[i], l.dir[i], k)) as V3), col: [0, 1, 2].map((i) => mix([0.6, 0.9, 1.4][i], l.col[i], k)) as V3, pos: p > 0.8 ? l.pos : null };
     }
     this.renderShip(sim, at, cam, dt, opt.ship);
     this.effects(sim, at, dt);
     this.post.render(target);
+    this.shaders.work();
   }
   private canvasFor(edges: boolean, dt: number): THREE.WebGLRenderTarget {
-    if (!edges || !this.preset.msaa) { this.plain += dt; if (this.edged && this.plain > 8) { this.edged.dispose(); this.edged = null; } return this.rt; }
-    this.plain = 0; if (!this.edged) { this.edged = this.makeTarget(this.preset.msaa); this.edged.setSize(this.w, this.h); }
+    if (!edges || !this.preset.msaa) { this.plain += dt; if (this.edged && this.plain > 8) { this.edged.dispose(); this.edged = null; this.vram.drop('edges'); } return this.rt; }
+    this.plain = 0; if (!this.edged) {
+      // Every sample takes as much memory as the picture itself: where there is no room, there are fewer of them.
+      let n = this.preset.msaa; while (n > 1 && !this.vram.room(targetBytes(this.w, this.h, n))) n /= 2; if (n < 2) return this.rt;
+      this.edged = this.makeTarget(n); this.edged.setSize(this.w, this.h); this.vram.hold('edges', targetBytes(this.w, this.h, n));
+    }
     return this.edged;
   }
   private renderShip(sim: Sim, at: Sim, cam: CameraPose, dt: number, visible: boolean) {
@@ -306,7 +323,7 @@ export class SpaceRenderer {
     this.dustA = mix(this.dustA, clamp(vis * 0.03, 0, 0.34), damp(st.id === 'tunnel' ? 30 : 2.5, dt)); d.uA.value = this.dustA * (1 + this.warpFx * 1.6); setV(d.uCol, warp ? [0.55, 0.75, 1.2] : [0.8, 0.82, 0.9]);
     this.dust.lines.visible = d.uA.value > 0.01;
     // Shields: seen from outside as a shell around the ship.
-    const sh = sim.director.shield, x = this.shield.uniforms, G2 = this.shield.group; G2.visible = visible && sh.level > 0.004 && st.id !== 'tunnel';
+    const sh = sim.director.shield, x = this.shield.uniforms, G2 = this.shield.group; G2.visible = visible && sh.level > 0.004 && st.id !== 'tunnel' && this.shaders.ready(G2);
     if (G2.visible) {
       x.uLevel.value = sh.level; x.uHeat.value = sh.heat; x.uGlare.value = sh.glare; G2.position.copy(g.position); G2.quaternion.copy(g.quaternion);
       const from = norm(sim.relToFrame('0')), q = g.quaternion.clone().invert(), l = new THREE.Vector3(...from).applyQuaternion(q); x.uFrom.value.copy(l.normalize());
@@ -325,13 +342,13 @@ export class SpaceRenderer {
       const z = Math.max(-p.z, 0.03), x = 0.5 + p.x / z / (2 * th * c.aspect), y = 0.5 - p.y / z / (2 * th);
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
-    const ratio = this.still || Math.min(window.devicePixelRatio || 1, this.preset.shipRatio), W = Math.max(8, Math.round(this.canvas.clientWidth * ratio)), H = Math.max(8, Math.round(this.canvas.clientHeight * ratio)), pad = 6;
+    const ratio = this.still || Math.min(window.devicePixelRatio || 1, this.preset.shipRatio) * this.probe, W = Math.max(8, Math.round(this.canvas.clientWidth * ratio)), H = Math.max(8, Math.round(this.canvas.clientHeight * ratio)), pad = 6;
     const left = Math.max(0, Math.floor(clamp(x0) * W) - pad), top = Math.max(0, Math.floor(clamp(y0) * H) - pad), right = Math.min(W, Math.ceil(clamp(x1) * W) + pad), bottom = Math.min(H, Math.ceil(clamp(y1) * H) + pad);
     if (right - left < 2 * pad || bottom - top < 2 * pad) { u.uShipOn.value = 0; return; }
     // The picture grows at once and shrinks with a delay, in steps: a new size costs more than a few spare pixels.
     const step = (n: number, max: number) => Math.min(max, Math.ceil(n / 128) * 128), w = step(right - left, W), h = step(bottom - top, H), rt = this.shipRT;
     this.loose = w * h < rt.width * rt.height * 0.6 ? this.loose + dt : 0;
-    if (w > rt.width || h > rt.height || rt.width > W || rt.height > H || this.loose > 1.5 || this.still) { const keep = this.loose <= 1.5 && !this.still; rt.setSize(Math.min(W, keep ? Math.max(w, rt.width) : w), Math.min(H, keep ? Math.max(h, rt.height) : h)); this.loose = 0; }
+    if (w > rt.width || h > rt.height || rt.width > W || rt.height > H || this.loose > 1.5 || this.still) { const keep = this.loose <= 1.5 && !this.still; rt.setSize(Math.min(W, keep ? Math.max(w, rt.width) : w), Math.min(H, keep ? Math.max(h, rt.height) : h)); this.loose = 0; this.vram.hold('ship', targetBytes(rt.width, rt.height, rt.samples)); }
     const x = Math.min(left, W - rt.width), y = Math.min(top, H - rt.height), pix = SHARED.uPix.value;
     c.setViewOffset(W, H, x, y, rt.width, rt.height); SHARED.uPix.value = (2 * th) / H;
     gl.setRenderTarget(rt); gl.clear(); gl.render(this.front, c);
@@ -364,6 +381,7 @@ export class SpaceRenderer {
     if (!o) return;
     this.bg.preload(o.gal);
     if (o.body?.planet) this.assets.surface(o.body, 5);
+    this.shaders.want(o.body ? kindsOf(o.body) : o.dso ? [nebulaKind(o.dso)] : ['galaxy']);
   }
   get size() { return { w: this.w, h: this.h }; }
 }

@@ -23,7 +23,9 @@ import { systemKm } from './space/frames';
 import { Album, shrink } from './save/album';
 import { codeIn, linkOf, placeIn } from './save/link';
 import { Beacon } from './events/signal';
-import { bestPreset, guessPreset, isCapped, median, PRESET_NAMES, ROOM, type PresetName } from './render/presets';
+import { LaunchGuard, type Quality } from './launch';
+import { Pace } from './render/pace';
+import { bestPreset, foretell, guessPreset, median, PRESET_NAMES, ROOM, TOO_LONG, type PresetName } from './render/presets';
 import { SpaceRenderer } from './render/renderer';
 import { SaveManager, type Store } from './save/autosave';
 import { encodeCode, type SaveData } from './save/codec';
@@ -86,16 +88,19 @@ export class Game implements Progress {
   private time = 0; private last = 0; private slow = 0; private startYaw = 0;
   private releasing = false;
   private lastWarp = false;
-  fps = 60; private worst = 16; private lowFor = 0; private highFor = 0; private backoff = 4;
+  fps = 60; private pacer = new Pace();
+  private guard: LaunchGuard; /** Frames until the present preset has proved itself. */ private armed = 0;
+  /** Quality that was given up after a broken launch: the start screen offers it. */
+  offer: Quality | null = null;
   private power = 0;
 
   constructor(canvas: HTMLCanvasElement, root: HTMLElement) {
     setLang(this.settings.lang);
     placeAtStart(this.sim); installPortals(this.sim); this.beacon = new Beacon(this.sim);
-    this.saves = new SaveManager(this, storage(), undefined, openDurable());
+    const store = storage(); this.saves = new SaveManager(this, store, undefined, openDurable()); this.guard = new LaunchGuard(store, PRESET_NAMES);
     this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.settings.ship);
     this.input = new Input(canvas);
-    this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route);
+    this.map = new MapView(this.renderer.gl, this.pool, this.sim, this.route); this.renderer.extra = this.map.kinds;
     this.ui = new Ui(root, this);
     this.applySettings();
     this.renderer.bg.sky = (gal) => ({ t: this.sim.t, now: this.sim.cat.novae(gal) });
@@ -104,22 +109,51 @@ export class Game implements Progress {
   }
 
   async boot() {
-    if (this.settings.autoPreset && !this.settings.tuned) this.settings.preset = guessPreset(this.renderer.gl.getContext() as WebGL2RenderingContext);
-    if (this.settings.preset !== this.renderer.presetName) this.renderer.preparePreset(this.settings.preset);
+    const s = this.settings, r = this.renderer, { broken } = this.guard;
+    if (broken) {
+      // The last launch never got to its end. This one is as light as possible, and what broke it is not tried again by itself.
+      this.offer = broken.preset === 'minimum' ? null : { preset: broken.preset, auto: broken.auto };
+      this.ceiling = Math.max(0, PRESET_NAMES.indexOf(broken.tried) - 1); s.preset = 'minimum'; s.tuned = true; saveSettings(s);
+    } else if (s.autoPreset && !s.tuned) s.preset = guessPreset(r.gl.getContext() as WebGL2RenderingContext);
+    this.guard.begin(broken ? { preset: broken.preset, auto: broken.auto } : this.quality(), s.preset);
+    if (s.preset !== r.presetName) r.preparePreset(s.preset);
     this.resize();
-    await this.renderer.init((x) => this.ui.progress(x * 0.9));
+    await r.init((x) => this.ui.progress(x * 0.5));
     await this.saves.prepare();
     const best = this.saves.newest();
     if (best) { try { this.saves.load(best.data); } catch { reset(this); } }
     this.rig.snap(this.sim, best?.data.view);
+    // The first frames are small. They fetch everything this place needs and tell whether a full one may be drawn.
+    r.probe = 0.25; this.resize(); await this.settle(20000, (x) => this.ui.progress(0.5 + 0.35 * x));
     // Once chosen, the preset is only checked at the start; `rise` tries a better one in flight.
-    if (this.settings.autoPreset) await this.calibrate(!this.settings.tuned);
+    if (s.autoPreset && !broken) await this.calibrate(!s.tuned); else this.brace();
+    r.probe = 1; this.resize(); if (r.lost) return;
     this.ui.progress(1);
     this.mode = 'start';
     this.ui.showStart(best?.data ?? null);
-    this.last = performance.now();
+    this.last = performance.now(); this.armed = 40;
     requestAnimationFrame(this.frame);
     void this.visitLink(); window.addEventListener('hashchange', () => void this.visitLink());
+  }
+  private quality(): Quality { return { preset: this.settings.preset, auto: this.settings.autoPreset }; }
+  /** Draws until everything in view has arrived: shaders, textures, the kept sky. `limit` in ms. */
+  private async settle(limit: number, onStep: (x: number) => void = () => {}) {
+    const r = this.renderer, t0 = performance.now(); r.bg.hurry = true;
+    try {
+      for (let n = 1; !r.lost; n++) {
+        this.draw(1 / 60); await breath(); if (r.shaders.missing) await r.shaders.missingNow();
+        const gone = performance.now() - t0; onStep(1 - 1 / (1 + n * 0.12)); if (gone > limit || (n > 2 && r.bg.settled && r.here.complete && !r.shaders.missing)) return;
+      }
+    } finally { r.bg.hurry = false; }
+  }
+  /** Time of a full frame, foretold from two small ones, ms: one that would stop the browser is never drawn. */
+  private foresee(): number {
+    const r = this.renderer, was = r.probe, at = (k: number): [number, number] => { r.probe = k; this.resize(); this.cost(); return [r.size.w * r.size.h, this.typical()]; };
+    try { const a = at(0.25), b = at(0.5); r.probe = 1; this.resize(); return foretell(a, b, r.size.w * r.size.h); } finally { r.probe = was; this.resize(); }
+  }
+  /** A preset that nobody has measured here begins at a resolution it can manage. */
+  private brace() {
+    const r = this.renderer, ms = this.settings.dynamic ? this.foresee() : 0; if (ms > 30) r.scale = clamp(Math.sqrt(28 / ms), r.preset.minScale, 1);
   }
 
   /** Somebody has sent a place in the address of the page. */
@@ -147,33 +181,67 @@ export class Game implements Progress {
     saveSettings(s);
   }
   async setPreset(p: PresetName, auto: boolean) {
-    this.settings.preset = p; this.settings.autoPreset = auto; saveSettings(this.settings);
-    if (p !== this.renderer.presetName) await this.renderer.setPreset(p);
+    const s = this.settings, was = this.quality(), r = this.renderer;
+    s.preset = p; s.autoPreset = auto; saveSettings(s); if (!auto) this.offer = null;
+    if (p === r.presetName) return;
+    this.guard.begin(was, p); await r.setPreset(p); this.pacer.half = false; this.pacer.reset(); this.armed = 60;
   }
+  /** The player wants the quality back that was given up after a failure. */
+  async retry(q: Quality) { this.offer = null; this.ceiling = PRESET_NAMES.length - 1; await this.setPreset(q.preset, q.auto); }
   /** Time of one frame including the graphics card, ms. */
   private cost(): number {
     const gl = this.renderer.gl.getContext(), t0 = performance.now();
     this.draw(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     return performance.now() - t0;
   }
+  /** The same without chance outliers. A long one is measured once: three would be felt. */
+  private typical(): number { const ms = this.cost(); return ms > 50 ? ms : median([ms, this.cost(), this.cost()]); }
   /** Measures real frame cost and picks the best preset that leaves room for heavier scenes. */
   async calibrate(up = true) {
-    const r = this.renderer;
+    const r = this.renderer, boot = this.mode === 'boot', was = this.quality();
     // Changed twice in a row, the settings wait for the first measurement.
     if (this.measuring) return; this.measuring = true; let step = 0;
     try {
       const best = await bestPreset(r.presetName, async (p) => {
-        this.ui.progress(Math.min(0.99, 0.9 + 0.03 * step++));
-        if (p !== r.presetName) await r.setPreset(p);
-        // The first frames build shaders, textures and the kept sky, and a graphics card needs a moment to wake up: they say nothing about the game.
-        r.bg.hurry = true;
-        for (let t0 = performance.now(), n = 0; n < 4 || (n < 60 && performance.now() - t0 < 450); n++) if (this.cost() > 120 && n > 2) return 120;
-        r.bg.hurry = false;
-        return median(Array.from({ length: 9 }, () => this.cost()));
+        if (r.lost) return TOO_LONG;
+        if (boot) this.ui.progress(Math.min(0.99, 0.86 + 0.03 * step++)); this.guard.begin(was, p);
+        if (p !== r.presetName) { await r.setPreset(p); if (boot) { r.probe = 0.25; this.resize(); } await this.settle(boot ? 9000 : 3000); }
+        const far = this.foresee(); if (far > TOO_LONG) return far;
+        r.probe = 1; this.resize();
+        // The first frames build textures, and a graphics card needs a moment to wake up: they say nothing about the game.
+        for (let t0 = performance.now(), t1 = t0, n = 0; n < 4 || (n < 60 && performance.now() - t0 < 450); n++) { if (this.cost() > TOO_LONG && n > 2) return TOO_LONG; if (performance.now() - t1 > 80) { await breath(); t1 = performance.now(); } }
+        const all: number[] = []; for (let t1 = performance.now(); all.length < 9; ) { all.push(this.cost()); if (performance.now() - t1 > 80) { await breath(); t1 = performance.now(); } }
+        return median(all);
       }, ROOM, up);
+      if (r.lost) return;
       if (best !== r.presetName) await r.setPreset(best);
-      this.settings.preset = best; this.settings.tuned = true; this.ceiling = PRESET_NAMES.length - 1; saveSettings(this.settings);
-    } finally { r.bg.hurry = false; this.measuring = false; }
+      r.probe = 1; this.resize(); this.settings.preset = best; this.settings.tuned = true; if (!this.guard.broken) this.ceiling = PRESET_NAMES.length - 1; saveSettings(this.settings); if (best === 'minimum') this.brace(); this.armed = 60;
+    } finally { r.probe = 1; this.measuring = false; }
+  }
+
+  // ---- When the graphics card gives up ----
+  private turn = 0; private reviving = false; private rescue: ReturnType<typeof setTimeout> | undefined; private before: Quality | null = null;
+  /** Lets a program that has taken the context away ask for it back. */
+  private asker: WEBGL_lose_context | null = null;
+  private contextLost() {
+    const r = this.renderer; if (r.lost) return;
+    this.turn++; this.before ??= this.quality(); this.guard.begin(this.before, r.presetName); r.drop(); this.saves.save(); this.audio.setMode(false); this.ui.trouble(t('lost.title'), t('lost.about'));
+    // The browser returns the context by itself. If it does not, the page starts over: everything is saved.
+    clearTimeout(this.rescue); this.rescue = setTimeout(() => { this.asker?.restoreContext(); this.rescue = setTimeout(() => this.startOver(), 5000); }, 1200);
+  }
+  private startOver() {
+    let again = true; try { again = Date.now() - Number(sessionStorage.getItem('ds.again') ?? 0) < 120000; sessionStorage.setItem('ds.again', String(Date.now())); } catch { /* without a storage nothing can be started over */ }
+    if (again) this.ui.trouble(t('lost.title'), t('lost.stuck'), [t('lost.reload'), () => location.reload()]); else location.reload();
+  }
+  private async contextBack() {
+    const r = this.renderer; if (!r.lost) return;
+    clearTimeout(this.rescue); if (this.mode === 'boot') { this.startOver(); return; }
+    const turn = this.turn, s = this.settings, was = this.before!, i = Math.max(0, PRESET_NAMES.indexOf(r.presetName) - 1), p = PRESET_NAMES[i]; this.reviving = true; this.ceiling = i;
+    await r.restore(p, (x) => this.ui.troubleAt(x * 0.8)); if (turn !== this.turn) return;
+    r.probe = 0.25; this.resize(); await this.settle(3500, (x) => this.ui.troubleAt(0.8 + 0.2 * x)); r.probe = 1; if (turn !== this.turn) return;
+    this.resize(); this.brace(); this.resize(); s.preset = p; saveSettings(s); this.before = null; this.reviving = false; this.pacer.half = false; this.pacer.reset(); this.last = performance.now(); this.armed = 60;
+    this.ui.trouble(null); if (this.mode === 'play') this.setWaiting(this.waiting); this.ui.refreshPanels();
+    const q = t(('gfx.' + p) as never); this.ui.toast(was.preset === p ? t('msg.back') : t('msg.revived', { name: q }), { ms: 15000, important: true, action: was.preset === p ? undefined : [t('gfx.restore', { name: t(('gfx.' + was.preset) as never) }), () => void this.retry(was)] });
   }
   setShip(id: ShipId) { this.settings.ship = id; saveSettings(this.settings); this.renderer.setShip(id); }
   setLanguage(code: string) { this.settings.lang = code; saveSettings(this.settings); setLang(code); }
@@ -287,6 +355,8 @@ export class Game implements Progress {
   private wire() {
     const { sim, ui, audio } = this, e = sim.events;
     window.addEventListener('resize', () => this.resize());
+    const view = this.renderer.canvas; this.asker = this.renderer.gl.getContext().getExtension('WEBGL_lose_context');
+    view.addEventListener('webglcontextlost', (x) => { x.preventDefault(); this.contextLost(); }); view.addEventListener('webglcontextrestored', () => void this.contextBack());
     this.input.onAction = (a) => this.action(a);
     this.input.onCapture = (on) => {
       if (on) { this.setWaiting(false); return; }
@@ -460,6 +530,8 @@ export class Game implements Progress {
   // ---- Frame ----
   private frame = (now: number) => {
     requestAnimationFrame(this.frame);
+    if (this.renderer.lost || this.reviving) { this.last = now; this.input.poll(0); return; }
+    if (this.settings.dynamic && this.pacer.skip(now - this.last)) return;
     const real = Math.min(1, (now - this.last) / 1000), dt = Math.min(0.1, real);
     this.last = now;
     if (real <= 0) return;
@@ -468,7 +540,10 @@ export class Game implements Progress {
     this.advance(dt, real, input);
     this.draw(dt);
     this.pace(real);
+    if (this.armed && !--this.armed) this.guard.end();
+    if ((this.shown -= real) < 0) { this.shown = 0.3; const { done, total } = this.renderer.shaders.progress; this.ui.preparing(done < total ? done / total : null); }
   };
+  private shown = 0;
   /** Simulation part of a frame. */
   advance(dt: number, real: number, input: FlightInput) {
     const { sim } = this;
@@ -542,40 +617,32 @@ export class Game implements Progress {
   }
   /** Keeps the frame rate by changing the resolution, then the preset. */
   private pace(real: number) {
-    this.fps += (1 / real - this.fps) * 0.06; this.worst += (real * 1000 - this.worst) * 0.08;
-    const r = this.renderer;
-    if (!this.settings.dynamic || document.hidden || this.mode !== 'play' || this.photo || this.measuring) return;
-    if (this.worst > 18.6) { this.lowFor += real; this.highFor = 0; } else { this.lowFor = 0; this.highFor += real; }
-    if (this.lowFor > 0.9) {
-      this.lowFor = 0;
-      // Some browsers show 30 frames a second to save power, however light they are: a poorer picture would not help.
-      const now = performance.now(); if (now < this.capped) return;
-      if (isCapped(this.worst, median([this.cost(), this.cost(), this.cost()]))) { this.capped = now + 20000; if (r.scale < 0.99) { r.scale = 1; r.applyScale(); } return; }
-      if (r.scale > r.preset.minScale + 0.01) { r.scale = Math.max(r.preset.minScale, r.scale - 0.1); r.applyScale(); this.backoff = Math.min(60, this.backoff * 1.7); }
-      else if (this.settings.autoPreset && r.presetName !== 'low' && this.worst > 24) {
-        // What was too heavy once is not tried again until the next launch.
-        this.ceiling = PRESET_NAMES.indexOf(r.presetName) - 1; this.change(this.ceiling);
-      }
-    } else if (this.highFor > this.backoff && r.scale < 0.99) { this.highFor = 0; r.scale = Math.min(1, r.scale + 0.1); r.applyScale(); }
+    this.fps += (1 / real - this.fps) * 0.06;
+    const r = this.renderer, s = this.settings; if (!s.dynamic) this.pacer.half = false;
+    if (!s.dynamic || document.hidden || this.mode !== 'play' || this.photo || this.measuring) return;
+    const x = this.pacer.step(real, { scale: r.scale, minScale: r.preset.minScale, auto: s.autoPreset, lowest: r.presetName === PRESET_NAMES[0], cost: () => this.typical() });
+    if (x?.scale) { r.scale = x.scale; r.applyScale(); }
+    // What was too heavy once is not tried again until the next launch.
+    else if (x?.lighter) { this.ceiling = PRESET_NAMES.indexOf(r.presetName) - 1; this.change(this.ceiling); }
     else this.rise();
   }
-  private capped = 0; private measuring = false; private ceiling = PRESET_NAMES.length - 1; private probes: number[] = []; private probed = 0;
+  private measuring = false; private ceiling = PRESET_NAMES.length - 1; private probes: number[] = []; private probed = 0;
   private change(i: number) {
     const p = PRESET_NAMES[i];
     this.measuring = true;
-    void this.setPreset(p, true).then(() => this.ui.toast(t('msg.preset', { name: t(('gfx.' + p) as never) }))).finally(() => { this.measuring = false; this.worst = 16; this.lowFor = this.highFor = 0; });
+    void this.setPreset(p, true).then(() => this.ui.toast(t('msg.preset', { name: t(('gfx.' + p) as never) }))).finally(() => { this.measuring = false; this.pacer.reset(); });
   }
   /** A long smooth flight at full resolution: a few single frames are timed, and a better preset is taken while nothing moves on the screen. */
   private rise() {
-    const { sim, renderer: r } = this, i = PRESET_NAMES.indexOf(r.presetName);
-    if (!this.settings.autoPreset || i >= this.ceiling || r.scale < 0.99 || this.highFor < 40) { this.probes = []; return; }
+    const { sim, renderer: r } = this, i = PRESET_NAMES.indexOf(r.presetName), long = this.pacer.smooth;
+    if (!this.settings.autoPreset || i >= this.ceiling || r.scale < 0.99 || this.pacer.half || long < 40) { this.probes = []; return; }
     const calm = !!this.overlay || this.waiting || sim.speed === 0 || (sim.state instanceof OrbitState && sim.state.settled);
-    if (!calm || this.highFor - this.probed < 1 && this.probes.length) return;
-    this.probed = this.highFor; this.probes.push(this.cost());
+    if (!calm || long - this.probed < 1 && this.probes.length) return;
+    this.probed = long; this.probes.push(this.cost());
     if (this.probes.length < 7) return;
     const ms = median(this.probes); this.probes = [];
-    // The next preset costs about twice as much.
-    if (ms < ROOM / 2) this.change(i + 1); else this.highFor = 0;
+    // The next preset costs about twice as much, the one after the lightest three times.
+    if (ms < ROOM / (i ? 2 : 3)) this.change(i + 1); else this.pacer.smooth = 0;
   }
 
   /** Ruins play what is left of the theme. Near a part that still lives the whole of it comes back for a moment. */
@@ -633,6 +700,8 @@ export class Game implements Progress {
     };
   }
 }
+/** Gives the browser a word. Without a visible page there are no frames, so it does not wait for one. */
+const breath = () => new Promise<void>((ok) => { const id = setTimeout(ok, 60); requestAnimationFrame(() => { clearTimeout(id); ok(); }); });
 export const surfaceDist = (o: Obj, d: number) => (o.dso || o.galaxy || o.body?.belt ? d : Math.max(0, d - o.radius));
 const systemPos = (s: Sim): V3 => (s.loc.sys ? systemKm(s.cat, s.loc, s.t) : [0, 0, 0]);
 const dist3 = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

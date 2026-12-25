@@ -58,7 +58,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(vPos, 1.0);
   gl_Position.z = 0.0; // no clipping by near and far planes; order is decided by the CPU
 }`;
-const BOX = new THREE.BoxGeometry(2, 2, 2);
+const BOX = new THREE.BoxGeometry(2, 2, 2); BOX.userData.shared = true;
 
 type U = Record<string, THREE.IUniform>;
 export function boxMaterial(frag: string, uniforms: U, defines: Record<string, unknown> = {}): THREE.ShaderMaterial {
@@ -77,7 +77,7 @@ export function boxMesh(mat: THREE.ShaderMaterial): THREE.Mesh {
   return m;
 }
 
-const QUAD = new THREE.BufferGeometry();
+const QUAD = new THREE.BufferGeometry(); QUAD.userData.shared = true;
 QUAD.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
 export const QUAD_VERT = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 export function quadMesh(mat: THREE.Material): THREE.Mesh {

@@ -151,6 +151,9 @@ textarea { height: 92px; resize: vertical; font: 12px/1.4 ui-monospace, "SF Mono
 .start .note { color: var(--soft); font-size: 14px; margin-top: 8px; max-width: 46ch; }
 .start .foot { position: absolute; left: clamp(28px, 8vw, 130px); bottom: 30px; display: flex; gap: 14px; align-items: center; color: var(--faint); font-size: 14px; }
 .load { width: 240px; height: 2px; background: var(--line); margin-top: 14px; } .load i { display: block; height: 100%; background: var(--amber); width: calc(var(--v) * 100%); transition: width .2s; }
+.prep { position: absolute; right: 32px; top: 94px; color: var(--soft); font-size: 13px; text-align: right; text-shadow: 0 1px 8px #000; } .prep .load { width: 150px; margin: 7px 0 0 auto; }
+.start .safe { border-left: 2px solid var(--amber); padding-left: 14px; margin-top: 18px; } .start .acts .safe .btn { min-width: 0; font-size: 14px; padding: 8px 14px; margin-top: 10px; color: var(--ink); }
+.veil.dark { background: rgba(2, 3, 8, .94); } .dialog .load { width: 100%; }
 .dialog { background: var(--solid); border-radius: 16px; padding: 26px 30px; width: min(480px, 92vw); max-height: 90vh; overflow: auto; } .dialog p { color: var(--soft); margin: 6px 0 14px; } .dialog h2 { font-weight: 500; font-size: 20px; } .dialog .line { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
 .resume { position: absolute; inset: 0; pointer-events: auto; cursor: pointer; display: grid; place-items: center; background: radial-gradient(circle, rgba(2, 3, 8, .5), transparent 60%); font-size: 21px; font-weight: 300; }
 @media (max-width: 1000px) { .hint { display: none; } }

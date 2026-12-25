@@ -15,7 +15,7 @@ import { placeAtStart } from '../src/flight/start';
 import { CruiseState, WarpState } from '../src/flight/states';
 import { warpEta } from '../src/flight/tuning';
 import { Route } from '../src/navigation/route';
-import { bestPreset, isCapped, type PresetName } from '../src/render/presets';
+import { bestPreset, isCapped, PRESET_NAMES, type PresetName } from '../src/render/presets';
 import { Album, ALBUM_LIMIT } from '../src/save/album';
 import { encodeCode } from '../src/save/codec';
 import { codeIn, linkOf, placeIn } from '../src/save/link';
@@ -186,14 +186,14 @@ describe('the atlas', () => {
 describe('the choice of the preset', () => {
   const cost = (ms: Record<PresetName, number>) => { const asked: PresetName[] = []; return { asked, fn: async (p: PresetName) => { asked.push(p); return ms[p]; } }; };
   it('ends at the same preset wherever it starts', async () => {
-    for (const ms of [{ low: 2, medium: 3, high: 5, ultra: 9 }, { low: 1, medium: 1.4, high: 2, ultra: 4 }, { low: 9, medium: 12, high: 20, ultra: 40 }, { low: 3, medium: 6.5, high: 9, ultra: 15 }]) {
-      const ends = new Set<string>(); for (const from of ['low', 'medium', 'high', 'ultra'] as const) ends.add(await bestPreset(from, cost(ms).fn, 7)); expect(ends.size, JSON.stringify(ms)).toBe(1);
+    for (const ms of [{ minimum: 1, low: 2, medium: 3, high: 5, ultra: 9 }, { minimum: 0.5, low: 1, medium: 1.4, high: 2, ultra: 4 }, { minimum: 5, low: 9, medium: 12, high: 20, ultra: 40 }, { minimum: 2, low: 3, medium: 6.5, high: 9, ultra: 15 }]) {
+      const ends = new Set<string>(); for (const from of PRESET_NAMES) ends.add(await bestPreset(from, cost(ms).fn, 7)); expect(ends.size, JSON.stringify(ms)).toBe(1);
     }
   });
   it('is not lowered when the browser itself holds the frames back', () => { expect(isCapped(33.3, 6.5)).toBe(true); expect(isCapped(25, 5)).toBe(true); expect(isCapped(33.3, 30)).toBe(false); expect(isCapped(22, 15)).toBe(false); expect(isCapped(40, 14)).toBe(false); });
-  it('does not try a heavier preset where there is clearly no room for it', async () => { const c = cost({ low: 2, medium: 6, high: 11, ultra: 20 }); expect(await bestPreset('medium', c.fn, 7)).toBe('medium'); expect(c.asked).toEqual(['medium']); });
+  it('does not try a heavier preset where there is clearly no room for it', async () => { const c = cost({ minimum: 1, low: 2, medium: 6, high: 11, ultra: 20 }); expect(await bestPreset('medium', c.fn, 7)).toBe('medium'); expect(c.asked).toEqual(['medium']); });
   it('only checks a preset that was chosen before, and leaves it when it has become too heavy', async () => {
-    const ok = cost({ low: 1, medium: 1.5, high: 2, ultra: 3 }); expect(await bestPreset('medium', ok.fn, 7, false)).toBe('medium'); expect(ok.asked).toEqual(['medium']);
-    const slow = cost({ low: 4, medium: 9, high: 20, ultra: 30 }); expect(await bestPreset('high', slow.fn, 7, false)).toBe('low');
+    const ok = cost({ minimum: 0.5, low: 1, medium: 1.5, high: 2, ultra: 3 }); expect(await bestPreset('medium', ok.fn, 7, false)).toBe('medium'); expect(ok.asked).toEqual(['medium']);
+    const slow = cost({ minimum: 2, low: 4, medium: 9, high: 20, ultra: 30 }); expect(await bestPreset('high', slow.fn, 7, false)).toBe('low');
   });
 });

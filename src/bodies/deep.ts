@@ -64,7 +64,8 @@ void main() {
 const NEB_TYPE: Record<string, number> = { nebula: 0, planetaryNebula: 1, remnant: 2, cluster: 3, globular: 3 };
 export function nebulaDefines(type: string, plerion: boolean, steps: number) {
   const t = NEB_TYPE[type];
-  return { TYPE: t, STEPS: t === 3 ? 10 : steps, PLERION: plerion ? '1.0' : '0.0' };
+  // Only a remnant has a pulsar wind inside. For the others it would be the same shader compiled twice.
+  return { TYPE: t, STEPS: t === 3 ? 10 : steps, PLERION: plerion && t === 2 ? '1.0' : '0.0' };
 }
 export function nebulaMaterial(d: Dso, steps: number): THREE.ShaderMaterial {
   const v = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]);
