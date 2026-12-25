@@ -3,7 +3,7 @@ import { findRoutes, describeStops } from '../navigation/route';
 import { fmtDate, fmtDist, fmtTime, label, LANGS, lang, num, objName, t, typeLabel, type Key } from '../i18n/i18n';
 import type { Game } from '../game';
 import { PRESET_NAMES } from '../render/presets';
-import { SHIP_IDS } from '../render/ships';
+import { MODELS, SHIP_IDS } from '../ships/look';
 import { decodeCode, MAX_CODE_CHARS, SaveError, type SaveData } from '../save/codec';
 import type { Shot } from '../save/album';
 import { isMega, searchTypes, SECRET_TYPES, secretsFound, type Query } from '../universe/catalog';
@@ -94,9 +94,11 @@ export class Menu {
   }
   /** The preview canvas is filled by the renderer every frame while this page is open. */
   private ship(): HTMLElement {
-    const g = this.g, view = h('canvas', { class: 'preview', attr: { 'aria-label': t(`ship.${g.settings.ship}`), role: 'img' } }), cur = g.settings.ship;
+    const g = this.g, cur = g.settings.ship, model = g.settings.model, view = h('canvas', { class: 'preview', attr: { 'aria-label': t(`ship.${cur}`), role: 'img' } });
+    const chips = (label: Key, list: { text: string; on: boolean; pick: () => void }[]) => h('div', { class: 'chips', attr: { role: 'radiogroup', 'aria-label': t(label) } }, ...list.map((x) => h('button', { class: 'chip', text: x.text, attr: { type: 'button', role: 'radio', 'aria-checked': String(x.on) }, on: { click: () => { x.pick(); g.ui.refreshPanels(); } } })));
     return h('div', {}, h('h3', { text: t('ship.title') }), h('p', { text: t('ship.about') }), view,
-      h('div', { class: 'chips', attr: { role: 'radiogroup' } }, ...SHIP_IDS.map((id) => h('button', { class: 'chip', text: t(`ship.${id}`), attr: { type: 'button', role: 'radio', 'aria-checked': String(id === cur) }, on: { click: () => { g.setShip(id); g.ui.refreshPanels(); } } }))),
+      chips('ship.title', SHIP_IDS.map((id) => ({ text: t(`ship.${id}`), on: id === cur, pick: () => g.setShip({ type: id, model: 0 }) }))),
+      chips('ship.model', Array.from({ length: MODELS }, (_, i) => ({ text: t(`model.${cur}.${i}` as Key), on: i === model, pick: () => g.setShip({ type: cur, model: i }) }))),
       h('p', { class: 'below', text: t(`ship.${cur}About`) }));
   }
   private sound() { return h('div', {}, h('h3', { text: t('menu.sound') }), this.range('music', 'snd.music', 0, 1), this.range('effects', 'snd.effects', 0, 1)); }

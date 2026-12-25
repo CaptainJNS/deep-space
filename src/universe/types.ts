@@ -10,7 +10,8 @@ export const MEGA_TYPES = ['dyson', 'swarm', 'ringworld', 'engine', 'station', '
 export const ALL_TYPES = [
   ...STAR_TYPES, ...COMPACT_TYPES, ...PLANET_TYPES, ...SMALL_TYPES, ...DEEP_TYPES, ...MEGA_TYPES, 'wormhole', 'rogue',
 ] as const;
-export type ObjType = (typeof ALL_TYPES)[number];
+/** `port`: a station of a colony. It exists only in Colonization and is laid over the world by its rules. */
+export type ObjType = (typeof ALL_TYPES)[number] | 'port';
 export type StarType = (typeof STAR_TYPES)[number];
 export type PlanetType = (typeof PLANET_TYPES)[number];
 export type MegaType = (typeof MEGA_TYPES)[number];
@@ -82,6 +83,8 @@ export interface Body {
   seed: number;
   star?: StarParams; planet?: PlanetParams; hole?: HoleParams; ring?: Ring; mega?: MegaParams;
   belt?: { a: number; width: number; height: number; icy: boolean };
+  /** Station of a colony: its level 1..3 and what the colony lives by. */
+  port?: { level: number; kind: string };
   /** For known exits: id of the wormhole body on the other side. */
   link?: string;
   /** Overrides the orbit: place relative to the star. `own` is where the orbit would have it, `at` gives places of other bodies. */

@@ -22,7 +22,7 @@ import { Post, TUNNEL_FRAG } from './post';
 import { PRESETS, type Preset, type PresetName } from './presets';
 import { Shaders, type Kind } from './shaders';
 import { makeDust, makeShip, SHIP_KM } from './ship';
-import type { ShipId } from './ships';
+import type { ShipLook } from '../ships/look';
 import { cubeBytes, megabytes, targetBytes, Vram } from './vram';
 
 export interface CameraPose { q: Quat; /** Camera position relative to the ship, ship lengths. */ off: V3; /** Ship orientation shown on screen. */ shipQ: Quat; fov: number; /** Banking and side thrusters. */ hull?: { bank: number; left: number; right: number } }
@@ -71,7 +71,7 @@ export class SpaceRenderer {
   /** Star the current system is lit by. */
   light: Light = { dir: [0.4, 0.5, 0.7], col: [0.3, 0.32, 0.36], pos: null };
 
-  constructor(readonly canvas: HTMLCanvasElement, private pool: Pool, preset: PresetName, ship: ShipId) {
+  constructor(readonly canvas: HTMLCanvasElement, private pool: Pool, preset: PresetName, ship: ShipLook) {
     this.ship = makeShip(ship);
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: true });
     this.gl.autoClear = false; this.gl.setClearColor(0x000000, 0);
@@ -109,7 +109,7 @@ export class SpaceRenderer {
   private live(): Kind[] {
     const keep = (id: string, make: () => THREE.Object3D, core = true, screen = false): Kind => ({ id, core, screen, keep: true, make }), { down, up, final } = this.post.materials;
     return [...this.bg.live, keep('flares', () => this.here.lights), keep('glow', () => quadMesh(down)), keep('glow', () => quadMesh(up)), keep('final', () => quadMesh(final), true, true),
-      { id: 'ship', core: true, make: () => makeShip((this.coming ?? this.ship).id).group }, keep('dust', () => this.dust.lines), ...this.extra,
+      { id: 'ship', core: true, make: () => makeShip((this.coming ?? this.ship).look).group }, keep('dust', () => this.dust.lines), ...this.extra,
       keep('shield', () => this.shield.group, false), keep('tunnel', () => this.tunnelQuad, false), keep('preview', () => quadMesh(this.previewMat), false, true)];
   }
 
@@ -137,19 +137,21 @@ export class SpaceRenderer {
     this.shaders.reset(); this.lost = false; this.preparePreset(name); this.resize(this.canvas.clientWidth, this.canvas.clientHeight);
     await this.shaders.use(this.preset, progress);
   }
-  setShip(id: ShipId) {
-    if ((this.coming ?? this.ship).id === id) return;
-    this.coming?.dispose(); this.coming = this.ship.id === id ? null : makeShip(id);
+  setShip(look: ShipLook) {
+    if ((this.coming ?? this.ship).is(look)) return;
+    this.coming?.dispose(); this.coming = this.ship.is(look) ? null : makeShip(look);
   }
   private changeShip() {
     const next = this.coming; if (!next || !this.shaders.ready(next.group)) return;
     this.front.remove(this.ship.group); this.ship.dispose(); this.ship = next; this.coming = null; this.front.add(next.group);
   }
+  /** What the preview shows instead of the present ship: a purchase or paint that is being tried on. */
+  showing: ShipLook | null = null;
   /** Draws the chosen model, slowly turning, into a canvas of the menu. */
   renderPreview(out: HTMLCanvasElement, time: number) {
     const gl = this.gl, ratio = Math.min(window.devicePixelRatio || 1, 2), w = Math.round(out.clientWidth * ratio), h = Math.round(out.clientHeight * ratio), c = this.canvas;
     if (this.lost || w < 8 || h < 8 || w > c.width || h > c.height || !this.shaders.ready(this.previewOut)) return;
-    if (this.previewShip?.id !== this.ship.id) { if (this.previewShip) { this.previewScene.remove(this.previewShip.group); this.previewShip.dispose(); } this.previewShip = makeShip(this.ship.id); this.previewScene.add(this.previewShip.group); }
+    if (!this.previewShip?.is(this.showing ?? this.ship.look)) { if (this.previewShip) { this.previewScene.remove(this.previewShip.group); this.previewShip.dispose(); } this.previewShip = makeShip(this.showing ?? this.ship.look); this.previewScene.add(this.previewShip.group); }
     this.previewRT ??= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
     this.previewRT.setSize(w, h);
     const p = this.previewShip!, u = p.uniforms, a = time * 0.45, cam = this.previewCam, pix = SHARED.uPix.value;

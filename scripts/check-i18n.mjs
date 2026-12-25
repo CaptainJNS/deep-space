@@ -3,8 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 
 const dir = new URL('../src/i18n/lang/', import.meta.url);
+/** A language is its file in lang/ together with the one of the same name in colony/. */
 const load = (f) => {
-  const src = ts.createSourceFile(f, readFileSync(new URL(f, dir), 'utf8'), ts.ScriptTarget.Latest, true), out = new Map();
+  const out = new Map();
+  for (const path of [f, '../colony/' + f]) read(path, out);
+  return out;
+};
+const read = (f, out) => {
+  const src = ts.createSourceFile(f, readFileSync(new URL(f, dir), 'utf8'), ts.ScriptTarget.Latest, true);
   const visit = (n) => {
     if (ts.isPropertyAssignment(n) && (ts.isStringLiteral(n.name) || ts.isIdentifier(n.name)) && ts.isStringLiteralLike(n.initializer)) {
       if (out.has(n.name.text)) problems.push(`${f}: duplicate key ${n.name.text}`);
@@ -13,7 +19,6 @@ const load = (f) => {
     ts.forEachChild(n, visit);
   };
   visit(src);
-  return out;
 };
 const problems = [];
 const files = readdirSync(dir).filter((f) => f.endsWith('.ts')), base = load('en.ts');
