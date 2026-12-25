@@ -65,6 +65,8 @@ export interface Rules {
   warp(w: WarpState, left: number): void;
   /** The engines work under manual control. */
   thrust(dt: number, boost: boolean): void;
+  /** Distance to the nearest small thing the player may want to come up to, km: the ship slows down near it. */
+  room(): number;
 }
 
 /** The whole flight simulation. Knows nothing about rendering or sound. */
@@ -208,7 +210,7 @@ export class Sim {
         min = Math.min(min, c.d + 0.05 * c.scale);
       }
       if (this.speed < ROCK_SPEED) for (const r of this.rocks) min = Math.min(min, len(sub(r.p, me)) - r.r * 0.6);
-      this.scale = Math.max(1, min);
+      this.scale = Math.max(1, min); if (this.rules) this.scale = Math.min(this.scale, Math.max(0.25, this.rules.room()));
       return;
     }
     if (this.loc.gal >= 0) {
@@ -280,6 +282,7 @@ export class Sim {
         const free = smooth(1.15, 4, miss);
         cap = Math.min(cap, (1 + 3 * free) * (Math.max(0, c.d) + (0.004 + 0.05 * free) * B));
       }
+      if (this.rules && this.state.id === 'cruise') cap = Math.min(cap, Math.max(0.25, this.rules.room() * 1.3));
       const wreck = this.contacts.find((c) => c.body.key === 'm0'), piece = wreck && debrisNear(wreck.body, wreck.rel, this.t);
       if (piece && dot(piece.n, this.dir) < -0.2) cap = Math.min(cap, 2.2 * Math.max(0, piece.d) + 0.03 * wreck.body.radius);
       if (this.rocks.length && this.speed < ROCK_SPEED) {
@@ -402,7 +405,7 @@ export class Sim {
     const sys = this.system;
     if (!sys) return;
     for (const b of sys.bodies) {
-      if (b.type !== 'wormhole') continue;
+      if (b.type !== 'wormhole' || b.over) continue;
       const rel = mul(relKm(this.cat, this.loc, { gal: sys.gal, sys: sys.id, body: b.key, p: [0, 0, 0] }, this.t), -1);
       const L2 = dot(m, m), u = L2 > 0 ? clamp(-dot(rel, m) / L2) : 0;
       if (len(mad(rel, m, u)) < b.radius * 0.5) {
@@ -534,6 +537,7 @@ export class Sim {
           if (D < b.radius * 45) { this.cat.known.add(b.id); this.events.emit('discovered', { id: b.id }); }
           continue;
         }
+        if (b.over && !b.port) continue;
         if (b.belt ? beltDistance(b, systemKm(this.cat, this.loc, this.t)) === 0 : D < b.arrive * 1.6) visit(b.id);
       }
     } else if (this.loc.gal >= 0 && this.speed < 30 * KM_PER_LY) {

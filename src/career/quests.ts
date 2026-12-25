@@ -41,17 +41,24 @@ export class Quests {
   board(id: string): Offer[] {
     const { c } = this, at = c.colony(id); if (!at) return []; const epoch = Math.floor(c.sim.playTime / QUESTS.renew), type = c.ship.type, key = `${epoch}:${type}:${at.level}:${c.rank}:${c.s.difficulty}:${c.colonies.size}`;
     let hit = this.cache.get(id); if (!hit || hit.key !== key) { this.cache.set(id, (hit = { key, list: this.compose(at, epoch, type) })); if (this.cache.size > 12) this.cache.delete(this.cache.keys().next().value!); }
-    return hit.list.filter((o) => !c.s.taken.includes(o.key) && c.colony(o.to));
+    const fresh = (o: Offer) => !c.s.taken.includes(o.key) && !!c.colony(o.to) && !(o.target && !c.sim.cat.resolve(o.target)?.sys), out = hit.list.filter(fresh), may = this.reachable() * 0.95;
+    // There is always something to do for the ship that is here: when the last such offer has been taken, another one appears.
+    for (let k = 0; k < 40 && !out.some((o) => !o.loan && o.fuel <= may && (!o.ship || o.ship === type) && o.rank <= c.rank && o.seats <= c.seats()); k++) { const o = this.own(at, epoch, type, 100 + k); if (o && fresh(o) && o.fuel <= may) { hit.list.push(o); out.push(o); } }
+    return out;
+  }
+  /** A quest near the station for this very ship. */
+  private own(at: Colony, epoch: number, type: ShipId, i: number): Offer | null {
+    const { c } = this, x = new Rng(hash(hashStr(at.id), epoch, 53, i, SHIP_IDS.indexOf(type))), rank = i > 120 ? 0 : Math.min(c.rank, x.int(0, 2)); let kind = x.pick(BY_SHIP[type].filter((k) => (FROM_RANK[k] ?? 0) <= rank)); if (c.s.difficulty === 'none' && isFight(kind)) kind = 'patrol';
+    const o = this.make(at, kind, rank, x, 100, `${at.id}:${epoch}:${i}`); if (o) o.loan = false; return o;
   }
   private compose(at: Colony, epoch: number, type: ShipId): Offer[] {
-    const { c } = this, seed = hash(hashStr(at.id), epoch, 53), r = new Rng(seed), [lo, hi] = QUESTS.board[at.level - 1], n = r.int(lo, hi), out: Offer[] = [];
-    for (let i = 0; i < n; i++) {
+    const { c } = this, seed = hash(hashStr(at.id), epoch, 53), r = new Rng(seed), [lo, hi] = QUESTS.board[at.level - 1], n = r.int(lo, hi), out: Offer[] = []; for (let k = 0; k < 9 && !out.length; k++) { const o = this.own(at, epoch, type, k + 50); if (o) out.push(o); }
+    for (let i = 1; i < n; i++) {
       const x = new Rng(hash(seed, i, 7)); let q: Offer | null = null;
       for (let t = 0; t < 8 && !q; t++) {
-        // The first one always suits the present ship and is near.
-        const own = i === 0, ship = own || x.chance(0.4) ? type : x.pick(SHIP_IDS), any = !own && x.chance(0.18), rank = own ? Math.min(c.rank, x.int(0, 2)) : Math.max(0, Math.min(5, c.rank + (x.chance(0.16) ? 1 : -x.int(0, 2))));
+        const ship = x.chance(0.4) ? type : x.pick(SHIP_IDS), any = x.chance(0.18), rank = Math.max(0, Math.min(5, c.rank + (x.chance(0.16) ? 1 : -x.int(0, 2))));
         let kind = any ? 'passenger' as QuestKind : x.pick(BY_SHIP[ship].filter((k) => (FROM_RANK[k] ?? 0) <= rank)); if (c.s.difficulty === 'none' && isFight(kind)) kind = 'patrol';
-        q = this.make(at, kind, rank, x, own ? 100 : undefined, `${at.id}:${epoch}:${i}`);
+        q = this.make(at, kind, rank, x, undefined, `${at.id}:${epoch}:${i}`);
       }
       if (q && q.ship === type) q.loan = false;
       if (q && !out.some((o) => o.kind === q!.kind && o.to === q!.to && o.target === q!.target)) out.push(q);
@@ -82,10 +89,10 @@ export class Quests {
     const time = legs.reduce((s, d) => s + c.timeFor(d, pace, push), 0) + (WORK[kind] ?? 0), against = kind === 'destroy' && rank >= 2 && at.union && r.chance(0.35) ? r.pick(UNIONS.filter((u) => u !== at.union)) : null;
     const pay = rewardOf(rank, ship, fuel, factor * (urgent ? QUESTS.urgentPay : 1) * (dangerous ? QUESTS.dangerous.pay : 1) * (1 + risk * 0.06) * r.range(0.94, 1.06));
     const loan = !!ship && at.level === 3 && r.chance(LOAN.share);
-    return { id: 0, kind, ship, rank, urgent, seed: r.seed(), text: r.int(0, TEXTS - 1), from: at.id, to: dest.id, target: goal, pay, limit: Math.round(time * (urgent ? QUESTS.urgent : QUESTS.slack)), fuel, risk, union: at.union, against, volume, units, seats, fragile, dangerous, taken: 0, due: 0, step: 0, count: 0, spoiled: 0, bonus: 0, chain: 0, loan, key, ly: out };
+    return { id: 0, kind, ship, rank, urgent, seed: r.seed(), text: r.int(0, TEXTS - 1), from: at.id, to: dest.id, target: goal, pay, limit: Math.round(time * (urgent ? QUESTS.urgent : QUESTS.slack)), fuel, risk, union: at.union, against, volume, units, seats, fragile, dangerous, taken: 0, due: 0, step: 0, count: 0, spoiled: 0, bonus: 0, chain: 0, loan, flight: kind === 'parcel' && r.chance(0.35), key, ly: out };
   }
   /** Looks for a place for the work: a few points within reach, and the systems around them. */
-  private search(from: System, kind: QuestKind, rank: number, reach: number, r: Rng): { id: string; sys: System } | null {
+  search(from: System, kind: QuestKind, rank: number, reach: number, r: Rng): { id: string; sys: System } | null {
     const { cat } = this.c.sim, want = WANTED[kind], g0 = getGalaxy(from.gal)!;
     const suits = (y: System): Body | null => {
       if (y.star.type === 'rogue' || y.star.type === 'blackHole' || cat.recsOf(y.id).length) return null; const secret = y.bodies.find((b) => b.key === 'm0');
@@ -111,7 +118,7 @@ export class Quests {
   refusal(o: Offer | Quest): Refusal | null {
     const { c } = this; if (this.list.length >= QUESTS.most && !o.chain) return 'full'; if (o.rank > c.rank) return 'rank';
     if (o.loan && o.ship !== c.ship.type) { if (c.s.loan) return 'loan'; return this.list.some((q) => q.seats || q.volume || q.units) ? 'loan' : null; }
-    if (o.ship && o.ship !== c.ship.type) return 'ship'; if (o.seats > c.seats()) return 'seats'; if (o.volume > c.room()) return 'hold'; if (o.units > this.places()) return 'docks';
+    if (o.ship && o.ship !== c.ship.type) return 'ship'; if (o.seats > c.seats()) return 'seats'; if (o.volume > c.free()) return 'hold'; if (o.units > this.places()) return 'docks';
     return null;
   }
   /** Free places for containers outside. */
@@ -141,7 +148,7 @@ export class Quests {
   private drop(q: Quest) { const { c } = this; c.s.quests = c.s.quests.filter((x) => x !== q); c.cargo = c.cargo.filter((x) => x.quest !== q.id); c.s.things = c.s.things.filter((x) => x.quest !== q.id || x.fixed); if (this.scanning === q) { this.scanning = null; this.scan = 0; } this.warned.delete(q.id); }
   finish(q: Quest): number {
     const { c } = this, late = this.isLate(q), sum = this.worth(q); this.drop(q); c.pay(sum, 'quest'); c.s.earned += sum; c.s.done[q.kind] = (c.s.done[q.kind] ?? 0) + 1; c.trust(late ? REPUTATION.late : REPUTATION.done + REPUTATION.perRank * q.rank);
-    if (q.union) this.warm(q.union, ATTITUDE.ordinary); if (q.against) { this.warm(q.against, ATTITUDE.against); for (const u of UNIONS) if (u !== q.against && u === q.union) this.warm(u, ATTITUDE.rival - ATTITUDE.ordinary); }
+    if (q.kind === 'peace') { if (q.against) this.warm(q.against, ATTITUDE.peace); } else if (q.union) this.warm(q.union, ATTITUDE.ordinary); if (q.against && q.kind !== 'peace') { this.warm(q.against, ATTITUDE.against); for (const u of UNIONS) if (u !== q.against && u === q.union) this.warm(u, ATTITUDE.rival - ATTITUDE.ordinary); }
     if (isFight(q.kind)) c.s.done.fights = (c.s.done.fights ?? 0) + 1;
     this.onEnd.forEach((f) => f(q, 'done')); c.events.emit('quest', { quest: q, what: 'done' }); c.events.emit('ship', {}); this.next(); return sum;
   }
@@ -164,8 +171,8 @@ export class Quests {
   report(id: string): { q: Quest; sum: number }[] {
     const out: { q: Quest; sum: number }[] = [], held = (q: Quest) => q.units > 0 && this.c.cargo.filter((x) => x.quest === q.id).length < q.units;
     for (const q of [...this.list]) {
-      if (q.to !== id) continue; const brought = ['parcel', 'medicine', 'vip', 'passenger', 'cargo', 'supplies', 'peace'].includes(q.kind) || (q.kind === 'tow' && q.count > 0) || (q.kind === 'patrol' && q.step > 0) || (SCANS.includes(q.kind) && q.step > 0) || (isFight(q.kind) && q.step > 0);
-      if (!brought || (q.kind === 'cargo' && held(q)) || q.kind === 'supplies' || q.kind === 'peace') continue; out.push({ q, sum: this.finish(q) });
+      if (q.to !== id) continue; const brought = ['parcel', 'medicine', 'vip', 'passenger', 'cargo', 'peace'].includes(q.kind) || (q.kind === 'tow' && q.count > 0) || (q.kind === 'patrol' && q.step > 0) || (SCANS.includes(q.kind) && q.step > 0) || (isFight(q.kind) && q.step > 0);
+      if (!brought || (q.kind === 'cargo' && held(q))) continue; out.push({ q, sum: this.finish(q) });
     }
     return out;
   }

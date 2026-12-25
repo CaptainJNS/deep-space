@@ -1,4 +1,6 @@
 import { clamp, dist, smooth, type V3 } from '../core/math';
+import { seek } from '../career/ear';
+import { Catalog } from '../universe/catalog';
 import { buildMesh } from '../bodies/megamesh';
 import { hash, Rng } from '../core/rng';
 import { megaModel } from '../universe/mega';
@@ -23,7 +25,10 @@ export function starColor(t: number): V3 {
   return [lin(r), lin(g), lin(b)];
 }
 
+/** Systems looked at by the antenna: the same ones are asked for again and again. */
+let ear: Catalog | null = null;
 const jobs: { [K in Job['kind']]: (j: Extract<Job, { kind: K }>) => Result[K] } = {
+  signals({ kind: _kind, ...q }) { return { list: seek((ear ??= new Catalog()), q) }; },
   planet({ params, size }) {
     const f = makeTerrain(params), faces: Uint16Array[] = [];
     for (let k = 0; k < 6; k++) {

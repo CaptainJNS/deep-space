@@ -9,7 +9,7 @@ import { KM_PER_LY } from '../space/units';
 import type { ShipLook } from '../ships/look';
 import type { Body, System } from '../universe/types';
 import { diskAt } from '../universe/shapes';
-import { DARE, DOCK, DOCKING, FUEL, HARM, LOAN, MONEY, REPUTATION, SHIPS, type Good, type Union } from './balance';
+import { COMBAT, DARE, DOCK, DOCKING, FUEL, HARM, LOAN, MONEY, REPUTATION, SHIPS, type Good, type Union } from './balance';
 import { HOME, isPort, portBody, portId, startColonies, sysOf, wayTo, type Colony } from './colony';
 import { billOf, discountOf, earn, fuelPrice, rankOf, repairPrice } from './economy';
 import { drag, loadOf, recover, rockHarm, spentPart, stackVolume, strike, traits, warpFuelKm, type Ship, type Stack, type Traits } from './ships';
@@ -38,6 +38,8 @@ export class Career implements Rules {
   readonly events = new Emitter<CareerEvents>();
   s: State = freshState();
   colonies = startColonies();
+  /** Somebody is shooting at the ship. */
+  fighting = false;
   /** Seconds without a hit; seconds in the danger zone of a star or a disk. */
   calm = 99; danger = 0;
   /** Closeness to a star or a disk, 0..1. */
@@ -56,8 +58,8 @@ export class Career implements Rules {
     sim.events.on('bump', ({ strength }) => { if (sim.rules === this) this.hurt(rockHarm(strength), 'rock'); });
   }
   /** Turns the rules on for this simulation and lays the stations over the world. */
-  install() { this.sim.rules = this; this.sim.cat.ports = (y) => this.stationOf(y); }
-  remove() { if (this.sim.rules === this) this.sim.rules = null; this.sim.cat.ports = null; }
+  install() { this.sim.rules = this; this.sim.cat.over = (y) => this.layer(y); }
+  remove() { if (this.sim.rules === this) this.sim.rules = null; this.sim.cat.over = null; this.sim.cat.opened.clear(); }
 
   // ---- Save ----
   reset() { this.s = freshState(); this.again(); }
@@ -75,6 +77,11 @@ export class Career implements Rules {
   living(): Colony[] { return [...this.colonies.values()].filter((c) => !c.gone); }
   /** Call after any change of a colony: only those that differ from the start go into the save. */
   touch(c: Colony) { this.colonies.set(c.id, c); const i = this.s.colonies.findIndex((x) => x.id === c.id); if (i < 0) this.s.colonies.push(c); else this.s.colonies[i] = c; this.stations.delete(c.id); this.sim.cat.system(c.id); this.events.emit('changed', {}); }
+  /** The mouth of a wormhole held open by the ship. */
+  mouth: { sys: string; body: Body } | null = null;
+  private layer(y: System): readonly Body[] {
+    const p = this.stationOf(y), m = this.mouth?.sys === y.id ? this.mouth.body : null; return p ? (m ? [p, m] : [p]) : m ? [m] : [];
+  }
   private stationOf(y: System): Body | null {
     const c = this.colonies.get(y.id); if (!c || c.gone) return null;
     // The same object while nothing changes: pictures and orbits hold on to it.
@@ -84,6 +91,8 @@ export class Career implements Rules {
   }
   /** Colonies hostile to the player do not let the ship in. */
   hostile(u: Union | null) { return !!u && this.s.attitude[u] < -30; }
+  /** A messenger of peace is let in everywhere, and so is a ship that comes back to its owner. */
+  welcome(c: Colony) { return !this.hostile(c.union) || this.s.loan?.home === c.id || this.s.quests.some((q) => q.kind === 'peace' && q.to === c.id); }
   /** Nearest station that takes the ship in. */
   haven(from = this.sim.loc, want: (c: Colony) => boolean = () => true): Colony {
     let best: Colony | null = null, least = Infinity;
@@ -95,7 +104,7 @@ export class Career implements Rules {
     const y = this.sim.system, body = y?.byKey.get('p0'), c = this.colony(y?.id); if (!body || !c) return null;
     const x = this.sim.contacts.find((k) => k.body === body); return x ? { c, body, d: Math.max(0, x.d) } : null;
   }
-  get canDock() { const x = this.station(); return !!x && x.d < DOCK.range && !this.hostile(x.c.union) && (this.sim.state.id === 'cruise' || this.sim.state.id === 'orbit'); }
+  get canDock() { const x = this.station(); return !!x && x.d < DOCK.range && this.welcome(x.c) && !this.fighting && (this.sim.state.id === 'cruise' || this.sim.state.id === 'orbit'); }
 
   // ---- The ship ----
   get ship(): Ship { const { s } = this; return s.loan?.ship.id === s.active ? s.loan.ship : s.ships.find((x) => x.id === s.active) ?? s.ships[0]; }
@@ -108,14 +117,14 @@ export class Career implements Rules {
   freight() { return this.s.quests.filter((q) => q.step === 0 || q.kind === 'colonists').reduce((v, q) => v + (this.aboard(q) ? q.volume : 0), 0); }
   aboard(q: Quest) { return q.volume > 0 && q.count < 90 && !['survey', 'worlds', 'minerals', 'mega'].includes(q.kind); }
   volume(ship = this.ship) { return stackVolume(ship.hold) + (ship === this.ship ? this.freight() : 0); }
-  room() { return this.traits.hold - this.volume(); }
+  free() { return this.traits.hold - this.volume(); }
   taken() { return this.s.quests.reduce((n, q) => n + q.seats, 0) + this.rescued; }
   /** Capsules with people picked up on the way. */
   rescued = 0;
   seats() { return this.traits.seats - this.taken(); }
   /** Puts goods into the hold. Never more than fits; returns how many lots went in. */
   stow(x: Stack, volumeOf: (g: Good) => number): number {
-    const v = volumeOf(x.good), n = v ? Math.min(x.n, Math.floor((this.room() + 1e-6) / v)) : x.n; if (n <= 0) return 0;
+    const v = volumeOf(x.good), n = v ? Math.min(x.n, Math.floor((this.free() + 1e-6) / v)) : x.n; if (n <= 0) return 0;
     const same = this.ship.hold.find((y) => y.good === x.good && y.from === x.from && y.loot === x.loot);
     if (same) { same.cost = (same.cost * same.n + x.cost * n) / (same.n + n); same.n += n; } else this.ship.hold.push({ ...x, n }); this.events.emit('ship', {}); return n;
   }
@@ -129,20 +138,23 @@ export class Career implements Rules {
   cost(km: number) { return warpFuelKm(km) * this.thirst; }
   /** Fuel for a warp to an object from here, and what is needed from there to the nearest station with fuel. */
   forecast(id: string): { need: number; left: number; further: number; enough: boolean } | null {
-    const o = this.sim.cat.lookup(id); if (!o) return null; const need = this.free() ? 0 : this.cost(len(this.sim.relTo(o))), at = this.sim.cat.locOf(o), left = this.ship.fuel - need;
+    const o = this.sim.cat.lookup(id); if (!o) return null; const need = this.daring ? 0 : this.cost(len(this.sim.relTo(o))), at = this.sim.cat.locOf(o), left = this.ship.fuel - need;
     const port = isPort(id) ? null : this.haven(at), further = port ? this.cost(wayTo(this.sim.cat, at, this.sim.t, port.id) * KM_PER_LY) : 0; return { need, left, further, enough: left >= further };
   }
-  private free() { return this.daring; }
   mayWarp(target: string, km: number) {
-    if (this.free() || this.ship.fuel >= this.cost(km) - 1e-6) return true;
+    if (this.fighting && this.calm < COMBAT.away) { this.events.emit('note', { key: 'col.no.warpFight', cue: 'error' }); return false; }
+    if (this.daring || this.ship.fuel >= this.cost(km) - 1e-6) return true;
     this.events.emit('noFuel', { target, need: this.cost(km) }); return false;
   }
   warp(w: WarpState, left: number) {
-    if (w.price < 0) { w.price = this.free() ? 0 : this.cost(w.start); this.fast = this.daring; if (this.daring) { this.daring = false; this.events.emit('dare', { target: w.target }); } }
+    if (w.price < 0) { w.price = this.daring ? 0 : this.cost(w.start); this.fast = this.daring; if (this.daring) { this.daring = false; this.events.emit('dare', { target: w.target }); } }
     const want = w.price * (left <= 0 ? 1 : spentPart(w.start, left, w.progress)); if (want > w.paid) { this.burn(want - w.paid); w.paid = want; }
     if (left <= 0) this.fast = false;
   }
   thrust(dt: number, boost: boolean) { this.burn((FUEL.thrust / 60) * this.traits.thrust * (1 + DOCKING.fuel * this.load) * (boost ? FUEL.boost : 1) * dt); }
+  /** Distances reported by the modules that put things into the world. */
+  readonly rooms: (() => number)[] = [];
+  room() { let d = Infinity; for (const f of this.rooms) d = Math.min(d, f()); return d; }
   burn(n: number) {
     const x = this.ship, t = this.traits; x.fuel = Math.max(0, x.fuel - n); const part = x.fuel <= 0 ? 0 : x.fuel < t.tank * 0.15 ? 0.5 : 1;
     if (part < this.wasFuel) this.events.emit('fuel', { state: part ? 'low' : 'empty' }); this.wasFuel = part;
@@ -155,6 +167,7 @@ export class Career implements Rules {
     this.events.emit('hit', { from, shield: h.shield, hull: h.hull });
     if (this.wasUp && x.shield <= 0) { this.wasUp = false; this.events.emit('shield', { on: false }); }
     const part = x.hull / t.hull, level = part < HARM.alarm ? 0 : part < HARM.smoke ? 0.5 : 1; if (level < this.wasHull && x.hull > 0) this.events.emit('hull', { state: level ? 'smoke' : 'alarm' }); this.wasHull = level;
+    for (const f of this.onHurt) f(amount, from, h.hull);
   }
   /** Every step of the flight. */
   step(dt: number) {
@@ -173,6 +186,8 @@ export class Career implements Rules {
   }
   /** Things that are looked at once a second. */
   readonly tends: (() => void)[] = [];
+  /** Told about every blow, after it has landed. */
+  readonly onHurt: ((amount: number, from: Blow, hull: number) => void)[] = [];
   private tend() { const now = this.sim.playTime; if (this.s.things.some((x) => x.until && x.until < now)) this.s.things = this.s.things.filter((x) => !x.until || x.until >= now); for (const f of this.tends) f(); }
 
   // ---- Rescue ----
