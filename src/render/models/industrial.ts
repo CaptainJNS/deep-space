@@ -3,7 +3,7 @@ import { Kit, nav, STEEL, GLASS, ENGINE, WARM, STROBE, type ShipModel, type Mat,
 
 /** A tug that has seen a lot: beams, tanks and pipes in the open. */
 export function industrial(): ShipModel {
-  const k = new Kit(), RUST: Mat = { c: [0.52, 0.30, 0.10], metal: 0.25, rough: 0.7, wear: 1 }, HULL: Mat = { c: [0.30, 0.31, 0.30], metal: 0.4, rough: 0.65, wear: 0.9 }, IRON: Mat = { c: [0.17, 0.165, 0.16], metal: 0.7, rough: 0.6, wear: 0.6 }, TANK: Mat = { c: [0.46, 0.46, 0.43], metal: 0.35, rough: 0.6, wear: 0.8 }, BLACK: Mat = { c: [0.04, 0.04, 0.042], metal: 0.4, rough: 0.75, wear: 0.4 };
+  const k = new Kit(), RUST: Mat = { c: [0.52, 0.30, 0.10], metal: 0.25, rough: 0.7, wear: 1, paint: 2 }, HULL: Mat = { c: [0.30, 0.31, 0.30], metal: 0.4, rough: 0.65, wear: 0.9, paint: 1 }, IRON: Mat = { c: [0.17, 0.165, 0.16], metal: 0.7, rough: 0.6, wear: 0.6 }, TANK: Mat = { c: [0.46, 0.46, 0.43], metal: 0.35, rough: 0.6, wear: 0.8, paint: 1 }, BLACK: Mat = { c: [0.04, 0.04, 0.042], metal: 0.4, rough: 0.75, wear: 0.4 };
   // Backbone
   k.both((s) => { k.box(0.024, 0.036, 0.70, [s * 0.048, 0, -0.02], IRON, 0.003); }); for (let i = 0; i < 9; i++) k.box(0.10, 0.018, 0.012, [0, 0, -0.34 + i * 0.075], IRON);
   // Off-centre bridge with a stepped front
@@ -32,5 +32,8 @@ export function industrial(): ShipModel {
   // Mast, lamps
   k.strut([0.045, 0.12, -0.35], [0.045, 0.215, -0.34], 0.003, STEEL); k.strut([0.02, 0.19, -0.342], [0.07, 0.19, -0.342], 0.0018, STEEL); k.dish(0.022, [0.058, 0.142, -0.35], [-1.3, 0.2], TANK); k.strut([-0.02, 0.09, -0.33], [-0.05, 0.17, -0.31], 0.0014, STEEL);
   k.ball(0.005, [0.045, 0.218, -0.34], STROBE); k.box(0.02, 0.008, 0.006, [-0.02, 0.03, -0.489], WARM); k.box(0.02, 0.008, 0.006, [0.045, 0.03, -0.489], WARM); nav(k, 0.312, 0.03, 0.16, 0.0055);
-  return k.done(eng, [[0.315, 0.004, 0.20], [0.082, 0.045, -0.40]]);
+  return k.done(eng, [[0.315, 0.004, 0.20], [0.082, 0.045, -0.40]], {
+    docks: [[0, 0.242, 0], [0, -0.202, 0], [0.286, 0, -0.132], [-0.286, 0, -0.132]], beam: [-0.012, -0.074, -0.380],
+    spots: [{ at: [-0.030, 0.091, -0.390], out: [0, 1, 0], size: 0.034 }, { at: [-0.006, 0.072, 0.045], out: [0, 1, 0], size: 0.034 }, { at: [0.104, 0.043, 0.232], out: [1, 0.25, 0], size: 0.030 }, { at: [-0.104, 0.043, 0.232], out: [-1, 0.25, 0], size: 0.030 }],
+  }, { top: [0.285, 0.039, 0.196, 0.026, 2.0], side: [0.065, 0.030, -0.385, 0.030] });
 }
