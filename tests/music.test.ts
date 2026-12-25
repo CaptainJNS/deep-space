@@ -43,7 +43,7 @@ describe('themes', () => {
       expect(t.gain, name).toBeGreaterThan(0);
       used.add(t.lead); if (t.arp) used.add(t.arp); if (t.pads.choir) used.add('choir'); if (t.rhythms.some((r) => r.drums)) used.add('percussion');
     }
-    for (const i of ['piano', 'choir', 'glass', 'cello', 'percussion', 'bell', 'horn', 'organ', 'violin', 'pulse', 'hollow']) expect(used).toContain(i);
+    for (const i of ['piano', 'choir', 'glass', 'cello', 'percussion', 'bell', 'horn', 'organ', 'violin', 'pulse', 'hollow', 'grit']) expect(used).toContain(i);
   });
   it('tell the megastructures apart although they share the melody', () => {
     const all = (['dyson', 'swarm', 'ringworld', 'engine', 'station', 'gate'] as Kind[]).map((k) => THEMES[k][0]);
@@ -89,7 +89,7 @@ describe('themes', () => {
     }
   });
   it('stay below A5 when they are played, together with everything the flight adds', () => {
-    for (const { k, i, name } of every) for (const flight of [{}, { warp: 1, speed: 1 }, { danger: 0.8, disk: 1 }, { wormhole: 1 }]) {
+    for (const { k, i, name } of every) for (const flight of [{}, { warp: 1, speed: 1 }, { danger: 0.8, disk: 1 }, { wormhole: 1 }, ...(['life', 'exoplanets', 'minerals'] as const).map((voice) => ({ signal: { level: 1, pan: 0, voice } }))]) {
       const { c, ev } = make(i + 5), s = near(k, { seed: seedFor(k, i), second: 'cluster', secondSeed: 9, share: 0.8, ...flight }); c.rehearse(s, 1, i);
       for (let t = 0; t < 75; t += 0.1) c.update(t, s);
       const bars = new Map<number, number>();
@@ -149,6 +149,8 @@ describe('response to objects', () => {
       expect(c.info.kind).toBe('void');
       ev.length = 0;
       for (let t = 30; t < 45; t += 0.06) c.update(t, near(k, { seed }));
+      // A fight does not wait: its first stroke comes at once.
+      const stroke = ev.find((e) => e.what === 'strike'); expect(!!stroke, name).toBe(!!THEMES[k][i].fight); if (stroke) expect(stroke.at - 30, name).toBeLessThan(1.6);
       const first = ev.find((e) => e.at > 32 && e.part === 'lead' && e.what === THEMES[k][i].lead);
       expect(first, name).toBeDefined(); expect(first!.at - 30, name).toBeLessThan(9);
     }
