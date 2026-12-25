@@ -36,8 +36,8 @@ export class ColonyMode {
     e.on('noFuel', ({ need }) => { g.autopilot.stop(); g.ui.toast(t('col.noFuel', { need: num(need), have: num(career.ship.fuel) }), { ms: 8000, small: t('col.noFuelHint'), important: true }); this.cue('error'); });
     e.on('fuel', ({ state }) => { g.ui.toast(t(state === 'low' ? 'col.fuelLow' : 'col.fuelEmpty'), { ms: 9000, small: t('col.fuelHint'), important: true }); this.cue('lowFuel'); });
     e.on('hit', ({ from, shield, hull }) => {
-      const k = clamp((shield + hull) / 25), s = sim.director.shield; if (from === 'heat') return;
-      if (shield > 0) { s.level = Math.max(s.level, 0.8); s.heat = Math.min(1, s.heat + 0.2 + 0.5 * k); } if (hull > 0) this.cue('hullHit', 0.3 + 0.7 * k); else this.cue('shieldHit', 0.3 + 0.7 * k); g.shake(0.15 + 0.6 * k);
+      const k = clamp((shield + hull) / 25), s = sim.director.spark; if (from === 'heat' || from === 'wave') return;
+      if (shield > 0) { s.k = Math.min(1, s.k + 0.3 + 0.6 * k); s.from = from === 'weapon' ? x.fight.struck : g.sim.fwd; } if (hull > 0) this.cue('hullHit', 0.3 + 0.7 * k); else this.cue('shieldHit', 0.3 + 0.7 * k); g.shake(0.15 + 0.6 * k);
     });
     e.on('shield', ({ on }) => { if (!on) { g.ui.toast(t('col.shieldDown'), { ms: 5000 }); this.cue('shieldsDown'); } });
     e.on('hull', ({ state }) => { g.ui.toast(t(state === 'smoke' ? 'col.smoke' : 'col.alarm'), { ms: 7000, important: true }); this.cue(state === 'smoke' ? 'notice' : 'alarm'); });

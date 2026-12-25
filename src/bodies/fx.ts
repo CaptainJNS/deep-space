@@ -76,16 +76,20 @@ export function makeEjecta(count: number, seed: number) {
 }
 
 // ---- Shields of the ship. Units: ship lengths ----
-export const SHIELD_SIZE = [0.60, 0.40, 0.74] as const;
+/** Every ship has a shell of its own: half sizes, how boxy it is (1 is round) and how much it narrows to the nose, and its colour. */
+export const SHELLS: Record<string, { size: readonly [number, number, number]; form: readonly [number, number]; tint: readonly [number, number, number] }> = {
+  explorer: { size: [0.60, 0.40, 0.74], form: [1, 0], tint: [0.16, 0.46, 1.0] }, streamlined: { size: [0.70, 0.26, 0.76], form: [1, 0.42], tint: [0.08, 0.78, 0.74] },
+  industrial: { size: [0.60, 0.40, 0.74], form: [0.66, 0], tint: [1.0, 0.56, 0.14] }, fighter: { size: [0.68, 0.27, 0.76], form: [0.84, 0.58], tint: [0.60, 0.24, 1.0] },
+};
 const SHIELD = COMMON + /* glsl */ `
-uniform float uLevel, uHeat, uGlare, uBack; uniform vec3 uFrom; varying vec3 vL, vN, vW;
+uniform float uLevel, uHeat, uGlare, uBack, uHit; uniform vec3 uFrom, uTint; varying vec3 vL, vN, vW;
 void main() {
   vec3 n = normalize(vN), v = normalize(-vW), l = normalize(vL); float nv = abs(dot(n, v)), rim = pow(1.0 - nv, 2.6);
   float up = smoothstep(0.0, 1.0, uLevel * 1.35 - 0.35 * (0.5 + 0.5 * l.z)); if (up <= 0.0) discard;
   // Cells of the field, seen only while it works hard or rises.
   float s0 = 0.0, K = 21.0; s0 += cos(K * dot(l, vec3(0.0, 0.5257, 0.8507))) + cos(K * dot(l, vec3(0.0, -0.5257, 0.8507))) + cos(K * dot(l, vec3(0.5257, 0.8507, 0.0))) + cos(K * dot(l, vec3(-0.5257, 0.8507, 0.0))) + cos(K * dot(l, vec3(0.8507, 0.0, 0.5257))) + cos(K * dot(l, vec3(0.8507, 0.0, -0.5257)));
   float net = smoothstep(0.55, 0.05, abs(s0 + 0.6)) * (0.05 + 0.45 * uHeat + 1.8 * uLevel * (1.0 - uLevel));
-  vec3 col = vec3(0.16, 0.46, 1.0) * (rim * 0.42 + 0.008 + net * 0.16) * up;
+  vec3 col = uTint * (rim * 0.42 + 0.008 + net * 0.16) * up;
   float a = up * (0.02 + 0.05 * rim + 0.60 * uGlare * (0.6 + 0.4 * nv));
   if (uHeat > 0.004) {
     // Plasma spreads from the side of the star and runs off behind.
@@ -93,22 +97,28 @@ void main() {
     float f = nz(e * 6.5 + w.yzw * 0.35 + uFrom * (ang * 3.0 - uTime * 4.6)).x, f2 = nz(e * 17.0 + w.yzw * 0.8 + uFrom * (ang * 7.0 - uTime * 9.5)).x;
     float flow = pow(sat(0.52 + 0.55 * f + 0.35 * f2 + 0.25 * w.x), 3.0), hit = exp(-ang * ang * 1.1), tail = smoothstep(3.1, 1.2, ang);
     float ring = 0.0; for (int i = 0; i < 3; i++) { float k = fract(uTime * 0.55 + float(i) * 0.333); ring += exp(-pow((ang - k * 3.0) * 11.0, 2.0)) * (1.0 - k); }
-    float spark = step(0.988 - 0.022 * uHeat, hash13(floor(vec3(e * 26.0 + ang * 9.0 - uTime * 7.0)))) * sat(f2 + 0.6);
+    float spark = step(0.988 - 0.022 * uHeat, hash13(floor(vec3(e * 26.0 + ang * 9.0 - uTime * 7.0)))) * sat(f2 + 0.6) * (1.0 - uHit);
     vec3 fire = mix(vec3(1.0, 0.28, 0.07), vec3(0.72, 0.86, 1.25), sat(hit * 1.2 + f * 0.35));
+    // A shot lights only the side it came from, in the colour of the field.
+    fire = mix(fire, mix(uTint * 1.5, vec3(1.0), 0.35 * hit), uHit); tail *= mix(1.0, 0.13 * exp(-ang * ang * 2.2) + 0.012, uHit);
     col += (fire * (flow * (0.7 + 2.6 * hit) + ring * 0.7) + vec3(1.0, 0.9, 0.75) * spark * 3.5) * tail * uHeat * (0.40 + 0.70 * rim + 0.45 * hit) * 2.4; a = max(a, sat(flow * uHeat * tail * 0.35));
   }
   gl_FragColor = vec4(col * mix(1.0, 0.55, uBack), sat(a) * mix(1.0, 0.0, uBack));
 }`;
 export function makeShield() {
-  const u = { uLevel: { value: 0 }, uHeat: { value: 0 }, uGlare: { value: 0 }, uFrom: { value: new THREE.Vector3(0, 0, -1) } }, geo = new THREE.SphereGeometry(1, 72, 48), group = new THREE.Group();
+  const u = { uLevel: { value: 0 }, uHeat: { value: 0 }, uGlare: { value: 0 }, uFrom: { value: new THREE.Vector3(0, 0, -1) }, uHit: { value: 0 }, uTint: { value: new THREE.Vector3(0.16, 0.46, 1) }, uSize: { value: new THREE.Vector3(...SHELLS.explorer.size) }, uForm: { value: new THREE.Vector2(1, 0) } }, geo = new THREE.SphereGeometry(1, 72, 48), group = new THREE.Group();
   for (const back of [1, 0]) {
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...SHARED, ...u, uBack: { value: back } }, fragmentShader: SHIELD, side: back ? THREE.BackSide : THREE.FrontSide,
-      vertexShader: 'varying vec3 vL, vN, vW; void main() { vL = position; vN = normalize(mat3(modelMatrix) * (normal / vec3(' + SHIELD_SIZE.map((x) => x.toFixed(2)).join(',') + ') / vec3(' + SHIELD_SIZE.map((x) => x.toFixed(2)).join(',') + '))); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      vertexShader: /* glsl */ `varying vec3 vL, vN, vW; uniform vec3 uSize; uniform vec2 uForm;
+        void main() { vL = position; vec3 a = abs(position), p = sign(position) * pow(a, vec3(uForm.x)); p.x *= 1.0 - uForm.y * smoothstep(0.7, -1.0, position.z);
+          vN = normalize(mat3(modelMatrix) * (sign(position) * pow(a, vec3(2.0 - uForm.x)) / uSize)); vec4 w = modelMatrix * vec4(p * uSize, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, premultipliedAlpha: true,
     });
-    const m = new THREE.Mesh(geo, mat); m.scale.set(...SHIELD_SIZE); m.frustumCulled = false; m.renderOrder = back ? 4 : 12; group.add(m);
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = back ? 4 : 12; group.add(m);
   }
   group.visible = false;
-  return { group, uniforms: u };
+  /** Puts the shell around another ship. */
+  const fit = (ship: string) => { const x = SHELLS[ship] ?? SHELLS.explorer; u.uSize.value.set(...x.size); u.uForm.value.set(...x.form); u.uTint.value.set(...x.tint); };
+  return { group, uniforms: u, fit };
 }

@@ -28,7 +28,9 @@ export class Director {
   /** An event that has given signs but has not started. */
   pending: EventRec | null = null;
   /** Shields of the ship: how high they are, how hard the wave strikes them, how much light they hold back. */
-  shield = { level: 0, heat: 0, glare: 0 }; private up = false;
+  shield = { level: 0, heat: 0, glare: 0 };
+  /** Light of a shot or a stone on the shield, and the side it came from. It is only seen: the heat above does harm in Colonization. */
+  spark = { k: 0, from: [0, 0, -1] as V3 }; private up = false;
   /** Distances the computer keeps from bodies about to collide, km. */
   private zones: { key: string; r: number }[] = [];
   private sys = ''; private here = 0; private held = 0; private retry = 0;
@@ -40,7 +42,7 @@ export class Director {
   /** After a new game or a loaded one. */
   reset(due?: number) {
     const now = this.sim.playTime;
-    this.pending = null; this.zones = []; this.shield = { level: 0, heat: 0, glare: 0 }; this.up = false; this.here = 0; this.retry = 0;
+    this.pending = null; this.zones = []; this.shield = { level: 0, heat: 0, glare: 0 }; this.spark.k = 0; this.up = false; this.here = 0; this.retry = 0;
     this.due = due === undefined && now < 60 && !this.sim.cat.events.length ? this.first() : due === undefined || due > now + GAP[1] * 60 ? now + this.wait() : due;
   }
 

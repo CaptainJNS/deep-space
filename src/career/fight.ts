@@ -23,7 +23,8 @@ export type FightEvent = 'laser' | 'missile' | 'torpedo' | 'lock' | 'enemyShot' 
 
 /** Skirmishes in open space around the ship. Knows nothing about pictures and sound: it only keeps the units, shots and flashes. */
 export class Fight {
-  units: Unit[] = []; shots: Shot[] = []; flashes: Flash[] = []; side: Foe = 'pirates'; quest: Quest | null = null;
+  /** Direction the last shot at the player came from. */
+  struck: V3 = [0, 0, -1]; units: Unit[] = []; shots: Shot[] = []; flashes: Flash[] = []; side: Foe = 'pirates'; quest: Quest | null = null;
   on = false; /** Waves still to come. */ waves = 0; wave = 0; /** Of the station or the convoy, 0..1. */ guarded = 1;
   lock: number | null = null; weapon: Weapon = 'laser'; energy = 1; aiming = 0; most: number = COMBAT.most;
   /** Installed by the game. */
@@ -147,7 +148,7 @@ export class Fight {
       if (s.kind !== 'bolt') { const W = COMBAT.weapons[s.kind], rel = prey ? sub(prey.p, s.p) : null; if (rel) { const w = norm(sub(s.v, V)), want = norm(add(rel, mul(sub(prey!.v, V), len(rel) / W.speed * 0.7))), a = angleBetween(w, want), k = Math.min(1, (W.turn * dt) / Math.max(a, 1e-6)); s.v = add(V, mul(norm(mad(w, sub(want, w), k)), Math.min(W.speed * 1.6, len(sub(s.v, V)) + W.speed * dt))); } s.trail.unshift([...s.p]); if (s.trail.length > 14) s.trail.pop(); s.trail = s.trail.map((x) => sub(x, mul(V, dt))); }
       const step = mul(sub(s.v, V), dt), before = s.p; s.p = add(s.p, step); const L2 = dot(step, step), hits = (c: V3, r: number, move: V3 = [0, 0, 0]) => { const e = sub(before, c), st = sub(step, move), l2 = dot(st, st), u = l2 ? clamp(-dot(e, st) / l2) : 0; return len(mad(e, st, u)) < r; };
       if (s.by === 'player' || s.by === 'civil') { const u = this.foes.find((x) => hits(x.p, Math.max(x.size * 0.7, s.kind === 'bolt' ? 0.08 : 0.12))); if (u) { this.strike(u, s.harm, s.by === 'player'); if (s.kind !== 'bolt') { this.flashes.push({ kind: 'burst', side: 'player', p: [...u.p], r: s.kind === 'torpedo' ? 0.9 : 0.35, age: 0, seed: this.n++ }); this.onEvent('explosion', len(u.p)); if (s.kind === 'torpedo') for (const o of this.foes) if (o !== u && len(sub(o.p, u.p)) < 0.8) this.strike(o, s.harm * 0.4, true); } continue; } }
-      else { if (hits([0, 0, 0], 0.045)) { this.c.hurt(s.harm, 'weapon'); this.flashes.push({ kind: 'burst', side: s.by, p: mul(norm(before), 0.04), r: 0.05, age: 0.3, seed: this.n++ }); if (!this.on) return; continue; } const ally = this.units.find((x) => x.side === 'civil' && hits(x.p, x.size * 0.6)); if (ally) { this.strike(ally, s.harm * 0.55, false); continue; } }
+      else { if (hits([0, 0, 0], 0.045)) { this.struck = norm(before); this.c.hurt(s.harm, 'weapon'); this.flashes.push({ kind: 'burst', side: s.by, p: mul(norm(before), 0.04), r: 0.05, age: 0.3, seed: this.n++ }); if (!this.on) return; continue; } const ally = this.units.find((x) => x.side === 'civil' && hits(x.p, x.size * 0.6)); if (ally) { this.strike(ally, s.harm * 0.55, false); continue; } }
       if (s.age < s.life && L2 >= 0) left.push(s);
     }
     this.shots = left;
