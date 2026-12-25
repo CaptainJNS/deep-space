@@ -6,6 +6,9 @@ import { DSO_CELL, LAYERS } from '../universe/stars';
 /** Version of the container and of the record layout. 2 added events; codes of version 1 still load. */
 export const FORMAT = 2;
 export const PREFIX = `DS${FORMAT}-`;
+/** Saves of Colonization: the same record with one more section. Version 1 of the game refuses them and says why. */
+export const CAREER_FORMAT = 3, CAREER_PREFIX = `DS${CAREER_FORMAT}-`;
+const MAX_CAREER = 1_000_000;
 export const MAX_CODE_CHARS = 3_000_000;
 export const MAX_RAW_BYTES = 6_000_000;
 const MAX_LIST = 200_000;
@@ -26,8 +29,10 @@ export interface SaveData {
   links: [string, string][];
   /** What has happened around the player, and the play time at which something may happen again. */
   events?: EventRec[]; due?: number;
+  /** Colonization: its state as JSON. Exploration has none. */
+  career?: string;
 }
-export type CodeError = 'empty' | 'prefix' | 'version' | 'chars' | 'tooLarge' | 'checksum' | 'corrupt' | 'world';
+export type CodeError = 'empty' | 'prefix' | 'version' | 'chars' | 'tooLarge' | 'checksum' | 'corrupt' | 'world' | 'mode';
 export class SaveError extends Error {
   constructor(readonly code: CodeError) { super(code); }
 }
@@ -72,6 +77,7 @@ class Reader {
     return s;
   }
   v3(): V3 { return [this.f64(), this.f64(), this.f64()]; }
+  text(): string { const k = this.uint(); if (k > MAX_CAREER) throw new SaveError('corrupt'); this.need(k); const s = new TextDecoder().decode(this.b.subarray(this.n, this.n + k)); this.n += k; return s; }
   list(max = MAX_LIST) { const k = this.uint(); if (k > max || k > this.b.length) throw new SaveError('corrupt'); return k; }
   sub(k: number) { this.need(k); const r = new Reader(this.b.subarray(this.n, this.n + k)); this.n += k; return r; }
   get left() { return this.b.length - this.n; }
@@ -150,7 +156,7 @@ function readId(r: Reader, ctx: IdContext): string {
 }
 
 // ---- Record: tagged sections. Unknown tags are skipped, so later versions can add fields ----
-const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8, view = 9, events = 10, clock = 11 }
+const enum S { head = 1, place = 2, orbit = 3, target = 4, route = 5, visited = 6, journal = 7, links = 8, view = 9, events = 10, clock = 11, career = 12 }
 
 export function encodeRecord(d: SaveData): Uint8Array {
   const out = new Writer();
@@ -159,7 +165,7 @@ export function encodeRecord(d: SaveData): Uint8Array {
     const b = w.done(); out.uint(tag); out.uint(b.length);
     for (const x of b) out.u8(x);
   };
-  out.u8(FORMAT); out.u8(d.kind === 'full' ? 1 : 2);
+  out.u8(d.career ? CAREER_FORMAT : FORMAT); out.u8(d.kind === 'full' ? 1 : 2);
   section(S.head, (w) => { w.uint(d.seed); w.uint(d.generator); w.uint(d.date / 1000); w.f64(d.worldTime); w.uint(d.playTime); });
   section(S.place, (w) => {
     w.int(d.loc.gal); w.str(d.loc.sys ?? ''); w.str(d.loc.body ?? ''); w.v3(d.loc.p); d.q.forEach((x) => w.f32(x)); w.f64(d.speed); w.u8(Math.round(d.limit * 200));
@@ -187,6 +193,7 @@ export function encodeRecord(d: SaveData): Uint8Array {
       }
     });
     if (d.due !== undefined) section(S.clock, (w) => w.uint(d.due!));
+    if (d.career) section(S.career, (w) => { const b = new TextEncoder().encode(d.career); w.uint(b.length); for (const x of b) w.u8(x); });
   }
   return out.done();
 }
@@ -194,7 +201,7 @@ export function encodeRecord(d: SaveData): Uint8Array {
 export function decodeRecord(b: Uint8Array): SaveData {
   const r = new Reader(b);
   const format = r.u8();
-  if (format > FORMAT || format < 1) throw new SaveError('version');
+  if (format > CAREER_FORMAT || format < 1) throw new SaveError('version');
   // Records of format 1 have the same sections, only without events.
   const kind = r.u8();
   if (kind !== 1 && kind !== 2) throw new SaveError('corrupt');
@@ -240,6 +247,7 @@ export function decodeRecord(b: Uint8Array): SaveData {
         break;
       }
       case S.clock: d.due = s.uint(); break;
+      case S.career: { const x = s.text(); let v: unknown; try { v = JSON.parse(x); } catch { v = null; } if (!v || typeof v !== 'object') throw new SaveError('corrupt'); d.career = x; break; }
     }
   }
   const { loc, q } = d;
@@ -304,11 +312,11 @@ async function pipe(b: Uint8Array, s: GenericTransformStream, limit: number): Pr
   return out;
 }
 
-function seal(flag: number, body: Uint8Array): string {
+function seal(flag: number, body: Uint8Array, prefix: string): string {
   const b = new Uint8Array(body.length + 5);
   b[0] = flag; b.set(body, 1);
   new DataView(b.buffer).setUint32(body.length + 1, crc32(b.subarray(0, body.length + 1)), true);
-  return PREFIX + toB64(b);
+  return prefix + toB64(b);
 }
 function open(code: string): { flag: number; body: Uint8Array } {
   if (code.length > MAX_CODE_CHARS) throw new SaveError('tooLarge');
@@ -316,7 +324,7 @@ function open(code: string): { flag: number; body: Uint8Array } {
   if (!s) throw new SaveError('empty');
   const m = /^DS(\d+)-/.exec(s);
   if (!m) throw new SaveError('prefix');
-  if (+m[1] < 1 || +m[1] > FORMAT) throw new SaveError('version');
+  if (+m[1] < 1 || +m[1] > CAREER_FORMAT) throw new SaveError('version');
   const b = fromB64(s.slice(m[0].length));
   if (b.length < 6) throw new SaveError('checksum');
   const sum = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(b.length - 4, true);
@@ -328,13 +336,14 @@ const wrap = <T>(fn: () => T): T => {
 };
 
 /** Uncompressed and synchronous: used by the autosave, which must finish while the page closes. */
-export const encodeSync = (d: SaveData) => seal(0, encodeRecord(d));
+const prefixOf = (d: SaveData) => (d.career ? CAREER_PREFIX : PREFIX);
+export const encodeSync = (d: SaveData) => seal(0, encodeRecord(d), prefixOf(d));
 export async function encodeCode(d: SaveData): Promise<string> {
   const raw = encodeRecord(d);
   try {
     const z = await pipe(raw, new CompressionStream('deflate-raw'), Infinity);
-    return z.length < raw.length ? seal(1, z) : seal(0, raw);
-  } catch { return seal(0, raw); }
+    return z.length < raw.length ? seal(1, z, prefixOf(d)) : seal(0, raw, prefixOf(d));
+  } catch { return seal(0, raw, prefixOf(d)); }
 }
 export const decodeSync = (code: string): SaveData => wrap(() => {
   const { flag, body } = open(code);
