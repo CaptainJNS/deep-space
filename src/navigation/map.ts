@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { add, clamp, cross, damp, len, mul, norm, qAxis, qConj, qMul, qRot, smooth, sub, type Quat, type V3 } from '../core/math';
 import type { Sim } from '../flight/sim';
+import type { Kind } from '../render/shaders';
 import { galaxyLy, universeLy } from '../space/frames';
 import { KM_PER_LY } from '../space/units';
 import { galaxies, getGalaxy } from '../universe/galaxies';
@@ -53,6 +54,8 @@ export class MapView {
   private focus: V3 = [0, 0, 0];
   private holoDist = 1e7;
 
+  /** Its shaders are prepared together with all the others. */
+  get kinds(): Kind[] { return [this.pts, this.lines, this.bg].map((o) => ({ id: 'map', core: true, screen: true, keep: true, make: () => o })); }
   constructor(private gl: THREE.WebGLRenderer, private pool: Pool, private sim: Sim, private route: Route) {
     const add2 = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } as const;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', this.ptPos); g.setAttribute('aC', this.ptCol);

@@ -7,6 +7,8 @@ const en = {
 
   'start.continue': 'Continue', 'start.new': 'New game', 'start.load': 'Load code', 'start.fullscreen': 'Full screen', 'start.loading': 'Preparing the universe',
   'start.lastSave': 'Last flight: {date}, {place}', 'start.mouse': 'Best with a mouse and headphones.',
+  'start.safe': 'The last launch broke off, so the game started with the lightest graphics.',
+  'lost.title': 'The graphics card has stopped responding', 'lost.about': 'The flight is saved. The picture will be back in a few seconds.', 'lost.stuck': 'The picture has not come back. Reload the page to go on from the same place.', 'lost.reload': 'Reload the page',
   'start.newConfirm': 'Start over? The current progress will be replaced: {visited}, {time} of flight.', 'start.newYes': 'Start over', 'cancel': 'Cancel', 'close': 'Close', 'back': 'Back', 'ok': 'OK',
 
   'prompt.click': 'Click to continue',
@@ -28,7 +30,7 @@ const en = {
   'msg.saveFailed': 'Progress could not be saved in this browser. Copy the save code to keep it', 'msg.copyCode': 'Copy code', 'msg.otherTab': 'The game is open in another tab. Only that tab is saving progress',
   'msg.wormhole': 'Passing through', 'msg.relocated': 'That place no longer exists. The ship was moved to the nearest suitable object', 'msg.loaded': 'Save loaded', 'msg.undo': 'Undo', 'msg.undone': 'Previous progress restored', 'msg.copied': 'Copied', 'msg.copyFail': 'Select the code and copy it with the keyboard',
   'msg.uiHidden': 'H brings the interface back', 'msg.linkCopied': 'Link to this place copied', 'msg.badLink': 'The place in the link could not be opened: it is damaged or made in a newer version of the game', 'msg.category': 'New search category: {name}',
-  'msg.photoTunnel': 'Photo mode does not work inside a wormhole', 'msg.photoSaved': 'Saved: {name}', 'msg.photoFailed': 'The picture could not be saved', 'msg.preset': 'Graphics: {name}', 'msg.targetReached': 'You are already here',
+  'msg.photoTunnel': 'Photo mode does not work inside a wormhole', 'msg.photoSaved': 'Saved: {name}', 'msg.photoFailed': 'The picture could not be saved', 'msg.preset': 'Graphics: {name}', 'msg.back': 'The picture is back', 'msg.revived': 'The picture is back. Graphics are lighter now: {name}', 'msg.targetReached': 'You are already here',
   'omen.nova': 'The star is unstable: its light keeps jumping', 'omen.impact': 'Two bodies are on a collision course', 'omen.aliens': 'Something is coming closer. It leaves no engine trace', 'omen.comet': 'A comet the size of a moon is entering the system',
   'event.nova': 'Star explosion', 'event.impact': 'Collision', 'event.aliens': 'Unknown visitors', 'event.pull': 'Faint pull', 'event.comet': 'Giant comet', 'msg.shields': 'Shields active', 'msg.shieldsOff': 'Shields lowered', 'msg.moveAway': 'The computer is taking the ship to a safe distance', 'msg.pull': 'A faint pull from something dark nearby',
 
@@ -40,7 +42,7 @@ const en = {
   'err.empty': 'Paste a save code first.', 'err.prefix': 'This is not a Deep Space code. A code starts with DS.', 'err.version': 'This code was made by a newer version of the game.', 'err.chars': 'The code contains characters that do not belong there. Copy it again in full.',
   'err.tooLarge': 'The code is too large to be a save.', 'err.checksum': 'The code is damaged or incomplete. Copy it again in full.', 'err.corrupt': 'The code is damaged and cannot be read.', 'err.world': 'This save belongs to a different universe.', 'err.unchanged': 'Current progress is unchanged.',
 
-  'gfx.preset': 'Preset', 'gfx.auto': 'Choose automatically', 'gfx.low': 'Low', 'gfx.medium': 'Medium', 'gfx.high': 'High', 'gfx.ultra': 'Ultra', 'gfx.dynamic': 'Dynamic resolution', 'gfx.bloom': 'Glow', 'gfx.fps': 'Show frame rate', 'gfx.grain': 'Film grain', 'gfx.applying': 'Applying',
+  'gfx.preset': 'Preset', 'gfx.auto': 'Choose automatically', 'gfx.minimum': 'Minimum', 'gfx.low': 'Low', 'gfx.medium': 'Medium', 'gfx.high': 'High', 'gfx.ultra': 'Ultra', 'gfx.dynamic': 'Dynamic resolution', 'gfx.bloom': 'Glow', 'gfx.fps': 'Show frame rate', 'gfx.grain': 'Film grain', 'gfx.applying': 'Applying', 'gfx.preparing': 'Preparing graphics', 'gfx.restore': 'Back to {name}',
   'snd.music': 'Music', 'snd.effects': 'Ship and signals', 'ctl.sensitivity': 'Mouse sensitivity', 'ctl.invert': 'Invert vertical axis',
 
   'keys.mouse': 'Mouse', 'keys.mouseDo': 'look around the ship', 'keys.ws': 'W / S', 'keys.wsDo': 'thrust, turning where you look / brake', 'keys.ad': 'A / D', 'keys.adDo': 'strafe', 'keys.qe': 'Q / E', 'keys.qeDo': 'roll', 'keys.wheel': 'Wheel or ↑ / ↓', 'keys.wheelDo': 'speed limit; altitude in orbit; zoom on the map',

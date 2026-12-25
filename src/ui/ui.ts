@@ -1,6 +1,7 @@
 import './style.css';
-import { fmtDate, fmtTime, num, onLang, t } from '../i18n/i18n';
+import { fmtDate, fmtTime, num, onLang, t, type Key } from '../i18n/i18n';
 import type { Game, Overlay, Photo } from '../game';
+import type { Quality } from '../launch';
 import type { Shot } from '../save/album';
 import type { SaveData } from '../save/codec';
 import { btn, h, setText, show } from './dom';
@@ -16,24 +17,34 @@ export class Ui {
   private toasts = h('div', { class: 'toasts', attr: { role: 'status' } }); private panel = h('div'); private startBox = h('div'); private modal = h('div');
   private waiting = h('div', { class: 'resume off', attr: { role: 'button', tabindex: '0' } });
   private photoLine = h('div', { class: 'photo-line off' }); private flashEl = h('div', { class: 'flash off' }); private clean = false; private photo = false; private later: [string, ToastOpt][] = [];
-  private bar = h('i'); private startSave: SaveData | null = null; private loading = true;
+  private bar = h('i'); private troubleBox = h('div', { class: 'off', attr: { role: 'alert' } }); private troubleBar = h('i');
+  /** Shaders are still being prepared: some things look simpler than they are. */
+  private prepText = h('span'); private prepBar = h('i'); private prep = h('div', { class: 'prep off' }, this.prepText, h('div', { class: 'load' }, this.prepBar));
+  private startSave: SaveData | null = null; private loading = true;
 
   constructor(private root: HTMLElement, private g: Game) {
     this.hud = new Hud(g); this.menu = new Menu(g); this.routes = new RoutesPanel(g); this.journal = new JournalPanel(g); this.mapUi = new MapUi(g);
     show(this.hud.root, false);
     this.waiting.addEventListener('click', () => g.resume());
-    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts, this.photoLine, this.flashEl);
+    root.append(this.hud.root, this.panel, this.waiting, this.startBox, this.modal, this.toasts, this.photoLine, this.prep, this.flashEl, this.troubleBox);
     this.renderStart();
     // Switching the language redraws everything that is on the screen, at once.
     onLang(() => { this.texts(); this.renderStart(); this.showOverlay(this.g.overlay); this.modal.replaceChildren(); });
     document.addEventListener('fullscreenchange', () => { if (g.overlay === 'menu') this.refreshPanels(); });
     this.texts();
   }
-  private texts() { document.title = t('title'); setText(this.waiting, t('prompt.click')); setText(this.photoLine, t('photo.keys')); this.hud.hint(); }
+  private texts() { document.title = t('title'); setText(this.waiting, t('prompt.click')); setText(this.photoLine, t('photo.keys')); setText(this.prepText, t('gfx.preparing')); this.hud.hint(); }
 
   // ---- Start screen ----
   progress(v: number) { this.bar.style.setProperty('--v', String(v)); }
   showStart(save: SaveData | null) { this.loading = false; this.startSave = save; show(this.hud.root, false); this.renderStart(); show(this.startBox, true); }
+  preparing(x: number | null) { show(this.prep, x !== null && !this.clean && !this.photo); if (x !== null) this.prepBar.style.setProperty('--v', String(x)); }
+  /** The picture is gone for a while. Says why and how far its return has come. */
+  trouble(title: string | null, about = '', action?: [string, () => void]) {
+    show(this.troubleBox, !!title); if (!title) return; this.troubleAt(0);
+    this.troubleBox.replaceChildren(h('div', { class: 'veil menu dark' }, h('div', { class: 'dialog' }, h('h2', { text: title }), h('p', { text: about }), action ? h('div', { class: 'line' }, btn(action[0], action[1], 'main')) : h('div', { class: 'load' }, this.troubleBar))));
+  }
+  troubleAt(x: number) { this.troubleBar.style.setProperty('--v', String(x)); }
   hideStart() { show(this.startBox, false); show(this.hud.root, true); this.modal.replaceChildren(); }
   private renderStart() {
     const { g } = this, s = this.startSave;
@@ -41,8 +52,13 @@ export class Ui {
       ? h('div', {}, h('div', { text: t('start.loading') }), h('div', { class: 'load' }, this.bar))
       : h('div', { class: 'acts' }, s && btn(t('start.continue'), () => g.play(false), 'main'),
         btn(t('start.new'), () => (s ? this.confirmNew(s) : g.play(true)), s ? '' : 'main'), btn(t('start.load'), () => this.loadDialog()), btn(t('start.fullscreen'), () => void g.fullscreen()),
-        h('div', { class: 'note', text: s ? t('start.lastSave', { date: fmtDate(s.date), place: g.placeName(s.loc).main }) : t('start.mouse') }));
+        h('div', { class: 'note', text: s ? t('start.lastSave', { date: fmtDate(s.date), place: g.placeName(s.loc).main }) : t('start.mouse') }), g.offer && this.safeNote(g.offer));
     this.startBox.replaceChildren(h('div', { class: 'start' }, h('h1', { text: t('title') }), h('div', { class: 'tag', text: t('tagline') }), acts, h('div', { class: 'foot' }, langChips(g))));
+  }
+  /** The last launch has broken off, so this one is light. The player decides whether to go back. */
+  private safeNote(q: Quality) {
+    const name = t(('gfx.' + q.preset) as Key), b = btn(t('gfx.restore', { name }), () => { b.disabled = true; setText(b, t('gfx.applying')); void this.g.retry(q).then(() => this.renderStart()); }, 'small');
+    return h('div', { class: 'note safe' }, h('div', { text: t('start.safe') }), b);
   }
   private dialog(title: string, ...body: (HTMLElement | string)[]) {
     const d = h('div', { class: 'dialog', attr: { role: 'dialog', 'aria-label': title, 'data-scroll': '' } }, h('h2', { text: title }), ...body);

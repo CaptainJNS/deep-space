@@ -80,8 +80,8 @@ function welded(g: THREE.BufferGeometry): THREE.BufferGeometry {
   for (let i = 0; i < p.count; i++) { const v = [p.getX(i), p.getY(i), p.getZ(i)], k = v.map((x) => Math.round(x * 1e4)).join(); let n = at.get(k); if (n === undefined) { n = pos.length / 3; at.set(k, n); pos.push(...v); } index.push(n); }
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); o.setIndex(index); g.dispose(); return o;
 }
-function rockGeometry(seed: number, fine = false): THREE.BufferGeometry {
-  const g = fine ? welded(new THREE.IcosahedronGeometry(1, 36)) : new THREE.IcosahedronGeometry(1, 14), p = g.getAttribute('position') as THREE.BufferAttribute, n = new Noise(seed), r = new Rng(seed);
+function rockGeometry(seed: number, fine: boolean, detail: number): THREE.BufferGeometry {
+  const g = fine || detail < 14 ? welded(new THREE.IcosahedronGeometry(1, detail)) : new THREE.IcosahedronGeometry(1, detail), p = g.getAttribute('position') as THREE.BufferAttribute, n = new Noise(seed), r = new Rng(seed);
   const sx = r.range(0.75, 1), sy = r.range(0.6, 0.95), sz = r.range(0.85, 1);
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -91,8 +91,8 @@ function rockGeometry(seed: number, fine = false): THREE.BufferGeometry {
   g.deleteAttribute('uv'); g.computeVertexNormals();
   return g;
 }
-export function makeRocks(variants = VARIANTS) {
-  const mat = new THREE.ShaderMaterial({
+export function rockMaterial() {
+  return new THREE.ShaderMaterial({
     uniforms: { ...SHARED, uSun: { value: new THREE.Vector3(1, 0, 0) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uTint: { value: new THREE.Vector3(0.34, 0.30, 0.26) }, uFade: { value: 1 }, uFar: { value: 1350 }, uIce: { value: 0 } },
     vertexShader: /* glsl */ `varying vec3 vN, vL, vW; varying float vR;
       void main() { mat3 m = mat3(instanceMatrix); vR = length(m[0]); vN = normalize(m * normal); vL = position + vec3(instanceMatrix[3].w); vec4 w = instanceMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * modelViewMatrix * w; }`,
@@ -108,14 +108,19 @@ export function makeRocks(variants = VARIANTS) {
         gl_FragColor = vec4(alb * (uSunCol * l * 1.25 + vec3(0.012, 0.014, 0.02)), 1.0);
       }`,
   });
+}
+/** One variant is a comet's nucleus, seen from very near. */
+export function makeRocks(variants = VARIANTS, detail = variants === 1 ? 36 : 14) {
+  const mat = rockMaterial();
   const meshes = Array.from({ length: variants }, (_, i) => {
-    const m = new THREE.InstancedMesh(rockGeometry(hash(i, 991), variants === 1), mat, variants > 1 ? PER : 1);
+    const m = new THREE.InstancedMesh(rockGeometry(hash(i, 991), variants === 1, detail), mat, variants > 1 ? PER : 1);
     m.frustumCulled = false; m.count = 0;
     return m;
   });
   const q = new THREE.Quaternion(), ax = new THREE.Vector3(), mtx = new THREE.Matrix4(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
   return {
-    meshes, mat,
+    meshes, mat, detail,
+    dispose() { mat.dispose(); for (const m of meshes) { m.geometry.dispose(); m.dispose(); } },
     /** Positions are relative to the camera, km. */
     update(rocks: Rock[], cam: readonly number[], time: number) {
       const n = new Array(variants).fill(0);

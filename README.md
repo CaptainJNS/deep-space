@@ -38,7 +38,7 @@ npm run build    # type check, translation check, then dist/index.html
 | `src/autopilot`, `src/portals`, `src/navigation` | route following, wormholes, map and route search |
 | `src/save` | binary format, save code, autosave, links to places (`link.ts`), pictures of the atlas (`album.ts`) |
 | `src/audio` | `themes.ts` (themes of objects, ruins and events), conductor, motifs, instruments, ship sounds |
-| `src/bodies`, `src/render` | shaders for each object type, ships (`ships.ts`), camera, background, post-processing, presets |
+| `src/bodies`, `src/render` | shaders for each object type, ships (`ships.ts`), camera, background, post-processing, presets, shader queue (`shaders.ts`), work in portions (`portions.ts`), video memory budget (`vram.ts`), even frame rate (`pace.ts`) |
 | `src/ui`, `src/i18n`, `src/input` | interface, languages, keys |
 | `src/worker` | background generation of terrain, star fields, galaxy textures and the triangles of megastructures |
 
@@ -64,6 +64,7 @@ The panel lists the nearest megastructures with their design and state, wormhole
 - **Travel times:** `src/flight/tuning.ts`.
 - **How close the ship may come:** `HULL` in `src/universe/system.ts`, `SKIN` in `src/universe/mega.ts` for structures. Leave `clearance` alone: the orbits are laid out by it.
 - **Music of an object:** its themes in `SCORE`, `src/audio/themes.ts`: melody, chords, one-bar patterns, instruments, tempo. The tests check that the melody fits the chords and stays below C6. Afterwards even out the loudness: the comment at `GAIN` tells how. How loud a type is in the game: `WEIGHT` in `src/audio/situation.ts`.
+- **A new shader:** list it in `src/render/kinds.ts`, so that it is prepared in the background; until it is ready the object is a plain ball from `src/bodies/simple.ts`.
 - **A new ship:** add a model to `src/render/ships.ts` and its name to both languages.
 - **A new language:** copy `src/i18n/lang/en.ts`, translate the values. The build fails if a string is missing.
 - **Save format:** new data goes into a new tagged section in `src/save/codec.ts`. Codes that start with `DS1-` (before events) must keep loading.

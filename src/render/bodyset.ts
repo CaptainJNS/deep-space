@@ -8,6 +8,7 @@ import { holeMaterial, wormholeMaterial } from '../bodies/hole';
 import { makeMega, type MegaView } from '../bodies/mega';
 import type { MeshData } from '../bodies/megamesh';
 import { planetMaterial } from '../bodies/planet';
+import { makeSimple, setSimple, type Simple } from '../bodies/simple';
 import { cometMaterial, makeBelt, TAIL_KM } from '../bodies/small';
 import { starMaterial } from '../bodies/star';
 import { systemKm, type Loc } from '../space/frames';
@@ -22,7 +23,10 @@ import type { Body, System } from '../universe/types';
 import { starColor } from '../worker/jobs';
 import type { Pool } from '../worker/pool';
 import { boxMesh, COMMON, SHARED } from './glsl';
+import { planetQuality, shellSteps } from './kinds';
 import type { Preset } from './presets';
+import type { Drawn, Shaders } from './shaders';
+import type { Vram } from './vram';
 
 /** What the picture of a system needs to know: a moment and a place. A simulation fits, and so does a plan of an exit. */
 export interface Scenery { readonly t: number; readonly loc: Loc; readonly system: System | null; readonly cat: Catalog; /** Events here, the coming one included. */ recs?(): EventRec[] }
@@ -38,22 +42,31 @@ export class Assets {
   private maps = new Map<string, { tex: THREE.CubeTexture; size: number }>();
   private pending = new Set<string>();
   private meshes = new Map<string, MeshData>();
-  constructor(private pool: Pool, public preset: Preset) {}
+  constructor(private pool: Pool, public preset: Preset, readonly shaders: Shaders, readonly vram: Vram) {
+    // Maps nobody has looked at for the longest time go first. The two latest ones stay.
+    vram.spare(() => this.maps.size > 2 && this.forget());
+  }
+  private forget(): boolean { const k = this.maps.keys().next().value; if (k === undefined) return false; this.maps.get(k)!.tex.dispose(); this.maps.delete(k); this.count(); return true; }
+  private count() { let n = 0; for (const m of this.maps.values()) n += m.size * m.size * 6 * 4 * 1.34; this.vram.hold('maps', n); }
+  /** A quarter of the budget at most. */
+  private trim() { while (this.maps.size > 2 && (this.maps.size > 30 || this.vram.budget < Infinity && [...this.maps.values()].reduce((a, m) => a + m.size * m.size * 32, 0) > this.vram.budget / 4)) this.forget(); this.count(); }
   surface(b: Body, px: number): { tex: THREE.CubeTexture; size: number } | null {
     const p = b.planet!, id = `${b.id}:${p.seed}:${p.kind}`, have = this.maps.get(id), giant = p.kind === 'gasGiant' || p.kind === 'iceGiant';
     if (giant) return null;
+    // The one in use moves to the end.
+    if (have) { this.maps.delete(id); this.maps.set(id, have); }
     // Bodies without air are seen in full detail, so up close they get a finer map.
-    const want = px > 26 ? (px > 170 && !p.atm ? Math.min(512, this.preset.planetMap * 2) : this.preset.planetMap) : 64;
+    const want = px > 26 ? (px > 170 && !p.atm ? Math.min(512, this.preset.planetMap * 2) : this.preset.planetMap) : Math.min(64, this.preset.planetMap);
     if ((!have || have.size < want) && !this.pending.has(id) && this.pending.size < 3) {
       this.pending.add(id);
-      const size = have ? want : 64;
+      const size = have ? want : Math.min(64, this.preset.planetMap);
       void this.pool.run<'planet'>({ kind: 'planet', params: p, size }).then((r) => {
         this.pending.delete(id);
         const faces = r.faces.map((f) => { const d = new THREE.DataTexture(f as Uint16Array<ArrayBuffer>, r.size, r.size, THREE.RGFormat, THREE.HalfFloatType); d.needsUpdate = true; return d; });
         const tex = new THREE.CubeTexture(faces as never);
         tex.format = THREE.RGFormat; tex.type = THREE.HalfFloatType; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.flipY = false; tex.needsUpdate = true;
         this.maps.get(id)?.tex.dispose(); this.maps.delete(id); this.maps.set(id, { tex, size: r.size });
-        if (this.maps.size > 30) { const k = this.maps.keys().next().value as string; this.maps.get(k)!.tex.dispose(); this.maps.delete(k); }
+        this.trim();
       }, () => this.pending.delete(id));
     }
     return have ?? null;
@@ -83,8 +96,12 @@ export class BodySet {
   complete = false;
   /** A megastructure is close enough for the edges of its triangles to be seen. */
   edges = false;
+  /** Expected time of the picture, ms: prices of the shaders times the pixels they cover. */
+  load = 0;
   /** A body that is not drawn: the mouth of the wormhole the viewer looks out of. It also means that no sky for lenses will come. */
   skip = '';
+  /** Width of the picture divided by its height. */
+  aspect = 1.78;
   private views = new Map<string, BodyView>(); private viewSys: string | null = null;
   private flares = makeFlares();
   /** What events do to the picture at this moment. */
@@ -92,7 +109,16 @@ export class BodySet {
   private guests = new Map<string, VisitorView>(); private debris = new Map<string, ReturnType<typeof makeEjecta>>();
   constructor(private gl: THREE.WebGLRenderer, private assets: Assets, private blackCube: THREE.CubeTexture) { this.scene.add(this.flares.mesh); }
   private get preset() { return this.assets.preset; }
-  private get pq() { return { octaves: this.preset.octaves, atm: this.preset.atm, quality: this.preset.planetQ }; }
+  private simple: THREE.Mesh[] = []; private stood = 0;
+  /** A plain ball or glow in place of a body whose shader is not ready. */
+  private stand(what: Simple, rel: V3, r: number, order: number, tint: readonly number[], sun: V3 = [0, 1, 0], col: V3 = [1, 1, 1]) {
+    let o = this.simple[this.stood]; if (!o) { o = makeSimple(); this.simple.push(o); this.scene.add(o); }
+    this.stood++; o.visible = true; o.renderOrder = order; setSimple(o, what, rel, r, tint, sun, col); this.complete = false;
+  }
+  private ready(objs: THREE.Object3D[]) { let all = true; for (const o of objs) if (!this.assets.shaders.ready(o)) all = false; return all; }
+  /** Adds the price of a round body. `r`: apparent radius in pixels. */
+  private weigh(o: THREE.Object3D, r: number) { this.load += (this.assets.shaders.cost(o as Drawn) * Math.min(Math.PI * r * r, this.height * this.height * this.aspect)) / 1e6; }
+  get lights() { return this.flares.mesh; }
 
   clear() { for (const v of this.views.values()) this.drop(v); this.views.clear(); this.viewSys = null; this.clearFx(); }
   private clearFx(keep: Set<string> = new Set()) {
@@ -112,11 +138,11 @@ export class BodySet {
       const first = b.orbit ? m.near : m.far; first.onBeforeRender = () => this.gl.clearDepth();
       v = { body: b, objs: all, mat: m.near.material as THREE.ShaderMaterial, mega: m, dispose: () => m.dispose() };
     } else if (b.nova) {
-      const steps = [10, 16, 26][Math.min(this.preset.planetQ, 2)], far = shellMaterial(b, steps, 0), near = shellMaterial(b, steps, 1);
+      const steps = shellSteps(this.preset), far = shellMaterial(b, steps, 0), near = shellMaterial(b, steps, 1);
       v = { body: b, objs: [boxMesh(far), boxMesh(near)], mat: far, dispose: () => { far.dispose(); near.dispose(); } };
     } else if (b.belt) { const x = makeBelt(b, this.preset.belt); v = { body: b, objs: [x.mesh], mat: x.mat, dispose: () => { x.mat.dispose(); x.mesh.geometry.dispose(); } }; }
     else {
-      const mat = b.planet ? planetMaterial(b, this.pq) : b.star ? starMaterial(b, this.preset.planetQ) : b.hole ? holeMaterial(b, this.preset.holeSteps) : b.type === 'wormhole' ? wormholeMaterial() : cometMaterial(!!b.tail);
+      const mat = b.planet ? planetMaterial(b, planetQuality(this.preset)) : b.star ? starMaterial(b, this.preset.planetQ) : b.hole ? holeMaterial(b, this.preset.holeSteps) : b.type === 'wormhole' ? wormholeMaterial() : cometMaterial(!!b.tail);
       v = { body: b, objs: [boxMesh(mat)], mat, dispose: () => mat.dispose() };
     }
     this.views.set(b.key, v); this.scene.add(...v.objs);
@@ -139,8 +165,8 @@ export class BodySet {
   /** `cam`: camera relative to the ship, km. */
   update(s: Scenery, cam: V3, time: number): void {
     const sys = s.system, t = s.t;
-    this.flares.begin(); this.complete = true; this.edges = false;
-    if (!sys) { if (this.viewSys) this.clear(); this.light = { dir: norm([0.45, 0.5, 0.75]), col: [0.34, 0.37, 0.44], pos: null }; this.gas = { gas: 0, deep: 0 }; this.gasNear = 0; this.flares.end(); return; }
+    this.flares.begin(); this.complete = true; this.edges = false; this.load = 0; this.stood = 0;
+    if (!sys) { if (this.viewSys) this.clear(); this.light = { dir: norm([0.45, 0.5, 0.75]), col: [0.34, 0.37, 0.44], pos: null }; this.gas = { gas: 0, deep: 0 }; this.gasNear = 0; for (const o of this.simple) o.visible = false; this.flares.end(); return; }
     if (this.viewSys !== sys.id) { this.clear(); this.viewSys = sys.id; }
     const pos = bodyPositions(sys, t), own = s.loc.body ? pos.get(s.loc.body) ?? null : null, me = systemKm(s.cat, s.loc, t);
     const relOf = (key: string): V3 => { const p = pos.get(key)!; return sub(key === s.loc.body ? mul(s.loc.p, -1) : own ? sub(sub(p, own), s.loc.p) : sub(p, me), cam); };
@@ -196,13 +222,13 @@ export class BodySet {
         (v.mat.uniforms.uRot3.value as THREE.Matrix3).setFromMatrix4(quatMat(b.axis));
         const far = len(rel) / R;
         v.mat.uniforms.uSize.value = clamp(1.6 * (this.height / 900), 1.1, 3); v.mat.uniforms.uGain.value = (inside ? 0.10 : 0.12) * clamp(bright(R) / 2.5, 0.4, 1.4) * smooth(60, 8, far) * look.ring;
-        o.visible = far < 60;
+        o.visible = far < 60 && this.ready(v.objs);
         continue;
       }
       if (b.nova) {
-        const v = this.viewFor(b)!, q = (t - b.nova.at) / TIME_SCALE, D = len(rel); used.add(b.key);
+        const v = this.viewFor(b)!, q = (t - b.nova.at) / TIME_SCALE, D = len(rel), drawn = this.ready(v.objs); used.add(b.key); if (drawn) for (const o of v.objs) this.weigh(o, (R / Math.max(D, 1)) / pix);
         v.objs.forEach((o, i) => {
-          const m = (o as THREE.Mesh).material as THREE.ShaderMaterial; o.visible = q > 0 && (i === 0 || D > R * 0.7); o.renderOrder = i ? 9000 : 1.5; o.position.set(rel[0] / R, rel[1] / R, rel[2] / R); setV(m.uniforms.uCam, rel, -1 / R);
+          const m = (o as THREE.Mesh).material as THREE.ShaderMaterial; o.visible = drawn && q > 0 && (i === 0 || D > R * 0.7); o.renderOrder = i ? 9000 : 1.5; o.position.set(rel[0] / R, rel[1] / R, rel[2] / R); setV(m.uniforms.uCam, rel, -1 / R);
           m.uniforms.uAge.value = q; m.uniforms.uGain.value = 0.9 * mix(1, 0.35, smooth(4e3, 4e5, q)) * smooth(0, 0.6, q);
         });
         continue;
@@ -218,8 +244,14 @@ export class BodySet {
       const tail = b.tail ?? TAIL_KM, span = b.type === 'comet' ? tail / R : b.hole ? 40 : b.star && (b.type === 'neutron' || b.type === 'pulsar') ? 12 : b.ring ? 2 : 1;
       if (px * span < 1) continue;
       const v = this.viewFor(b);
-      if (!v) { this.complete = false; continue; }
+      if (!v || !this.ready(v.objs)) {
+        // Hidden together with everything unused at the end.
+        const sun = b.key === src.key ? this.light.dir : norm(sub(sRel, rel)), tint = b.planet?.look === 'earth' ? ([0.20, 0.38, 0.72] as V3) : b.planet?.tint ?? (b.star ? starColor(b.star.type === 'pulsar' || b.star.type === 'neutron' ? 15000 : b.star.temp) : ([0.6, 0.75, 1] as V3)); n += 3;
+        if (b.type !== 'comet') this.stand(b.planet ? 'ball' : b.star ? 'star' : b.hole ? 'hole' : 'glow', rel, b.hole ? R * 2.6 : R, n, tint, sun, mul(col0, bright(len(sub(sRel, rel)))));
+        this.complete = false; continue;
+      }
       const u = v.mat.uniforms; used.add(b.key); n += 3;
+      if (!v.mega) this.weigh(v.objs[0], px * u.uBound.value.x * (b.type === 'comet' ? tail / R : 1));
       for (const o of v.objs) { o.visible = true; o.renderOrder = n; }
       const toLight = lone || b.key === src.key ? this.light.dir : norm(sub(sRel, rel));
       if (v.mega) {
@@ -286,6 +318,7 @@ export class BodySet {
       if (k > 0.02 && dot(sub(relOf(h.key), at), at) > 0) this.flares.add(at, [k, 0.72 * k, 0.42 * k], wide, true);
     }
     for (const [k, v] of this.views) if (!used.has(k)) for (const o of v.objs) o.visible = false;
+    for (let i = this.stood; i < this.simple.length; i++) this.simple[i].visible = false;
     this.clearFx(fx);
     this.flares.end();
   }
@@ -300,7 +333,9 @@ export class BodySet {
         if (px < 2.5 && v.kind !== 'monolith') { const k = 0.5 * w.here * smooth(2.5, 1, px); this.flares.add(rel, [0.7 * k, 0.9 * k, k], 3 * (this.height / 900)); }
         if (px < 0.7) continue;
         let g = this.guests.get(id); if (!g) { g = makeVisitor({ ...v, seed: v.seed + i, hue: v.hue + i * 0.07 }, this.preset.planetQ); this.guests.set(id, g); this.scene.add(...g.objs); }
-        fx.add(id); const u = g.uniforms, k = 1 / v.size, first = Math.sign(dot(side, [1, 1, 1])) || 1;
+        fx.add(id); if (!this.ready(g.objs)) { for (const o of g.objs) o.visible = false; out.push({ d, draw: (order) => this.stand('glow', rel, v.size, order, [0.6 * w.here, 0.8 * w.here, w.here]) }); continue; }
+        if (v.kind !== 'flock') this.weigh(g.objs[0], px * g.reach);
+        const u = g.uniforms, k = 1 / v.size, first = Math.sign(dot(side, [1, 1, 1])) || 1;
         out.push({ d, draw: (order) => {
           for (const o of g.objs) { o.visible = true; o.renderOrder = order; if (v.kind !== 'flock') o.position.set(rel[0] * k, rel[1] * k, rel[2] * k); }
           setV(u.uCam, rel, -k); u.uHere.value = w.here; u.uTurn.value = v.kind === 'medusa' ? (s / 117) * 15 : v.kind === 'choir' ? s * 0.11 : w.turn; setAxes(u.uAx, mul(side, first), mul(up, first), mul(z, v.kind === 'medusa' ? -1 : 1));
@@ -312,7 +347,7 @@ export class BodySet {
   }
   private eject(id: string, b: Body, order: number, rel: V3, dir: V3, sun: V3, o: { mode: number; t: number; size: number }, fx: Set<string>) {
     let e = this.debris.get(id); if (!e) { e = makeEjecta([1200, 2600, 5000][Math.min(this.preset.planetQ, 2)], b.seed); this.debris.set(id, e); this.scene.add(e.mesh); }
-    fx.add(id); const u = e.mat.uniforms, axis = qRot(b.axis, [0, 1, 0]); e.mesh.renderOrder = order; setV(u.uCentre, rel, 1 / b.radius); setV(u.uN, dir); setV(u.uAxis, axis); setV(u.uSun, sun); u.uT.value = o.t; u.uSize.value = o.size; u.uMode.value = o.mode;
+    fx.add(id); e.mesh.visible = this.ready([e.mesh]); const u = e.mat.uniforms, axis = qRot(b.axis, [0, 1, 0]); e.mesh.renderOrder = order; setV(u.uCentre, rel, 1 / b.radius); setV(u.uN, dir); setV(u.uAxis, axis); setV(u.uSun, sun); u.uT.value = o.t; u.uSize.value = o.size; u.uMode.value = o.mode;
     (u.uRing.value as THREE.Vector2).set(1.32, b.ring && b.planet!.kind === 'lava' ? b.ring.outer / b.radius : 2.4);
   }
   private starFlare(b: Body, rel: V3, d: number, px: number, t: number, gain = 1, extra = 0) {

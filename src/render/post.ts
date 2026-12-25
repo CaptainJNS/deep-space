@@ -52,7 +52,9 @@ export class Post {
         gl_FragColor = vec4(c, 1.0);
       }`, { uSrc: { value: null }, uBloom: { value: this.chain[0].texture }, uWarp: { value: 0 }, uExposure: { value: 1 }, uFade: { value: 0 }, uFadeCol: { value: new THREE.Vector3() }, uAspect: { value: 1 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uGrain: { value: 0.02 }, uGlow: { value: 1 }, ...this.ship });
   }
-  get materials() { return [this.down, this.up, this.final]; }
+  get materials() { return { down: this.down, up: this.up, final: this.final }; }
+  /** Pixels of all levels of the glow. */
+  get pixels() { return this.chain.reduce((a, t) => a + t.width * t.height, 0); }
   resize(w: number, h: number) {
     this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
     this.final.uniforms.uAspect.value = w / h;
