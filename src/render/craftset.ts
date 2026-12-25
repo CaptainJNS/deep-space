@@ -20,7 +20,7 @@ interface Batch { mesh: THREE.InstancedMesh; i: THREE.InstancedBufferAttribute; 
 interface Slot { key: string; make: Generator<void, CraftModel>; model: CraftModel | null; hull: Batch | null; dock: Batch | null; glow: Batch | null; mark: Batch | null; used: number }
 
 /** Below this many pixels a thing is only a light; above the second number the light is gone. */
-const POINT = 1.6, WHOLE = 9;
+const POINT = 1.6, WHOLE = 9, EDGES = 12;
 const FLOATS = 13, IDLE = 90;
 const Y = new THREE.Vector3(0, 1, 0), hide = (b: Batch | null) => { if (b) { b.mesh.count = 0; b.mesh.visible = false; } };
 
@@ -32,7 +32,7 @@ export class CraftSet {
   readonly carried = new THREE.Group();
   /** Corners of boxes around the docked cargo, for the frame of that picture. */
   bounds: number[][] = [];
-  /** Something with edges is seen, not only lights. */
+  /** Something is large enough for its edges to show. Smooth edges cost about a millisecond for the whole picture, so a station of ten pixels does without them. */
   solid = false;
   private slots = new Map<string, Slot>(); private fine: boolean;
   private light = craftLight(); private dockLight = { ...this.light, uDepth: { value: 0 } };
@@ -87,7 +87,7 @@ export class CraftSet {
   update(list: readonly Craft[], flashes: readonly Flash[], view: CraftView) {
     const { cam, time } = view, u = this.light, pix = SHARED.uPix.value, set = (x: { value: THREE.Vector3 }, v: V3) => x.value.set(v[0], v[1], v[2]);
     set(u.uSun, view.sun); set(u.uSunCol, view.sunCol); set(u.uFill, this.pale(view.fill ?? [0, 0, 0])); set(u.uFillDir, view.fillDir ?? [0, -1, 0]); set(u.uSkyCol, view.sky ?? [0.012, 0.014, 0.02]);
-    this.time = time; this.quads = 0; this.bounds = []; this.solid = false;
+    this.time = time; this.quads = 0; this.bounds = []; this.solid = false; let seen = false;
     for (const s of this.slots.values()) { hide(s.hull); hide(s.dock); hide(s.glow); hide(s.mark); }
     const p: V3 = [0, 0, 0], ready = new Map<Slot, number>(); let near = flashes.length ? 0.02 : 1e4;
     for (const c of list) { const s = this.slot(c.kind, c.side, c.seed); ready.set(s, (ready.get(s) ?? 0) + 1); }
@@ -105,7 +105,7 @@ export class CraftSet {
       if (!ghost) { this.star(c, p, d, model ? px : POINT, pix, seed); near = Math.min(near, d * 0.5); }
       if (px < POINT || !model) continue;
       const b = this.batch(s, ghost ? 'glow' : 'hull', ghost ? n * 2 : n); if (!this.shaders.ready(b.mesh)) continue;
-      near = Math.min(near, (d - model.radius * c.size) * 0.8); this.solid = true;
+      near = Math.min(near, (d - model.radius * c.size) * 0.8); seen = true; if (px > EDGES) this.solid = true;
       if (ghost) { const g: [number, number, number, number] = [0, clamp(c.ghost!), 0, seed]; this.put(this.batch(s, 'mark', n), c, p, c.size, g, 0); this.put(b, c, p, c.size, g, 0); continue; }
       this.put(b, c, p, c.size, [c.power, c.hurt, c.hit ?? 0, seed], c.glow ?? 0);
       // Edges and shields are drawn out along smooth normals; stations have none.
@@ -119,7 +119,7 @@ export class CraftSet {
     if (this.quads) { this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.quads * 4 * FLOATS); this.buf.needsUpdate = true; }
     // Shapes nobody has asked for in a while give their memory back.
     for (const [k, s] of this.slots) if (time - s.used > IDLE || time < s.used - 1) { this.drop(s); this.slots.delete(k); this.count(); break; }
-    this.scene.visible = this.solid || this.fx.visible; this.carried.visible = this.bounds.length > 0;
+    this.scene.visible = seen || this.fx.visible; this.carried.visible = this.bounds.length > 0;
   }
 
   // ---- Flat pieces of light ----
@@ -143,13 +143,13 @@ export class CraftSet {
   /** A streak between two points with round ends. */
   private streak(a: readonly number[], b: readonly number[], w: number, kind: number, seed: number, c: readonly number[], gain: number, age: number, taper: number) {
     let dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2]; const l = Math.hypot(dx, dy, dz) || 1e-9; dx /= l; dy /= l; dz /= l;
+    // Seen from its end a long streak is as short as it looks. One length for both ends: the shader measures along it.
+    const mx = a[0] + b[0], my = a[1] + b[1], mz = a[2] + b[2], md = Math.hypot(mx, my, mz) || 1e-9, cs = Math.hypot(dy * mz - dz * my, dz * mx - dx * mz, dx * my - dy * mx) / md, half = Math.max((l / (2 * w)) * Math.min(1, cs * 1.02 + 0.001), 0.001);
     for (let e = 0; e < 2; e++) {
       const p = e ? b : a, d = Math.hypot(p[0], p[1], p[2]) || 1e-9, x = p[0] / d, y = p[1] / d, z = p[2] / d;
       // The end is rounded in the plane of the picture, whichever way the streak goes.
       let sx = dy * z - dz * y, sy = dz * x - dx * z, sz = dx * y - dy * x, s = Math.hypot(sx, sy, sz); if (s < 1e-4) { sx = z; sy = 0; sz = -x; s = Math.hypot(sx, sz) || 1; } sx /= s; sy /= s; sz /= s;
-      const ex = y * sz - z * sy, ey = z * sx - x * sz, ez = x * sy - y * sx, o = e ? 1 : -1, L = l / (2 * w);
-      // Seen from its end a long streak is as short as it looks.
-      const cs = s, half = Math.max(L * Math.min(1, cs * 1.02 + 0.001), 0.001), dir = (ex * dx + ey * dy + ez * dz) * o >= 0 ? 1 : -1;
+      const ex = y * sz - z * sy, ey = z * sx - x * sz, ez = x * sy - y * sx, o = e ? 1 : -1, dir = (ex * dx + ey * dy + ez * dz) * o >= 0 ? 1 : -1;
       for (let i = 0; i < 2; i++) { const v = i ? 1 : -1; this.corner(e * 2 + i, p[0] + (sx * v + ex * dir) * w, p[1] + (sy * v + ey * dir) * w, p[2] + (sz * v + ez * dir) * w, o * (half + 1), v, kind, seed, c, gain, age, half, taper); }
     }
     this.next();
@@ -167,9 +167,9 @@ export class CraftSet {
   // ---- What the lights show ----
   /** Far away everything is a soft point in the colour of its side. */
   private star(c: Craft, p: V3, d: number, px: number, pix: number, seed: number) {
-    const k = 1 - smooth(POINT, WHOLE, px); if (k <= 0) return;
-    const big = c.size > 0.8, small = c.kind === 'scrap' || c.kind === 'crate' || c.kind === 'drone', base = big ? 3.4 : small ? 1.6 : 2.5, dim = Math.pow(Math.min(1, (c.size * 14000) / d), 0.32), beat = big ? 0.85 + 0.15 * Math.sin(this.time * 1.7 + seed) : c.side === 'civil' ? 1 : 0.8 + 0.2 * Math.sin(this.time * 3.1 + seed);
-    this.disc(p[0], p[1], p[2], base * pix * d * (0.75 + 0.6 * dim), 0, seed, SIDE_LIGHT[c.side], k * dim * beat * (big ? 2.3 : small ? 0.35 : 1.3), 0, 1.2);
+    const big = c.size > 0.8, k = 1 - smooth(POINT, big ? WHOLE * 3 : WHOLE, px); if (k <= 0) return;
+    const small = c.kind === 'scrap' || c.kind === 'crate' || c.kind === 'drone', base = big ? 3.4 : small ? 1.6 : 3.0, dim = Math.pow(Math.min(1, (c.size * 14000) / d), 0.32), beat = big ? 0.85 + 0.15 * Math.sin(this.time * 1.7 + seed) : c.side === 'civil' ? 1 : 0.8 + 0.2 * Math.sin(this.time * 3.1 + seed);
+    this.disc(p[0], p[1], p[2], base * pix * d * (0.75 + 0.6 * dim), 0, seed, SIDE_LIGHT[c.side], k * dim * beat * (big ? 2.3 : small ? 0.35 : 2.0), 0, 1.2);
   }
   private lights(c: Craft, model: CraftModel, p: V3, d: number, px: number, pix: number, seed: number) {
     const k = c.size, a = this.a, q = this.q.set(c.q[0], c.q[1], c.q[2], c.q[3]), t = this.time, col = SIDE_LIGHT[c.side], flame = FLAMES[c.side], dead = c.hurt > 0.5 ? smooth(1, 0.5, c.hurt) : 1;
