@@ -25,7 +25,7 @@ export class ColonyHud {
     for (let i = 0; i < 4; i++) { const n = h('kbd', { text: String(i + 1) }), t = h('span'), more = h('b'), root = h('div', { class: 'slot' }, n, t, more); this.slots.push({ root, n, t, more }); }
     this.armsLoad = h('div', { class: 'load' }, this.armsBar); this.arms.append(h('div', { class: 'slots' }, ...this.slots.map((s) => s.root)), this.armsLoad, this.armsNote);
     this.deedBar.append(this.deedFill); this.drop.append(this.dropMark); this.deed.append(h('div', {}, h('kbd', { text: 'X' }), this.deedText), this.deedBar, this.drop); this.lesson.append(this.lessonHead, this.lessonText);
-    this.root.append(this.hurt, this.layer, h('div', { class: 'purse' }, this.money, this.rank, this.due, this.loan), h('div', { class: 'vitals' }, this.dock, this.perk, this.shield.root, this.hull.root, this.fuel.root), this.arms, this.deed, this.lesson);
+    this.root.append(this.hurt, this.layer, h('div', { class: 'purse' }, this.money, this.rank, this.due, this.loan), h('div', { class: 'vitals' }, this.dock, this.perk, this.shield.root, this.hull.root, this.fuel.root), h('div', { class: 'mid' }, this.deed, this.arms), this.lesson);
   }
   private pin(i: number): Pin {
     let p = this.pins[i]; if (p) return p; const name = h('span'), info = h('small'), shield = h('i'), hull = h('i'), root = h('div', { class: 'pin' }, h('em'), h('div', {}, name, info, h('div', { class: 'life' }, shield, hull)));

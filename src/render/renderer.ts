@@ -65,6 +65,8 @@ export class SpaceRenderer {
   private giant: ReturnType<typeof makeRocks> | null = null; private giantScene = new THREE.Scene();
   /** Stations, ships, cargo and shots to draw, relative to the ship. Null: there are none, as in Exploration. */
   things: { list: Craft[]; flashes: Flash[] } | null = null;
+  /** Damage of the player's ship that can be seen: smoke and sparks, 0..1. */
+  hurt = 0;
   /** Made when the first of them appears. */
   craft: CraftSet | null = null;
   private skyHere: SkyCube | null = null; private skyFar: SkyCube | null = null; private skyFarId = '';
@@ -332,6 +334,9 @@ export class SpaceRenderer {
     const drive = st.id === 'orbit' ? 0.25 : clamp(Math.log10(1 + sim.speed / Math.max(sim.scale * 0.02, 1)) * 0.6, 0.04, 1);
     u.uPower.value = mix(u.uPower.value, warp ? 1 : drive, damp(2.5, dt)); u.uWarp.value = this.warpFx;
     const g = this.ship.group;
+    this.ship.damage(this.hurt); 
+    // Asked for as soon as somebody can be hurt, so that the first hit does not wait for it.
+    this.ship.wounds.visible = !!(this.things || this.hurt) && this.shaders.ready(this.ship.wounds) && this.hurt > 0;
     g.visible = visible; this.ship.puffs(cam.hull?.left ?? 0, cam.hull?.right ?? 0); this.ship.update(SHARED.uTime.value);
     g.position.set(-cam.off[0], -cam.off[1], -cam.off[2]); g.quaternion.set(...qMul(cam.shipQ, qAxis([0, 0, 1], cam.hull?.bank ?? 0)));
     // Dust: the apparent speed is compressed, only the ratio to the surroundings matters.

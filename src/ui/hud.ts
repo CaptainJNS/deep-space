@@ -76,6 +76,7 @@ export class Hud {
 
     let n = 0;
     /** Puts a marker at a direction, on the edge of the screen if it is out of view. */
+    const taken: [number, number][] = [];
     const pin = (rel: V3, id: string, cls: string, rad: number, name: () => string, info: () => string, clampEdge: boolean) => {
       const p = r.project(rel), m = this.mark(n);
       let x = p.x * W, y = p.y * H, edge = false;
@@ -87,6 +88,8 @@ export class Hud {
         const k = Math.min((W / 2 - pad) / Math.max(Math.abs(dx), 1e-6), (H / 2 - pad) / Math.max(Math.abs(dy), 1e-6));
         x = W / 2 + dx * k; y = H / 2 + dy * k; edge = true; m.root.style.setProperty('--a', `${Math.atan2(dy, dx)}rad`);
       }
+      // Names on top of each other cannot be read: the first one is the most important one.
+      if (!edge && taken.some((q) => Math.abs(q[0] - x) < 120 && Math.abs(q[1] - y) < 26)) { if (cls !== 'target') return; } taken.push([x, y]);
       n++;
       show(m.root, true);
       const c = `mark ${cls}${edge ? ' edge' : ''}${edge && x > W * 0.6 ? ' left' : ''}${sim.visited.has(id) ? ' visited' : ''}`;
@@ -109,8 +112,8 @@ export class Hud {
       }
       const next = g.route.current;
       if (next && !shown.has(next)) { const o = sim.cat.lookup(next); if (o) { shown.add(next); put(o, 'target', null, true); } }
-      // In a fight the sky has no names.
-      const calm = !(g.colony.on && g.colony.x.fight.on);
+      // In a fight and in front of an opened wormhole the sky has no names.
+      const calm = !(g.colony.on && (g.colony.x.fight.on || g.colony.x.jump.to));
       if (calm && g.hover && !shown.has(g.hover.id)) { shown.add(g.hover.id); put(g.hover, 'hover', `${typeLabel(sim.cat.resolve(g.hover.id) ?? g.hover)} · ${fmtDist(surfaceDist(g.hover, len(sim.relTo(g.hover))))}`, false); }
       // Names of the bodies around
       const sys = sim.system;
