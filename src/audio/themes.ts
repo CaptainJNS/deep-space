@@ -455,7 +455,8 @@ const SCORE: Record<Kind, Draft[]> = {
   remnant: [like(NEBULA1, { bright: 0.45, swell: 0.3, pads: { choir: 0.8, strings: 0.9, organ: 0.4, brass: 0.2, sub: 0.7 } }), like(NEBULA2, { bright: 0.42, swell: 0.3, pads: { cold: 1.2, brass: 0.25, sub: 0.75 } }), like(NEBULA3, { bright: 0.34, swell: 0.3, pads: { strings: 0.5, cold: 0.6, dark: 0.35, sub: 0.55 } }), like(NEBULA4, { bright: 0.44, far: 0.5, pads: { cold: 0.9, brass: 0.45, dark: 0.35, sub: 0.9 } })],
   cluster: CLUSTER, globular: CLUSTER.map((t) => like(t, { bpm: t.bpm - 6, bright: 0.55, shimmer: 0.8, pads: { ...t.pads, strings: (t.pads.strings ?? 0) + 0.25 } })), galaxy: [GALAXY],
   dyson: [MACHINE], swarm: [SWARM], ringworld: [RING], engine: [ENGINE], station: [STATION], gate: [GATE],
-  wormhole: [WORM], rogue: [ROGUE],
+  wormhole: [WORM], rogue: [ROGUE], port: [STATION],
+  fightPirates: [NOVA], fightAi: [MACHINE], fightHostile: [NOVA], fightAliens: [ALIENS],
   ...RUINS, evAliens: [ALIENS], evNova: [NOVA], evImpact: [IMPACT], evComet: [GUEST],
 };
 /**
