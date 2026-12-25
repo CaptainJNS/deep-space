@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RANKS, SHIPS } from '../src/career/balance';
+import { MONEY, RANKS, SHIPS } from '../src/career/balance';
 import { portId, startColonies } from '../src/career/colony';
 import { Quests, type Offer } from '../src/career/quests';
 import { newShip } from '../src/career/ships';
@@ -27,7 +27,7 @@ describe('quests', () => {
     for (let e = 0; e < 40; e++) {
       const { career, sim } = world(), q = new Quests(career), type = SHIP_IDS[e % 3]; Object.assign(career.ship, newShip(1, type)); career.s.reputation = RANKS.at[e % 6]; sim.playTime = e * 1200; const o = q.board('0/r0').find((x) => x.ship === type && !q.refusal(x) && ['parcel', 'medicine', 'cargo', 'survey', 'worlds', 'minerals'].includes(x.kind)) as Offer | undefined; if (!o) continue;
       const x = q.take(o)!, t0 = sim.playTime; for (const leg of [q.goal(x), portId(x.to)]) { career.ship.fuel = career.traits.tank; if (sim.target !== leg) sim.setTarget(leg); sim.setState(new OrbitState(leg)); for (let i = 0; i < 30 * 200 && !(sim.state instanceof OrbitState && sim.state.settled && (x.step || x.target === null || leg === portId(x.to))); i++) { sim.step(1 / 30, NO_INPUT); q.step(1 / 30); } }
-      const took = sim.playTime - t0; out.push(`${x.kind}${x.urgent ? '!' : ''} ${took.toFixed(0)}/${x.limit}`); expect(took, `${x.kind} ${type} ${e} ${x.from} ${x.to} ${x.target} ${sim.state.id} ${sim.loc.sys}/${sim.loc.body} ${x.fuel}`).toBeLessThan(x.limit * (x.urgent ? 0.97 : 0.8)); expect(q.report(x.to).map((r) => r.q.id)).toContain(x.id); expect(career.s.credits).toBeGreaterThan(1000);
+      const took = sim.playTime - t0; out.push(`${x.kind}${x.urgent ? '!' : ''} ${took.toFixed(0)}/${x.limit}`); expect(took, `${x.kind} ${type} ${e} ${x.from} ${x.to} ${x.target} ${sim.state.id} ${sim.loc.sys}/${sim.loc.body} ${x.fuel}`).toBeLessThan(x.limit * (x.urgent ? 0.97 : 0.8)); expect(q.report(x.to).map((r) => r.q.id)).toContain(x.id); expect(career.s.credits).toBeGreaterThan(MONEY.start + 200);
     }
     console.log('MARK', out.join('  '));
   }, 60000);

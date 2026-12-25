@@ -158,6 +158,8 @@ export class Fight {
   rounds(): { kind: CraftKind; p: V3; q: Quat; id: string }[] { return this.shots.filter((s) => s.kind !== 'bolt').map((s, i) => ({ kind: s.kind as CraftKind, p: s.p, q: qLook(norm(sub(s.v, this.c.sim.velocity()), [0, 0, -1]), [0, 1, 0]), id: `r${i}` })); }
 
   // ---- How it ends ----
+  /** The game goes elsewhere: a load, another mode, a tunnel. */
+  stopAll() { this.end(); this.flashes = []; }
   private end() { this.on = false; this.c.fighting = false; this.units = []; this.shots = []; this.lock = null; this.quest = null; this.waves = 0; }
   private win() { const q = this.quest; this.end(); this.c.s.met++; if (this.armed || !q) this.c.s.done.fights = (this.c.s.done.fights ?? 0) + (q ? 0 : 1); this.onEvent('won'); if (q) { this.quests.finish(q); } else { this.c.pay(120 + this.c.rank * 60, 'bounty'); this.c.trust(5); } }
   private lose() { const q = this.quest; this.end(); this.onEvent('lost'); if (q) this.quests.fail(q); }

@@ -189,7 +189,8 @@ export class BodySet {
     const mega = sys.byKey.get('m0'), around = mega && !mega.orbit ? mega : null, bands = around ? bandsOf(around) : [], starR = sys.bodies[0].radius;
     if (bands.length) this.light = { ...this.light, col: mul(this.light.col, bandLight(bands, mul(sRel, -1), starR)) };
 
-    let order = sys.bodies.map((b) => ({ b, rel: relOf(b.key), d: 0, veiled: false }));
+    // Stations of colonies are crafts, see craftset.ts.
+    let order = sys.bodies.filter((b) => !b.port).map((b) => ({ b, rel: relOf(b.key), d: 0, veiled: false }));
     for (const o of order) o.d = o.b.belt || o.b.nova ? 1e30 : len(o.rel);
     order.sort((a, b) => b.d - a.d);
     if (around) {
