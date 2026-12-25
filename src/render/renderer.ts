@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { add, clamp, damp, dot, len, mix, mul, norm, qAxis, qMul, qRot, smooth, type Quat, type V3 } from '../core/math';
-import { makeShield, SHIELD_SIZE } from '../bodies/fx';
+import { makeShield, SHELLS } from '../bodies/fx';
 import { makeSimple } from '../bodies/simple';
 import { makeRocks } from '../bodies/small';
 import type { Craft, Flash } from '../space/craft';
@@ -346,10 +346,10 @@ export class SpaceRenderer {
     this.dustA = mix(this.dustA, clamp(vis * 0.03, 0, 0.34), damp(st.id === 'tunnel' ? 30 : 2.5, dt)); d.uA.value = this.dustA * (1 + this.warpFx * 1.6); setV(d.uCol, warp ? [0.55, 0.75, 1.2] : [0.8, 0.82, 0.9]);
     this.dust.lines.visible = d.uA.value > 0.01;
     // Shields: seen from outside as a shell around the ship.
-    const sh = sim.director.shield, x = this.shield.uniforms, G2 = this.shield.group; G2.visible = visible && sh.level > 0.004 && st.id !== 'tunnel' && this.shaders.ready(G2);
+    const sh = sim.director.shield, x = this.shield.uniforms, G2 = this.shield.group; const hit = sim.director.spark, most = Math.max(sh.level, Math.min(0.9, hit.k * 1.4)); hit.k = hit.k < 0.01 ? 0 : hit.k * Math.exp(-dt * 3.2); G2.visible = visible && most > 0.004 && st.id !== 'tunnel' && this.shaders.ready(G2);
     if (G2.visible) {
-      x.uLevel.value = sh.level; x.uHeat.value = sh.heat; x.uGlare.value = sh.glare; G2.position.copy(g.position); G2.quaternion.copy(g.quaternion);
-      const from = norm(sim.relToFrame('0')), q = g.quaternion.clone().invert(), l = new THREE.Vector3(...from).applyQuaternion(q); x.uFrom.value.copy(l.normalize());
+      const shot = hit.k > sh.heat * sh.level; this.shield.fit(this.ship.look.type); x.uLevel.value = most; x.uHeat.value = shot ? hit.k * 0.75 : sh.heat; x.uHit.value = shot ? 1 : 0; x.uGlare.value = sh.glare; G2.position.copy(g.position); G2.quaternion.copy(g.quaternion);
+      const from = shot ? hit.from : norm(sim.relToFrame('0')), q = g.quaternion.clone().invert(), l = new THREE.Vector3(...from).applyQuaternion(q); x.uFrom.value.copy(l.normalize());
     }
     if (this.dust.lines.visible) this.gl.render(this.dusty, this.camera);
     this.sharpShip(visible, dt);
@@ -359,7 +359,7 @@ export class SpaceRenderer {
     const u = this.post.ship; u.uShipOn.value = visible ? 1 : 0; if (!visible) return;
     // Docked cargo belongs to the same picture and makes it larger.
     const load = this.craft; if (load?.bounds.length) { load.carried.position.copy(this.ship.group.position); load.carried.quaternion.copy(this.ship.group.quaternion); }
-    const { gl, camera: c } = this, box = [...this.ship.reach(this.warpFx, shellOf(this.shield.group)), ...(load?.bounds ?? [])], g = this.ship.group, th = Math.tan((c.fov * Math.PI) / 360), inv = c.quaternion.clone().invert(), p = new THREE.Vector3();
+    const { gl, camera: c } = this, box = [...this.ship.reach(this.warpFx, this.shield.group.visible ? SHELLS[this.ship.look.type]?.size ?? null : null), ...(load?.bounds ?? [])], g = this.ship.group, th = Math.tan((c.fov * Math.PI) / 360), inv = c.quaternion.clone().invert(), p = new THREE.Vector3();
     let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
     for (const b of box) {
       p.set(b[0], b[1], b[2]).applyQuaternion(g.quaternion).add(g.position).applyQuaternion(inv);
@@ -411,6 +411,4 @@ export class SpaceRenderer {
   get size() { return { w: this.w, h: this.h }; }
 }
 
-/** Half sizes of the shell of the shields while it is seen. */
-const shellOf = (g: THREE.Group): readonly number[] | null => (g.visible ? SHIELD_SIZE : null);
 const sub3 = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
