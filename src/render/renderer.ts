@@ -109,7 +109,7 @@ export class SpaceRenderer {
   private live(): Kind[] {
     const keep = (id: string, make: () => THREE.Object3D, core = true, screen = false): Kind => ({ id, core, screen, keep: true, make }), { down, up, final } = this.post.materials;
     return [...this.bg.live, keep('flares', () => this.here.lights), keep('glow', () => quadMesh(down)), keep('glow', () => quadMesh(up)), keep('final', () => quadMesh(final), true, true),
-      { id: 'ship', core: true, make: () => makeShip((this.coming ?? this.ship).look).group }, keep('dust', () => this.dust.lines), ...this.extra,
+      { id: 'ship', core: true, make: () => { const { type, model } = (this.coming ?? this.ship).look; return makeShip({ type, model }).group; } }, keep('dust', () => this.dust.lines), ...this.extra,
       keep('shield', () => this.shield.group, false), keep('tunnel', () => this.tunnelQuad, false), keep('preview', () => quadMesh(this.previewMat), false, true)];
   }
 
@@ -159,7 +159,7 @@ export class SpaceRenderer {
     // The shader measures distances from the origin, so the camera stays there and the ship moves.
     p.group.position.copy(cam.position).negate(); p.group.updateMatrixWorld(true);
     const eye = cam.position.clone(); cam.position.set(0, 0, 0); cam.updateMatrixWorld(true);
-    setV(u.uSun, norm([0.6, 0.55, 0.55])); setV(u.uSunCol, [2.4, 2.3, 2.15]); setV(u.uFill, [0.10, 0.16, 0.30]); setV(u.uFillDir, norm([-0.7, -0.5, 0.2])); setV(u.uSkyCol, [0.07, 0.08, 0.10]); u.uPower.value = 0.45 + 0.1 * Math.sin(time * 1.3); p.puffs(0, 0);
+    setV(u.uSun, norm([0.6, 0.55, 0.55])); setV(u.uSunCol, [2.4, 2.3, 2.15]); setV(u.uFill, [0.10, 0.16, 0.30]); setV(u.uFillDir, norm([-0.7, -0.5, 0.2])); setV(u.uSkyCol, [0.07, 0.08, 0.10]); u.uPower.value = 0.45 + 0.1 * Math.sin(time * 1.3); p.puffs(0, 0); p.update(time);
     SHARED.uTime.value = time; SHARED.uPix.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / h;
     gl.setRenderTarget(this.previewRT); gl.clear(); gl.render(this.previewScene, cam);
     SHARED.uPix.value = pix; cam.position.copy(eye);
@@ -316,7 +316,7 @@ export class SpaceRenderer {
     const drive = st.id === 'orbit' ? 0.25 : clamp(Math.log10(1 + sim.speed / Math.max(sim.scale * 0.02, 1)) * 0.6, 0.04, 1);
     u.uPower.value = mix(u.uPower.value, warp ? 1 : drive, damp(2.5, dt)); u.uWarp.value = this.warpFx;
     const g = this.ship.group;
-    g.visible = visible; this.ship.puffs(cam.hull?.left ?? 0, cam.hull?.right ?? 0);
+    g.visible = visible; this.ship.puffs(cam.hull?.left ?? 0, cam.hull?.right ?? 0); this.ship.update(SHARED.uTime.value);
     g.position.set(-cam.off[0], -cam.off[1], -cam.off[2]); g.quaternion.set(...qMul(cam.shipQ, qAxis([0, 0, 1], cam.hull?.bank ?? 0)));
     // Dust: the apparent speed is compressed, only the ratio to the surroundings matters.
     const rel = sim.speed / Math.max(sim.scale * 0.37, 1e-6), vis = st.id === 'tunnel' ? 0 : warp ? 26 + 60 * this.warpFx : 14 * Math.pow(clamp(rel, 0, 3), 0.6);
