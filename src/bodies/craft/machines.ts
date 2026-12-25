@@ -4,7 +4,7 @@ import type { Build, Forge } from './forge';
 import { FLAME_COLD, L_CYAN, light, nozzle, seam } from './paints';
 
 // Nobody lives here: no windows, no bolts, no dirt. Only matt white, matt black and thin cold light.
-const IVORY: Mat = { c: [0.58, 0.60, 0.62], metal: 0, rough: 0.8, plain: true }, VOID: Mat = { c: [0.010, 0.011, 0.014], metal: 0.1, rough: 0.7, plain: true }, SLATE: Mat = { c: [0.075, 0.08, 0.09], metal: 0.1, rough: 0.75, plain: true }, LINE = seam(L_CYAN), EYE = light([0.35, 0.95, 1]), tau = Math.PI * 2;
+const IVORY: Mat = { c: [0.50, 0.52, 0.55], metal: 0, rough: 0.8, plain: true }, VOID: Mat = { c: [0.020, 0.022, 0.027], metal: 0.1, rough: 0.6, plain: true }, SLATE: Mat = { c: [0.075, 0.08, 0.09], metal: 0.1, rough: 0.75, plain: true }, LINE = seam(L_CYAN), EYE = light([0.35, 0.95, 1]), tau = Math.PI * 2;
 const poly = (n: number, turn = 0): [number, number][] => Array.from({ length: n }, (_, i) => [Math.cos(turn + (i / n) * tau), Math.sin(turn + (i / n) * tau)]);
 /** A slit in the tail instead of nozzles. */
 const vent = (k: Forge, x: number, y: number, z: number, r: number) => { k.add(new THREE.CircleGeometry(r, 6), nozzle(FLAME_COLD), [x, y, z]); k.engine(x, y, z, r * 0.8); };
@@ -19,7 +19,7 @@ export const shard: Build = function* (k) {
 };
 /** A black needle inside a white ring that touches nothing. */
 export const needle: Build = function* (k) {
-  k.hull(poly(3, Math.PI / 2), [[-0.5, 0.002, 0.002], [0.02, 0.058, 0.058], [0.30, 0.066, 0.066], [0.44, 0.030, 0.030]], VOID); k.around(3, () => k.box(0.004, 0.0035, 0.70, [0.034, 0, -0.02], LINE), Math.PI / 6 + Math.PI); yield;
+  k.hull(poly(3, Math.PI / 2), [[-0.5, 0.002, 0.002], [0.02, 0.058, 0.058], [0.30, 0.066, 0.066], [0.44, 0.030, 0.030]], SLATE); k.around(3, () => k.box(0.004, 0.0035, 0.70, [0.034, 0, -0.02], LINE), Math.PI / 6 + Math.PI); yield;
   k.spin(1, () => { hoop(k, 0.195, 0.12, 0.030, 0.050, 6); }); k.around(3, () => { k.hull([[-1, 0], [0, -1], [1, 0], [0, 1]], [[-0.24, 0.001, 0.001], [0.12, 0.016, 0.009], [0.40, 0.001, 0.001]], IVORY); k.parts[k.parts.length - 1].translate(0.115, 0, 0); }, Math.PI / 2); vent(k, 0, 0, 0.445, 0.022); k.lamp([0, 0, -0.49], L_CYAN, 0.006);
 };
 /** Three columns around a core, bound by rings. */

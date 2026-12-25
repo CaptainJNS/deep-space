@@ -84,7 +84,9 @@ export class Forge extends Kit {
     return this;
   }
   /** A flat-sided hull: one outline, scaled at several places along Z: [z, x scale, y scale, y shift]. */
-  hull(outline: [number, number][], sec: [number, number, number, number?][], m: Mat) {
+  hull(shape: [number, number][], sec: [number, number, number, number?][], m: Mat) {
+    // Drawn clockwise it would be inside out, and its outline would hide in it.
+    const outline = shape.reduce((s, [x, y], i) => { const [a, b] = shape[(i + 1) % shape.length]; return s + x * b - a * y; }, 0) < 0 ? [...shape].reverse() : shape;
     const pos: number[] = [], n = outline.length, P = sec.map(([z, x, y, dy = 0]) => outline.map(([a, b]): V => [a * x, b * y + dy, z])), quad = (a: V, b: V, c: V, d: V) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
     for (let j = 0; j < sec.length - 1; j++) for (let i = 0; i < n; i++) quad(P[j][i], P[j][(i + 1) % n], P[j + 1][(i + 1) % n], P[j + 1][i]);
     for (const [ring, back] of [[P[0], false], [P[sec.length - 1], true]] as const) for (let i = 1; i < n - 1; i++) pos.push(...ring[0], ...(back ? ring[i] : ring[i + 1]), ...(back ? ring[i + 1] : ring[i]));

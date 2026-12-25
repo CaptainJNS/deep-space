@@ -80,10 +80,13 @@ export class CraftSet {
     b.mesh.instanceMatrix.needsUpdate = b.i.needsUpdate = b.j.needsUpdate = true;
   }
 
+  /** Light from a planet, half way to a cold grey: in the pure colour of its lands a whole station would look painted. */
+  private pale(c: V3): V3 { const m = (c[0] + c[1] + c[2]) / 3; return [c[0] * 0.35 + m * 0.58, c[1] * 0.35 + m * 0.66, c[2] * 0.35 + m * 0.80]; }
+
   // ---- Frame ----
   update(list: readonly Craft[], flashes: readonly Flash[], view: CraftView) {
     const { cam, time } = view, u = this.light, pix = SHARED.uPix.value, set = (x: { value: THREE.Vector3 }, v: V3) => x.value.set(v[0], v[1], v[2]);
-    set(u.uSun, view.sun); set(u.uSunCol, view.sunCol); set(u.uFill, view.fill ?? [0, 0, 0]); set(u.uFillDir, view.fillDir ?? [0, -1, 0]); set(u.uSkyCol, view.sky ?? [0.012, 0.014, 0.02]);
+    set(u.uSun, view.sun); set(u.uSunCol, view.sunCol); set(u.uFill, this.pale(view.fill ?? [0, 0, 0])); set(u.uFillDir, view.fillDir ?? [0, -1, 0]); set(u.uSkyCol, view.sky ?? [0.012, 0.014, 0.02]);
     this.time = time; this.quads = 0; this.bounds = []; this.solid = false;
     for (const s of this.slots.values()) { hide(s.hull); hide(s.dock); hide(s.glow); hide(s.mark); }
     const p: V3 = [0, 0, 0], ready = new Map<Slot, number>(); let near = flashes.length ? 0.02 : 1e4;
@@ -99,7 +102,7 @@ export class CraftSet {
       }
       for (let i = 0; i < 3; i++) p[i] = c.p[i] - cam[i];
       const d = Math.hypot(p[0], p[1], p[2]), px = c.size / Math.max(d, 1e-9) / pix, ghost = c.ghost !== undefined;
-      if (!ghost) this.star(c, p, d, model ? px : POINT, pix, seed);
+      if (!ghost) { this.star(c, p, d, model ? px : POINT, pix, seed); near = Math.min(near, d * 0.5); }
       if (px < POINT || !model) continue;
       const b = this.batch(s, ghost ? 'glow' : 'hull', ghost ? n * 2 : n); if (!this.shaders.ready(b.mesh)) continue;
       near = Math.min(near, (d - model.radius * c.size) * 0.8); this.solid = true;
@@ -192,8 +195,8 @@ export class CraftSet {
     }
     if (c.hurt > 0.3) for (let i = 0; i < (this.fine ? 7 : 4); i++) {
       const s = this.time * (1.3 + rnd(i, 7)) + rnd(i, 8), no = Math.floor(s), age = s - no, spot = no % 3; if ((hash(no, i, 5) % 100) / 100 > c.hurt) continue;
-      const w = (j: number) => (hash(no, i, j) % 1000) / 500 - 1, at = (g: number): V3 => { a.set((rnd(spot, 2) - 0.5) * model.half[0] * 0.9 + w(1) * g * 0.35, (rnd(spot, 3) - 0.3) * model.half[1] * 0.9 + w(2) * g * 0.35, (rnd(spot, 4) - 0.4) * model.half[2] * 1.1 + w(3) * g * 0.35).applyQuaternion(q).multiplyScalar(k); return [a.x + p[0], a.y + p[1], a.z + p[2]]; };
-      this.streak(at(Math.max(0, age - 0.09)), at(age), Math.max(k * 0.005, SHARED.uPix.value * d * 1.1), 1, 0, col, 1.6 * (1 - age), 1, 1);
+      const w = (j: number) => (hash(no, i, j) % 1000) / 500 - 1, at = (g: number): V3 => { a.set((rnd(spot, 2) - 0.5) * model.half[0] * 0.9 + w(1) * g * 0.28, (rnd(spot, 3) - 0.3) * model.half[1] * 0.9 + w(2) * g * 0.28, (rnd(spot, 4) - 0.4) * model.half[2] * 1.1 + w(3) * g * 0.28).applyQuaternion(q).multiplyScalar(k); return [a.x + p[0], a.y + p[1], a.z + p[2]]; };
+      this.streak(at(Math.max(0, age - 0.09)), at(age), Math.max(k * 0.007, SHARED.uPix.value * d * 1.3), 1, 0, col, 3.2 * (1 - age) ** 2, 1, 1);
     }
   }
   private flash(f: Flash, cam: V3, pix: number) {
@@ -210,11 +213,11 @@ export class CraftSet {
       const mix: V3 = [c[0] * 0.6 + tint[0] * 0.4, c[1] * 0.6 + tint[1] * 0.4, c[2] * 0.6 + tint[2] * 0.4]; if (small < 2) { this.disc(p[0], p[1], p[2], 3 * pix * d, 0, 0, mix, 3 * (1 - f.age) ** 3, 0, 1.5); return; }
       // Glowing pieces fly apart and cool down.
       const n = Math.min(this.fine ? 26 : 12, 4 + Math.round(small * 0.5)), R = f.r, ease = (t: number) => 1 - Math.pow(1 - clamp(t), 2.2);
-      for (let i = 0; i < n; i++) { const h = (j: number) => (hash(f.seed, i, j) % 4096) / 4096, z = h(1) * 2 - 1, an = h(2) * 6.2832, k = Math.sqrt(1 - z * z), v = R * (0.45 + 1.0 * h(3) * h(3)) , life = 0.45 + 0.55 * h(4), t = f.age / life; if (t >= 1) continue; const at = (q: number): V3 => { const g = v * ease(q * life); return [p[0] + k * Math.cos(an) * g, p[1] + z * g, p[2] + k * Math.sin(an) * g]; }; this.streak(at(Math.max(0, t - 0.10 - 0.12 * h(5))), at(t), Math.max(R * (0.008 + 0.018 * h(6)), 1.1 * pix * d), 1, 0, mix, 2.0 * (1 - t) ** 1.5, 1, 1); }
-      this.disc(p[0], p[1], p[2], R * 1.45, 2, s % 50, mix, 1, clamp(f.age), 0, R * 1.2);
-      if (f.age < 0.35) this.disc(p[0], p[1], p[2], R * 3.6, 0, 0, mix, 0.9 * (1 - f.age / 0.35) ** 2, 0, 0, R * 1.2);
+      for (let i = 0; i < n; i++) { const h = (j: number) => (hash(f.seed, i, j) % 4096) / 4096, z = h(1) * 2 - 1, an = h(2) * 6.2832, k = Math.sqrt(1 - z * z), v = R * (0.45 + 1.0 * h(3) * h(3)) , life = 0.45 + 0.55 * h(4), t = f.age / life; if (t >= 1) continue; const at = (q: number): V3 => { const g = v * ease(q * life); return [p[0] + k * Math.cos(an) * g, p[1] + z * g, p[2] + k * Math.sin(an) * g]; }; this.streak(at(Math.max(0, t - 0.10 - 0.12 * h(5))), at(t), Math.max(R * (0.010 + 0.022 * h(6)), 1.4 * pix * d), 1, 0, mix, 2.6 * (1 - t) ** 1.5, 1, 1); }
+      this.disc(p[0], p[1], p[2], R * 1.45, 2, s % 50, mix, 1, clamp(f.age), this.fine ? 11 : 6, R * 1.2);
+      if (f.age < 0.35) this.disc(p[0], p[1], p[2], R * 3.6, 0, 0, mix, 0.6 * (1 - f.age / 0.35) ** 2, 0, 0, R * 1.2);
     } else if (f.kind === 'beam') {
-      const a = rel([0, 0, 0]), b = rel(f.to), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), g = clamp(f.power), pts = Array.from({ length: 9 }, (_, i): V3 => { const t = i / 8; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }), w1 = Math.min(0.035, 0.010 + L * 0.10), c: V3 = [0.30, 0.95, 0.80];
+      const a = rel([0, 0, 0]), b = rel(f.to), L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), g = clamp(f.power), pts = Array.from({ length: 9 }, (_, i): V3 => { const t = i / 8; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }), w1 = Math.min(0.026, 0.007 + L * 0.07), c: V3 = [0.30, 0.95, 0.80];
       this.ribbon(pts, (t) => 0.003 + (w1 - 0.003) * Math.pow(t, 0.8), 6, 0, c, 1.6, g, null, L / 0.05); this.disc(b[0], b[1], b[2], w1 * 2.0, 0, 0, c, 0.45 * g, 0, 0.1, w1 * 1.5);
       for (let i = 0; i < (this.fine ? 22 : 10); i++) { const h = (j: number) => (hash(i, j, 3) % 1000) / 1000, s = this.time * (0.22 + 0.25 * h(0)) + h(1), t = 1 - (s - Math.floor(s)), k = w1 * Math.pow(t, 0.8) * 0.75 * Math.sqrt(h(2)), an = h(3) * 6.28 + this.time * 0.9 + t * 3, up = this.a.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(), sx = up.clone().cross(Math.abs(up.y) < 0.9 ? Y : X).normalize(), sy = up.clone().cross(sx), x = Math.cos(an) * k, y = Math.sin(an) * k, q = [0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * t + sx.getComponent(j) * x + sy.getComponent(j) * y), e = len3(q); this.disc(q[0], q[1], q[2], Math.max(0.0011, 1.6 * pix * e), 0, 0, c, g * 1.3 * smooth(0, 0.12, t) * smooth(1, 0.85, t), 0, 0.6); }
     } else {
