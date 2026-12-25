@@ -10,6 +10,7 @@ import { DETAILS, EMBLEMS, MODELS, PATTERNS, PLAIN_LIVERY, SHIP_IDS, type Livery
 import { KM_PER_LY } from '../../space/units';
 import { btn, h } from '../dom';
 import { GLOWS, PAINTS } from './paints';
+import { questIcon } from './icons';
 import { stepList } from './tracker';
 import { aboutColony, colonyLine, colonyName, cr, k, m3, moodOf, newsText, questText, questTitle, refusalText, stepsOf, timeLeft, unionName, verdict } from './words';
 
@@ -24,10 +25,10 @@ const bill = (g: Game, price: number, back = false) => { const have = g.colony.c
 /** One of the quests of the player. Shown at stations and in the journal. */
 export function questCard(g: Game, q: Quest): HTMLElement {
   const { quests } = g.colony.x, late = quests.isLate(q);
-  return h('div', { class: 'job mine' }, h('div', { class: 'head' }, h('b', { text: questTitle(g, q) }), h('span', { class: 'pay', text: cr(quests.worth(q)) })),
+  return h('div', { class: 'job mine' }, h('div', { class: 'head' }, h('b', {}, questIcon(q.kind), questTitle(g, q)), h('span', { class: 'pay', text: cr(quests.worth(q)) })),
     h('small', { class: late ? 'bad' : '', text: [timeLeft(g, q), fmtDist(quests.distance(q) * KM_PER_LY)].join(' · ') }), stepList(stepsOf(g, q)),
     h('div', { class: 'line' }, btn(k('q.lead'), () => { quests.lead(q); g.ui.refreshPanels(); if (g.overlay === 'journal') g.closeOverlay(); }, 'small'),
-      btn(k('q.giveUp'), () => g.ui.confirm({ title: k('sure.give'), body: [h('p', { text: questTitle(g, q) }), h('p', { text: k('sure.giveAbout', { n: Math.abs(REPUTATION.given) }) })], yes: k('q.giveUp'), no: k('sure.keep'), go: () => { quests.give(q); g.ui.refreshPanels(); } }), 'small quiet')));
+      btn(k('q.giveUp'), () => g.ui.confirm({ title: k('sure.give'), body: [h('p', {}, questIcon(q.kind), questTitle(g, q)), h('p', { text: k('sure.giveAbout', { n: Math.abs(REPUTATION.given) }) })], yes: k('q.giveUp'), no: k('sure.keep'), go: () => { quests.give(q); g.ui.refreshPanels(); } }), 'small quiet')));
 }
 
 /** The window of a station: work, service, trade, ships and the life of the colony. */
@@ -63,13 +64,13 @@ export class StationPanel {
   // ---- Quests ----
   private quests(at: Colony): HTMLElement {
     const { g, x, c } = this, mine = c.s.quests, offers = x.offers(at);
-    return h('div', {}, ...x.finished.map(({ q, sum }) => { const v = isScan(q.kind) && q.count ? verdict(q) : null; return h('div', { class: 'job done' }, h('small', { text: k('col.q.doneHead') }), h('div', { class: 'head' }, h('b', { text: questTitle(g, q) }), h('span', { class: 'pay', text: `+${cr(sum)}` })), stepList(stepsOf(g, q).map((s) => ({ ...s, state: 'done' as const }))), v && h('p', { text: `${v.head}. ${v.text}` })); }),
+    return h('div', {}, ...x.finished.map(({ q, sum }) => { const v = isScan(q.kind) && q.count ? verdict(q) : null; return h('div', { class: 'job done' }, h('small', { text: k('col.q.doneHead') }), h('div', { class: 'head' }, h('b', {}, questIcon(q.kind), questTitle(g, q)), h('span', { class: 'pay', text: `+${cr(sum)}` })), stepList(stepsOf(g, q).map((s) => ({ ...s, state: 'done' as const }))), v && h('p', { text: `${v.head}. ${v.text}` })); }),
       ...(mine.length ? [h('h3', { text: k('q.mine') }), ...mine.map((q) => questCard(g, q))] : []),
       h('h3', { text: k('q.offers') }), ...(offers.length ? offers.map((o) => this.offer(o)) : [h('p', { text: k('q.noOffers') })]));
   }
   /** What exactly has to be done, by when and for how much: the last look before a quest is taken. */
   private take(o: Offer, lent: boolean) {
-    const { g, x } = this; g.ui.confirm({ title: questTitle(g, o), yes: k(lent ? 'q.borrow' : 'q.accept'), no: k('sure.no'), go: () => { if (x.accept(o)) g.audio.cue('clamp'); else g.audio.cue('error'); this.refresh(); },
+    const { g, x } = this; g.ui.confirm({ title: questTitle(g, o), icon: questIcon(o.kind), yes: k(lent ? 'q.borrow' : 'q.accept'), no: k('sure.no'), go: () => { if (x.accept(o)) g.audio.cue('clamp'); else g.audio.cue('error'); this.refresh(); },
       body: [h('p', { text: k('sure.todo') }), stepList(stepsOf(g, o, true)), facts([k('q.reward'), cr(o.pay)], [k('q.time'), fmtTime(o.limit)], [k('q.fuel'), k('q.fuelAbout', { n: num(Math.ceil(o.fuel)), tank: num(Math.round(this.c.ship.fuel)) }), !lent && o.fuel > this.c.ship.fuel ? 'bad' : ''], o.risk > 0 && [k('q.risk'), k(`q.risk.${Math.min(3, o.risk)}`), o.risk > 1 ? 'bad' : ''])] });
   }
   private offer(o: Offer): HTMLElement {
@@ -78,7 +79,7 @@ export class StationPanel {
     const tags = [o.chain && 'chain', o.urgent && 'urgent', o.dangerous && 'dangerous', o.fragile && 'fragile', o.flight && 'flight'].filter((y) => !!y) as string[], star = away?.sys ? g.sim.cat.lookup(`${away.sys}#0`) : null;
     // Within a system light years say nothing.
     const d = away && away.sys === g.sim.loc.sys ? len(g.sim.relTo(away)) : Math.max(o.ly, 0) * KM_PER_LY;
-    return h('div', { class: `job ${no ? 'shut' : ''}` }, h('div', { class: 'head' }, h('b', { text: questTitle(g, o) }), h('span', { class: 'pay', text: cr(o.pay) })),
+    return h('div', { class: `job ${no ? 'shut' : ''}` }, h('div', { class: 'head' }, h('b', {}, questIcon(o.kind), questTitle(g, o)), h('span', { class: 'pay', text: cr(o.pay) })),
       h('div', { class: 'tags' }, h('span', { class: o.ship && o.ship !== c.ship.type && !lent ? 'bad' : '', text: o.ship ? k(`ship.${o.ship}`) : k('q.any') }), ...tags.map((y) => h('span', { class: y, text: k(`q.tag.${y}`), attr: y === 'fragile' || y === 'dangerous' ? { title: k(`q.${y}About`) } : {} }))),
       h('p', { text: questText(g, o) }),
       facts([k('q.where'), away ? [objName(star && star.id !== away.id ? star.name : away.name), k('q.away', { d: fmtDist(d) })].join(', ') : [colonyName(g, o.to), k('q.away', { d: fmtDist(d) })].join(', ')], [k('q.time'), fmtTime(o.limit)], [k('q.fuel'), k('q.fuelAbout', { n: num(Math.ceil(o.fuel)), tank: num(Math.round(lent ? SHIPS[o.ship!].tank : c.traits.tank)) }), warnFuel ? 'bad' : ''],
