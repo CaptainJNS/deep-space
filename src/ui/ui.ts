@@ -79,8 +79,9 @@ export class Ui {
     d.querySelector<HTMLElement>('button, textarea')?.focus();
   }
   /** Nothing that costs money or binds the player happens on the first click: here it is said once more what it is and what will be left. */
-  confirm(o: { title: string; body: (HTMLElement | string)[]; yes: string; no?: string; go: () => void; can?: boolean }) {
+  confirm(o: { title: string; body: (HTMLElement | string)[]; yes: string; no?: string; go: () => void; can?: boolean; icon?: Element }) {
     const yes = btn(o.yes, () => { this.dismiss(); o.go(); }, 'main'); yes.disabled = o.can === false; this.dialog(o.title, ...o.body, h('div', { class: 'line' }, yes, btn(o.no ?? t('cancel'), () => this.dismiss())));
+    if (o.icon) this.modal.querySelector('h2')!.prepend(o.icon);
     if (yes.disabled) this.modal.querySelectorAll<HTMLElement>('button')[1]?.focus();
   }
   tell(...a: Parameters<ColonyHud['tell']>) { this.col.tell(...a); }

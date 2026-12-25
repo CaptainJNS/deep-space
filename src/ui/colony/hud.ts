@@ -34,7 +34,7 @@ export class ColonyHud {
     this.root.append(this.hurt, this.layer, h('div', { class: 'purse' }, this.money, this.rank, this.loan), h('div', { class: 'vitals' }, this.dock, this.perk, this.shield.root, this.hull.root, this.fuel.root), h('div', { class: 'mid' }, this.port, this.deed, this.arms), h('div', { class: 'lead' }, this.track.root, this.lesson), this.note);
   }
   /** Something worth stopping for: a verdict, a finished quest. Stays for a while in the middle of the upper half. */
-  tell(o: { head: string; title: string; text: string; foot?: string; good?: boolean }, seconds = 9) { this.noteAge = seconds; this.note.className = `card-note ${o.good ? 'good-note' : ''}`; this.note.replaceChildren(h('small', { text: o.head }), h('b', { text: o.title }), h('p', { text: o.text }), o.foot ? h('div', { class: 'foot', text: o.foot }) : ''); }
+  tell(o: { icon?: Element; head: string; title: string; text: string; foot?: string; good?: boolean }, seconds = 9) { this.noteAge = seconds; this.note.className = `card-note ${o.good ? 'good-note' : ''}`; this.note.replaceChildren(o.icon ?? '', h('small', { text: o.head }), h('b', { text: o.title }), h('p', { text: o.text }), o.foot ? h('div', { class: 'foot', text: o.foot }) : ''); }
   get noted() { return this.noteAge > 0; }
   private pin(i: number): Pin {
     let p = this.pins[i]; if (p) return p; const name = h('span'), info = h('small'), shield = h('i'), hull = h('i'), root = h('div', { class: 'pin' }, h('em'), h('div', {}, name, info, h('div', { class: 'life' }, shield, hull)));

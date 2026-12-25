@@ -18,6 +18,7 @@ import { isScan } from './career/quests';
 import { MAP_H, MAP_W } from './career/survey';
 import { OrbitState } from './flight/states';
 import type { SurveyView } from './bodies/survey';
+import { questIcon } from './ui/colony/icons';
 import { cr, questTitle, verdict } from './ui/colony/words';
 
 const THEMES: Record<string, Kind> = { pirates: 'fightPirates', ai: 'fightAi', hostile: 'fightHostile', aliens: 'fightAliens' };
@@ -57,8 +58,8 @@ export class ColonyMode {
       const title = questTitle(g, q), sum = cr(x.quests.worth(q)); if (g.mode !== 'play') return;
       if (what === 'ready') {
         const v = isScan(q.kind) ? verdict(q) : null, to = t('col.q.report', { to: this.name(q.to) }); this.read = SURVEY.read; this.cue('scanDone');
-        g.ui.tell(v ? { head: title, title: v.head, text: v.text, foot: `${to} · ${sum}${v.found && q.bonus ? ` (${t('col.q.bonus')})` : ''}`, good: v.found } : { head: title, title: t('col.q.half'), text: to, foot: sum });
-      } else if (what === 'done') { if (!x.docked && g.sim.state.id !== 'dock') { g.ui.track.end(q, `+${sum}`); g.ui.tell({ head: t('col.q.doneHead'), title, text: t('col.q.paid', { sum }), good: true }); this.cue('arrive'); } }
+        g.ui.tell(v ? { icon: questIcon(q.kind), head: title, title: v.head, text: v.text, foot: `${to} · ${sum}${v.found && q.bonus ? ` (${t('col.q.bonus')})` : ''}`, good: v.found } : { icon: questIcon(q.kind), head: title, title: t('col.q.half'), text: to, foot: sum });
+      } else if (what === 'done') { if (!x.docked && g.sim.state.id !== 'dock') { g.ui.track.end(q, `+${sum}`); g.ui.tell({ icon: questIcon(q.kind), head: t('col.q.doneHead'), title, text: t('col.q.paid', { sum }), good: true }); this.cue('arrive'); } }
       else if (what === 'failed') { g.ui.track.end(q, t('col.q.failedNote'), true); g.ui.toast(t('col.q.failed', { title }), { ms: 8000, important: true }); this.cue('error'); }
       else if (what === 'late') { g.ui.toast(t('col.q.late', { title }), { ms: 8000, important: true }); this.cue('notice'); } else if (what === 'step') this.cue('scan');
       g.ui.refreshPanels();
