@@ -20,7 +20,7 @@ export const HULL = { hole: 1.8, neutron: 2.2, whiteDwarf: 1.35, star: 1.22, gia
 
 const planetMass = (r: number, giant: boolean) => 5.97e24 * (giant ? Math.pow(r / 71000, 2.2) * 317 : Math.pow(r / R_EARTH, 3.2));
 
-const isGiant = (k: PlanetType) => k === 'gasGiant' || k === 'iceGiant';
+export const isGiant = (k: PlanetType) => k === 'gasGiant' || k === 'iceGiant';
 
 export function starClearance(type: ObjType, radius: number, temp: number, disk: boolean): number {
   if (type === 'blackHole' || type === 'quasar') return radius * (disk ? 16 : 7);

@@ -610,6 +610,7 @@ export class Game implements Progress {
     }
     this.power = clamp(input.thrust ? 0.9 : 0.15 + 0.4 * smooth(0, 2, sim.speed / Math.max(sim.scale * 0.37, 1e-6)));
   }
+  private aside = 0;
   /** Picture part of a frame. */
   draw(dt: number) {
     const { sim, renderer: r } = this;
@@ -619,7 +620,12 @@ export class Game implements Progress {
     if (preview) r.renderPreview(preview, this.time);
     const flown = sim.state.id === 'warp' || sim.state.id === 'dock' || this.autopilot.active || (sim.state instanceof OrbitState && !sim.state.settled);
     const pose: CameraPose = { ...this.rig.update(sim, dt, this.mode === 'play' ? r.warpAmount : 0, flown), hull: this.hull };
-    if (this.colony.on) pose.off = mul(pose.off, this.colony.back);
+    if (this.colony.on) {
+      pose.off = mul(pose.off, this.colony.back);
+      // Beside the window of the station the ship moves into the free part of the screen.
+      const W = window.innerWidth, k = this.overlay === 'station' && W > 900 ? Math.min(660, W * 0.96) / W : 0; this.aside += (k - this.aside) * Math.min(1, dt * 3.5);
+      if (this.aside > 1e-3) pose.off = [pose.off[0] + this.aside * Math.abs(pose.off[2]) * Math.tan((pose.fov * Math.PI) / 360) * (W / window.innerHeight), pose.off[1], pose.off[2]];
+    }
     if (this.mode === 'play' && this.disk.gas > 0.01) {
       const a = this.disk.gas * (0.25 + 0.75 * this.disk.deep) * 0.006, T = this.time;
       pose.q = qMul(pose.q, qMul(qAxis([1, 0, 0], a * (Math.sin(T * 31) + Math.sin(T * 47.3 + 1))), qAxis([0, 1, 0], a * (Math.sin(T * 37.7) + Math.sin(T * 53.1 + 2)))));

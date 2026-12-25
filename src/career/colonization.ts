@@ -45,7 +45,7 @@ export class Colonization {
   }
   /** Everything on the board of a station: the first flight of a new player, the chain of a colony being founded, a message of peace, and the rest. */
   offers(at: Colony): Offer[] {
-    const out: Offer[] = [], { career: c } = this; if (this.learning && at.id === HOME && !c.s.quests.length && !c.s.done.survey) { const o = this.quests.make(at, 'survey', 0, new Rng(7), 1, 'first', at, `${HOME}#3.1`); if (o) out.push({ ...o, urgent: false, loan: false, limit: Math.max(o.limit, 1200) }); }
+    const out: Offer[] = [], { career: c } = this; if (this.learning && at.id === HOME && !c.s.quests.length && !c.s.done.survey) { const o = this.quests.make(at, 'survey', 0, new Rng(7), 1, 'first', at, `${HOME}#3.1`); if (o) out.push({ ...o, urgent: false, loan: false, risk: 0, limit: Math.max(o.limit, 1200) }); }
     const f = c.s.founding, chain = f && (at.id === f.from || at.id === f.sys) ? this.settlers.offer() : null, peace = this.settlers.peace(at); if (chain) out.push(chain); if (peace) out.push(peace); return [...out, ...this.quests.board(at.id)];
   }
 

@@ -30,7 +30,7 @@ export const moodOf = (n: number) => (n <= ATTITUDE.hostile ? 'hostile' : n < 0 
 export const unionName = (u: Union | null) => k(u ? `union.${u}` : 'union.none');
 export const colonyLine = (c: Colony) => [k(`level.${c.level}`), k(`kind.${c.kind}`), unionName(c.union)].join(' · ');
 /** The stories tell about the first place of a colony: one settled again elsewhere (`born` is set) keeps only its name. */
-export const aboutColony = (c: Colony) => (c.mine || c.born || c.name[0] !== '@' ? k(`colony.mine.${c.kind}`) : k(`colony.about.${c.name.slice(c.name.indexOf('.') + 1)}`));
+export const aboutColony = (c: Colony) => (c.mine ? k(`colony.mine.${c.kind}`) : c.born || c.name[0] !== '@' ? '' : k(`colony.about.${c.name.slice(c.name.indexOf('.') + 1)}`));
 /** A place a list leads to: its name and what it is. */
 export function placeLine(g: Game, id: string): { name: string; about: string } {
   const { cat } = g.sim, o = cat.lookup(id), c = g.colony.career.colony(id.split('#')[0]); if (c && id === portId(c.id)) return { name: objName(c.name), about: colonyLine(c) };
