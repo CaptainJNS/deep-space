@@ -64,7 +64,7 @@ describe('Colonization as a whole', () => {
         if (!first && c.s.credits > 1100 && x.fleet.upgrade('engine')) { first = now; } const want = (['streamlined', 'fighter', 'industrial'] as const).find((t) => !x.fleet.owns(t)); if (want && c.s.credits > SHIPS[want].price * 1.12) { const s = x.fleet.buy(want, 0, b.here); if (s) { x.fleet.use(s, b.here); if (!second) second = now; } }
         if (first && !want) fleet = now; if (c.rank >= 5 && !legend) legend = now;
       }
-      put('first upgrade', first || c.sim.playTime); put('second ship', second || c.sim.playTime); put('whole fleet', fleet || c.sim.playTime); if (legend) put('legend', legend); void trade;
+      put('income per hour', ((c.s.earned / c.sim.playTime) * 3600) * 60); put('first upgrade', first || c.sim.playTime); put('second ship', second || c.sim.playTime); put('whole fleet', fleet || c.sim.playTime); if (legend) put('legend', legend); void trade;
     }
     const mid = (l: number[]) => [...l].sort((a, z) => a - z)[Math.floor(l.length / 2)]; expect(mid(rows['first upgrade'])).toBeGreaterThan(5); expect(mid(rows['second ship'])).toBeGreaterThan(50); expect(mid(rows['second ship'])).toBeLessThan(95); expect(mid(rows['whole fleet'])).toBeGreaterThan(260); expect(mid(rows['whole fleet'])).toBeLessThan(430);
     console.log('MARK', Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, `${mid(v).toFixed(0)} min (${Math.min(...v).toFixed(0)}..${Math.max(...v).toFixed(0)})`])));

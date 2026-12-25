@@ -66,7 +66,7 @@ export const TRADED: Good[] = ['water', 'food', 'metals', 'rare', 'equipment', '
 /** Volume of a lot, m³. */
 export const LOT = 10;
 export const VOLUME: Record<Good, number> = { water: 10, food: 10, metals: 10, rare: 10, equipment: 10, medicine: 10, electronics: 10, samples: 2, ammo: 10, data: 0 };
-export const PRICE: Record<Good, number> = { water: 14, food: 26, metals: 40, rare: 150, equipment: 110, medicine: 90, electronics: 130, samples: 160, ammo: 70, data: 180 };
+export const PRICE: Record<Good, number> = { water: 45, food: 80, metals: 110, rare: 300, equipment: 240, medicine: 210, electronics: 190, samples: 240, ammo: 90, data: 180 };
 export const KINDS = ['mining', 'agrarian', 'industrial', 'scientific', 'port'] as const;
 export type ColonyKind = (typeof KINDS)[number];
 /** What a colony has plenty of (below 1) and what it lacks (above 1). */
@@ -77,7 +77,7 @@ export const TASTE: Record<ColonyKind, Partial<Record<Good, number>>> = {
   scientific: { medicine: 0.72, rare: 1.2, samples: 1.3, electronics: 1.2, water: 1.1, data: 1.15 },
   port: { food: 1.05, water: 1.02, metals: 1, equipment: 0.95 },
 };
-export const MARKET = { spread: 0.08, /** Change of a price per lot bought or sold, and the time in which half of it is gone, s. */ step: 0.022, half: 30 * 60, wave: 0.12, far: 0.18, most: 0.9, /** Income from trade against that from quests. */ limit: 0.7, trophies: 0.3 };
+export const MARKET = { spread: 0.08, /** Change of a price per lot bought or sold, and the time in which half of it is gone, s. */ step: 0.0032, /** The same for data: they lose their price quickly. */ stepData: 0.06, half: 30 * 60, wave: 0.12, far: 0.18, most: 0.9, /** Income from trade against that from quests. */ limit: 0.7, trophies: 0.3 };
 
 // ---- Colonies (U51, U61) ----
 export const GROWTH = { quests: 3, supplies: [40, 120], /** Credits per hour for the founder by level. */ share: [120, 300, 700], most: 20, name: 24, refound: 60 * 60, evacuate: [15, 30] };
@@ -97,7 +97,7 @@ export const UNIONS = ['commonwealth', 'frontier', 'reach'] as const;
 export type Union = (typeof UNIONS)[number];
 export const ATTITUDE = { hostile: -30, friend: 30, against: -15, rival: 10, ordinary: 3, heal: 10 * 60, healTo: -20, peace: 40, fee: 60 };
 export const COMBAT = {
-  arena: 60, away: 5, most: 8, few: 5, quiet: 15 * 60, /** Shares of encounters. */ shares: { pirates: 0.45, ai: 0.25, hostile: 0.25, aliens: 0.05 }, alienRank: 3,
+  arena: 60, away: 5, most: 8, few: 5, /** How many shoot at the player at the same time. */ atOnce: 3, quiet: 15 * 60, /** Shares of encounters. */ shares: { pirates: 0.45, ai: 0.25, hostile: 0.25, aliens: 0.05 }, alienRank: 3,
   weapons: {
     laser: { harm: 7, every: 0.16, speed: 120, range: 9, energy: 0.035, recover: 0.16 },
     missile: { harm: 55, every: 0.9, speed: 1.6, range: 30, count: 8, turn: 2.2 },
@@ -106,9 +106,9 @@ export const COMBAT = {
   /** Strength, damage per shot, seconds between shots, speed in km/s. */
   enemies: {
     interceptor: { shield: 18, hull: 34, harm: 4, every: 0.55, speed: 0.85, turn: 1.5, size: 0.05 },
-    heavy: { shield: 70, hull: 130, harm: 11, every: 1.5, speed: 0.4, turn: 0.55, size: 0.16 },
-    turret: { shield: 40, hull: 90, harm: 8, every: 1.1, speed: 0, turn: 0, size: 0.08 },
-    base: { shield: 150, hull: 600, harm: 14, every: 2, speed: 0, turn: 0, size: 1.5 },
+    heavy: { shield: 60, hull: 110, harm: 9, every: 1.6, speed: 0.4, turn: 0.55, size: 0.16 },
+    turret: { shield: 20, hull: 50, harm: 5, every: 1.8, speed: 0, turn: 0, size: 0.08 },
+    base: { shield: 100, hull: 420, harm: 7, every: 2.6, speed: 0, turn: 0, size: 1.5 },
     node: { shield: 60, hull: 90, harm: 5, every: 1.6, speed: 0.55, turn: 0.8, size: 0.12 },
   },
   easy: 0.55,

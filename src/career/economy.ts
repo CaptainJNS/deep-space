@@ -44,12 +44,12 @@ export interface Quote { good: Good; buy: number; sell: number; mid: number }
 /** `traces`: marks of the player on this market; `far`: 0..1 remoteness; `need`: goods asked for after a disaster or in a siege. */
 export function middle(c: Colony, good: Good, now: number, traces: Traces, far: number, need = 0): number {
   const taste = TASTE[c.kind][good] ?? 1, want = need && (good === 'medicine' || good === 'food' || good === 'equipment') ? 1 + 0.35 * need : 1;
-  return PRICE[good] * taste * wave(c.id, good, now) * (1 + MARKET.far * far * (taste >= 1 ? 1 : 0.2)) * want * Math.exp(MARKET.step * faded(traces[good], now) * (good === 'data' ? 3 : 1));
+  return PRICE[good] * taste * wave(c.id, good, now) * (1 + MARKET.far * far * (taste >= 1 ? 1 : 0.2)) * want * Math.exp(stepOf(good) * faded(traces[good], now));
 }
-const half = MARKET.spread / 2, coins = (x: number) => Math.max(1, Math.round(x));
+const stepOf = (g: Good) => (g === 'data' ? MARKET.stepData : MARKET.step), half = MARKET.spread / 2, coins = (x: number) => Math.max(1, Math.round(x));
 /** Price of the next lot. A lot sold right after it was bought always brings less. */
 export const buyPrice = (mid: number) => coins(mid * (1 + half));
-export const sellPrice = (mid: number, good: Good, rival = false) => coins(mid * Math.exp(-MARKET.step * (good === 'data' ? 3 : 1)) * (1 - half) * (rival ? TROPHY.rival : 1));
+export const sellPrice = (mid: number, good: Good, rival = false) => coins(mid * Math.exp(-stepOf(good)) * (1 - half) * (rival ? TROPHY.rival : 1));
 /** Colonies do not buy what was taken from their own union, and its rival pays more. */
 export const accepts = (c: Colony, from: Union | null) => !from || c.union !== from;
 export const onSale = (c: Colony, good: Good) => TRADED.includes(good) && c.level >= 2;
