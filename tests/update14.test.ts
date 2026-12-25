@@ -40,7 +40,7 @@ function game(seed = 1): Game {
 function silence(): BaseAudioContext {
   const ok = (...v: number[]) => { for (const x of v) if (!Number.isFinite(x)) throw new Error('not a finite number: ' + v.join()); };
   const param = () => { let v = 0; return { get value() { return v; }, set value(x: number) { ok(x); v = x; }, setValueAtTime: ok, setTargetAtTime: ok, linearRampToValueAtTime: ok, exponentialRampToValueAtTime(x: number, t: number) { ok(x, t); if (x <= 0) throw new Error('exponential to ' + x); } }; };
-  const node = () => ({ gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), playbackRate: param(), connect() {}, disconnect() {}, start: ok, stop: ok, setPeriodicWave() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), delayTime: param(), playbackRate: param(), connect(to: unknown) { return to; }, disconnect() {}, start: ok, stop: ok, setPeriodicWave() {} });
   return new Proxy({ sampleRate: 100 } as Record<string, unknown>, {
     get: (o, k: string) => k === 'sampleRate' ? 100 : k === 'createBuffer' ? (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }) : k === 'createPeriodicWave' ? () => ({}) : k.startsWith?.('create') ? node : o[k],
   }) as unknown as BaseAudioContext;

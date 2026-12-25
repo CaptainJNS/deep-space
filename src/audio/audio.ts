@@ -25,9 +25,13 @@ export function buildMix(ctx: BaseAudioContext, rnd: () => number = Math.random)
   const master = gain(ctx, 0.9), limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -9; limiter.knee.value = 9; limiter.ratio.value = 12; limiter.attack.value = 0.004; limiter.release.value = 0.22;
   master.connect(limiter); limiter.connect(ctx.destination);
-  const music = gain(ctx, 1, master), fx = gain(ctx, 1, master);
+  // The whole orchestra goes through one warm, slightly driven stage: it glues the layers and thickens the bass. The curve is straight for quiet music.
+  const drive = ctx.createWaveShaper(), curve = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 1.6; curve[i] = (Math.tanh(x + 0.06) - Math.tanh(0.06)) / 1.6; } drive.curve = curve; stereo(drive);
+  const body = ctx.createBiquadFilter(), sheen = ctx.createBiquadFilter(); body.type = 'lowshelf'; body.frequency.value = 95; body.gain.value = 2.5; sheen.type = 'highshelf'; sheen.frequency.value = 3600; sheen.gain.value = 5.5; stereo(body); stereo(sheen);
+  body.connect(drive); drive.connect(sheen); sheen.connect(master);
+  const music = gain(ctx, 1, body), fx = gain(ctx, 1, master);
   // Each bus has its own send so that volumes stay independent. The ship itself always sounds in the hall.
-  const conv = ctx.createConvolver(); conv.buffer = impulse(ctx, 4.2, 1.6, rnd); conv.connect(gain(ctx, 1.6, master));
+  const conv = ctx.createConvolver(); conv.buffer = impulse(ctx, 5.4, 1.5, rnd); conv.connect(gain(ctx, 1.6, master));
   stereo(conv); const wet = stereo(gain(ctx, 1)), rooms = new Rooms(ctx, wet, conv, master, rnd), wetFx = stereo(gain(ctx, 1, conv));
   const echo = ctx.createDelay(2), fb = gain(ctx, 0.42), tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2300;
   stereo(echo); stereo(tone); echo.delayTime.value = 0.43; echo.connect(tone); tone.connect(fb); fb.connect(echo); tone.connect(gain(ctx, 0.5, music)); tone.connect(gain(ctx, 0.3, wet));

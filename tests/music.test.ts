@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bridge, Conductor, type Trace } from '../src/audio/conductor';
 import { notesOf, PEAK, pitchOf, shiftsOf, signatureOf, TOP, VARIATIONS, vary } from '../src/audio/motif';
 import { CALM_SPACE, type Kind, type Situation } from '../src/audio/situation';
-import { chordOf, THEMES } from '../src/audio/themes';
+import { chordOf, THEMES, type Theme } from '../src/audio/themes';
 import { len } from '../src/core/math';
 import { Rng } from '../src/core/rng';
 import { TIME_SCALE } from '../src/core/time';
@@ -15,7 +15,7 @@ import { qRot } from '../src/core/math';
 function silence(): BaseAudioContext {
   const ok = (...v: number[]) => { for (const x of v) if (!Number.isFinite(x)) throw new Error('not a finite number: ' + v.join()); };
   const param = () => { let v = 0; return { get value() { return v; }, set value(x: number) { ok(x); v = x; }, setValueAtTime: ok, setTargetAtTime: ok, linearRampToValueAtTime: ok, exponentialRampToValueAtTime(x: number, t: number) { ok(x, t); if (x <= 0) throw new Error('exponential ramp to zero'); } }; };
-  const node = () => ({ gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), playbackRate: param(), connect() {}, disconnect() {}, start: ok, stop: ok, setPeriodicWave() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), delayTime: param(), playbackRate: param(), connect(to: unknown) { return to; }, disconnect() {}, start: ok, stop: ok, setPeriodicWave() {} });
   return new Proxy({ sampleRate: 100 } as Record<string, unknown>, {
     get: (o, k: string) => k === 'sampleRate' ? 100 : k === 'createBuffer' ? (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }) : k === 'createPeriodicWave' ? () => ({}) : k.startsWith?.('create') ? node : o[k],
   }) as unknown as BaseAudioContext;
@@ -72,7 +72,8 @@ describe('themes', () => {
   it('have harmonies that carry the melody', () => {
     // Distances from the root that sound like a colour of the chord and not like a wrong note.
     const soft = (pcs: number[], root: number, p: number) => { const d = mod(p - root, 12), major = pcs.includes(mod(root + 4, 12)); return d === 2 || d === 9 || d === 10 || (d === 5 && !major) || (d === 11 && major) || (d === 6 && major); };
-    for (const { t, name } of every) for (const line of [t.melody, ...(t.counter ? [t.counter.melody] : [])]) for (const prog of t.progs) for (const n of notesOf(line)) {
+    const pairs = (t: Theme): [string[], string][] => [...[t.melody, ...(t.counter ? [t.counter.melody] : [])].flatMap((l) => t.progs.map((p): [string[], string] => [l, p])), ...(t.verse ? [[t.verse.melody, t.verse.prog] as [string[], string]] : []), ...(t.descant ? [[t.descant.melody, t.progs[0]], [t.descant.verse, t.verse!.prog]] as [string[], string][] : [])];
+    for (const { t, name } of every) for (const [line, prog] of pairs(t)) for (const n of notesOf(line)) {
       const chord = chordOf(prog.split(' ')[Math.floor(n.at / 16)], t.key), p = pitchOf(t, 0, 0, n.deg), first = n.at === notesOf(line).find((x) => x.at >= Math.floor(n.at / 16) * 16)!.at;
       if (first || n.len * t.stretch > 8) expect(chord.pcs.includes(mod(p, 12)) || soft(chord.pcs, chord.root, p), `${name}: ${prog}, degree ${n.deg} at ${n.at}`).toBe(true);
     }
