@@ -6,6 +6,7 @@ import { Colonization } from './career/colonization';
 import { DockState } from './career/dock';
 import { WEAPONS, type FightEvent } from './career/fight';
 import { TUNE } from './flight/tuning';
+import { COMBAT } from './career/balance';
 import { fromSun, portId } from './career/colony';
 import { scenery } from './career/world';
 import { clamp, dot, len, qRight } from './core/math';
@@ -71,6 +72,8 @@ export class ColonyMode {
   }
   /** After a load or a new game: nothing of the earlier flight is left. */
   again() { this.dark = 0; this.bill = null; this.pressed = false; this.x.loading = null; this.x.finished = []; if (this.x.antenna.on) this.x.antenna.toggle(); this.x.fight.stopAll(); this.g.ui?.blackout(false); this.worn = ''; this.dress(); }
+  /** A game saved in a dock goes on in the dock. */
+  wake() { const y = this.on ? this.career.station() : null; if (y && y.d < y.body.boundary * 0.95 && this.g.sim.state.id !== 'dock') { this.x.moor(y.c.id); this.g.rig.snap(this.g.sim); } }
   setDifficulty(d: 'easy' | 'normal' | 'none') { this.career.s.difficulty = d; if (d === 'none') this.x.fight.stopAll(); }
   private worn = '';
   /** The ship in the picture is always the one the player flies. */
@@ -116,7 +119,7 @@ export class ColonyMode {
     const was = !!this.x.loading; this.x.idle(dt); if (this.x.loading && !was) this.cue('load'); if (was && !this.x.loading) this.g.ui.refreshPanels(); if (!this.g.overlay) this.g.open('station');
   }
   step(dt: number, input: FlightInput, held: boolean, fire: boolean) {
-    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll(); g.autopilot.linger = x.quests.scanning ? 1e9 : 4;
+    const { x, g, career: c } = this, look = g.rig.q; if (g.sim.state.id === 'tunnel') x.fight.stopAll(); g.autopilot.linger = x.quests.scanning ? 1e9 : 4; x.fight.most = g.renderer.presetName === 'minimum' ? COMBAT.few : COMBAT.most;
     if (this.pressed || x.haul.hold) { if (!held) this.pressed = false; x.haul.press2(held && this.pressed, dt); }
     if (fire && x.fight.on && x.fight.armed && x.fight.target) x.fight.fire(look);
     // In front of a map the fight waits.

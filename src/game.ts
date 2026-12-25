@@ -265,7 +265,7 @@ export class Game implements Progress {
   resize() { this.renderer.resize(window.innerWidth, window.innerHeight); }
   play(fresh: boolean) {
     this.audio.start();
-    if (fresh) { this.debug?.forget(); reset(this); this.colony.again(); this.saves.stable.reset(); this.rig.snap(this.sim); }
+    if (fresh) { this.debug?.forget(); reset(this); this.colony.again(); this.saves.stable.reset(); this.rig.snap(this.sim); } else this.colony.wake();
     this.mode = 'play'; this.setClean(false); this.photo = null; this.hull.reset();
     this.saves.start(); this.saves.save();
     this.ui.hideStart();
@@ -551,7 +551,7 @@ export class Game implements Progress {
     this.debug?.end(true);
     const { relocated } = this.saves.load(d); this.colony.again();
     this.rig.snap(this.sim, d.view); this.hull.reset(); this.map.selected = null;
-    if (!wasPlaying) this.play(false); else { this.saves.save(); this.closeOverlay(); }
+    if (!wasPlaying) this.play(false); else { this.colony.wake(); this.saves.save(); this.closeOverlay(); }
     this.ui.toast(t(relocated ? 'msg.relocated' : 'msg.loaded'), { ms: 9000, action: [t('msg.undo'), () => this.undoLoad()] });
   }
   undoLoad() { this.debug?.end(true); if (this.saves.undo()) { this.colony.again(); this.rig.snap(this.sim); this.saves.save(); this.ui.toast(t('msg.undone')); this.ui.refreshPanels(); } }
