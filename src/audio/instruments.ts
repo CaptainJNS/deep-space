@@ -50,6 +50,16 @@ export class Sleeper {
     return back;
   }
 }
+/** An ensemble: two copies a few milliseconds late whose delay drifts, one on each side. It turns a few oscillators into a section of players. */
+export function ensemble(ctx: BaseAudioContext, to: AudioNode, depth = 0.0026): GainNode {
+  const input = stereo(gain(ctx, 1)); input.connect(gain(ctx, 0.72, to));
+  [[-0.85, 0.013, 0.31], [0.85, 0.019, 0.43]].forEach(([side, time, speed]) => {
+    const d = stereo(ctx.createDelay(0.05)), pan = ctx.createStereoPanner(), slow = ctx.createOscillator(), fast = ctx.createOscillator(); d.delayTime.value = time; pan.pan.value = side;
+    slow.frequency.value = speed; slow.connect(gain(ctx, depth)).connect(d.delayTime); fast.frequency.value = 5.3 + side; fast.connect(gain(ctx, depth * 0.045)).connect(d.delayTime); slow.start(); fast.start();
+    input.connect(d); d.connect(pan); pan.connect(gain(ctx, 0.62, to));
+  });
+  return input;
+}
 /** Sustained chord of several voices whose pitches glide. */
 export class Pad {
   readonly out: GainNode;
@@ -160,7 +170,8 @@ export class Orchestra {
       s.detune.value = det; vib?.connect(s.detune); s.connect(gain(ctx, lv, f)); s.start(at); s.stop(end);
     }
     f.frequency.setValueAtTime(o.cut * 0.5, at); f.frequency.setTargetAtTime(o.cut, at, o.attack * 0.7); f.frequency.setTargetAtTime(o.cut * 0.45, body, o.release);
-    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(o.level, at + o.attack); g.gain.setTargetAtTime(0, body, o.release * 0.6);
+    g.gain.setValueAtTime(0, at); if (o.dur > 0.9) { g.gain.linearRampToValueAtTime(o.level * 0.78, at + o.attack); g.gain.linearRampToValueAtTime(o.level * 1.08, body); } else g.gain.linearRampToValueAtTime(o.level, at + o.attack);
+    g.gain.setTargetAtTime(0, body, o.release * 0.6);
     if (vowel === undefined) f.connect(g); else for (const [hz, q, lv] of VOWEL[vowel]) { const b = filter(ctx, 'bandpass', hz, q); f.connect(b); b.connect(gain(ctx, lv, g)); }
     this.place(g, o.pan, to);
   }
@@ -187,15 +198,15 @@ export class Orchestra {
         hit(ctx, this.noise, at, { dur: 0.05, level: 0.028 * L, type: 'bandpass', f: 380 + mtof(note), q: 1.2, attack: 0.009, pan }, to, this.rnd() * 2); break;
       }
       case 'cello': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.16, release: 0.35, cut: 420 + mtof(note) * 4, q: 1.2, pan, vibrato: 14 }, [['sawtooth', -4, 0.5], ['sawtooth', 5, 0.4], ['triangle', 0, 0.35]], to); break;
-      case 'violin': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.28, release: 0.5, cut: 900 + mtof(note) * 2.5, pan, vibrato: 11 }, [['sawtooth', -9, 0.4], ['sawtooth', 8, 0.4], ['sawtooth', 1, 0.3]], to); break;
-      case 'horn': this.hold(note, at, { dur, level: 0.30 * L, attack: Math.min(0.14, dur * 0.5), release: Math.min(0.35, dur * 1.2), cut: 260 + mtof(note) * 2.4, q: 0.9, pan, bend: 0.985 }, [['sawtooth', -5, 0.5], ['sawtooth', 5, 0.5]], to); break;
-      // Three ranks of pipes: 8 foot twice, 16 foot below, 4 foot above, and the breath with which a pipe begins to speak
+      case 'violin': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.28, release: 0.5, cut: 2200 + mtof(note) * 3.5, pan, vibrato: 11 }, [['sawtooth', -13, 0.28], ['sawtooth', -5, 0.28], ['sawtooth', 4, 0.28], ['sawtooth', 12, 0.28]], to); break;
+      case 'horn': this.hold(note, at, { dur, level: 0.30 * L, attack: Math.min(0.14, dur * 0.5), release: Math.min(0.35, dur * 1.2), cut: 420 + mtof(note) * 3.4, q: 0.9, pan, bend: 0.985, vibrato: 5 }, [['sawtooth', -8, 0.36], ['sawtooth', 1, 0.36], ['sawtooth', 9, 0.36], ['triangle', -1200, 0.22]], to); break;
+      // Ranks of pipes: 8 foot twice, 16 foot below, 4 foot, a twelfth and 2 foot above, and the breath with which a pipe begins to speak
       case 'organ': {
-        this.hold(note, at, { dur, level: 0.17 * L, attack: 0.045, release: 0.22, cut: 3600 * (o.tone ?? 1), pan }, [[waves.organ, -3, 0.5], [waves.organ, 4, 0.42], ['sine', -1200, 0.3], ['triangle', 1202, 0.13]], to);
+        this.hold(note, at, { dur, level: 0.17 * L, attack: 0.045, release: 0.22, cut: 5600 * (o.tone ?? 1), pan }, [[waves.organ, -3, 0.42], [waves.organ, 4, 0.36], ['sine', -1200, 0.32], [waves.organ, 1202, 0.16], ['sine', 1902, 0.07], ['triangle', 2403, 0.05]], to);
         hit(ctx, this.noise, at, { dur: 0.09, level: 0.05 * L * (o.tone ?? 1), type: 'bandpass', f: Math.min(3000, mtof(note) * 3), q: 3, attack: 0.012, pan }, to, this.rnd() * 2); break;
       }
       // An analog polysynth of the eighties: a lead whose filter opens and closes, short brassy chords, an electric piano
-      case 'analog': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.025, release: 0.4, cut: 650 + mtof(note) * 2.8, q: 2.4, pan, vibrato: 10, bend: 0.985 }, [['sawtooth', -10, 0.42], ['sawtooth', 9, 0.42], ['square', -1200, 0.2]], to); break;
+      case 'analog': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.025, release: 0.4, cut: 1100 + mtof(note) * 3.6, q: 1.6, pan, vibrato: 12, bend: 0.97 }, [['sawtooth', -17, 0.24], ['sawtooth', -7, 0.3], ['sawtooth', 6, 0.3], ['sawtooth', 16, 0.24], ['square', -1200, 0.2]], to); break;
       case 'poly': for (const det of [-9, 8]) pluck(ctx, note, at, { type: 'sawtooth', dur: Math.max(0.3, Math.min(dur, 0.7)), level: 0.06 * L, cut: 330 + mtof(note) * 1.1, sweep: 4.2, q: 2.6, attack: 0.007, pan: (pan ?? 0) * 0.6 + (det < 0 ? -0.25 : 0.25), detune: det }, to); break;
       case 'keys': {
         const d = 1.4 + 1.6 * low, hz = mtof(note), g = gain(ctx, 0), c = ctx.createOscillator(); this.place(g, pan, to); c.frequency.value = hz; c.connect(g);
@@ -208,7 +219,10 @@ export class Orchestra {
       case 'glass': this.ring(note, at, [[1, 1, 2.8], [2, 0.12, 2], [2.76, 0.16, 1.3], [5.4, 0.03, 0.7]], 0.125 * L, 0.012, pan, to); break;
       case 'bell': this.ring(note, at, [[0.5, 0.42, 3.4], [1, 1, 3], [2.0, 0.28, 1.8], [3.01, 0.09, 1.1], [4.23, 0.03, 0.7]], 0.085 * L, 0.006, pan, to); break;
       case 'harp': pluck(ctx, note, at, { type: 'triangle', dur: 1.3, level: 0.13 * L, cut: 500 + mtof(note) * 1.8, sweep: 2.6, q: 0.6, attack: 0.006, pan }, to); break;
-      case 'short': for (const det of [-7, 7]) pluck(ctx, note, at, { type: 'sawtooth', dur: Math.min(dur, 0.26), level: 0.055 * L, cut: 900 + mtof(note) * 1.6, sweep: 2.2, attack: 0.012, pan, detune: det }, to); break;
+      case 'short':
+        for (const det of [-7, 7]) pluck(ctx, note, at, { type: 'sawtooth', dur: Math.min(dur, 0.26), level: 0.055 * L, cut: 1700 + mtof(note) * 2.4, sweep: 2.4, attack: 0.01, pan, detune: det }, to);
+        // The bow bites the string
+        hit(ctx, this.noise, at, { dur: 0.035, level: 0.035 * L, type: 'highpass', f: 4200, q: 0.5, attack: 0.004, pan }, to, this.rnd() * 2); break;
       case 'saw': pluck(ctx, note, at, { type: 'sawtooth', dur: 0.24, level: 0.075 * L, cut: 700 + mtof(note), sweep: 3, q: 5, attack: 0.005, pan }, to); break;
       // Synthesizers that hold a long note
       case 'synth': this.hold(note, at, { dur, level: 0.17 * L, attack: 0.03, release: 0.28, cut: 500 + mtof(note) * 3, q: 1.6, pan, vibrato: 9 }, [['sawtooth', -7, 0.45], ['sawtooth', 7, 0.45], ['triangle', 0, 0.3]], to); break;
@@ -234,8 +248,8 @@ export class Orchestra {
   drum(d: Drum, at: number, L: number, pan: number, to: AudioNode) {
     const { ctx, noise, rnd } = this, off = rnd() * 2, h = (dur: number, level: number, type: BiquadFilterType, f: number, q: number, attack = 0.002, dst = to) => hit(ctx, noise, at, { dur, level: level * L, type, f, q, attack, pan }, dst, off);
     switch (d) {
-      case 'kick': boom(ctx, at, 125, 44, 0.42, 0.42 * L, to); h(0.02, 0.10, 'bandpass', 1900, 0.8, 0.003); break;
-      case 'taiko': boom(ctx, at, 96, 40, 1.5, 0.52 * L, to); h(0.12, 0.16, 'lowpass', 520, 0.8, 0.004); break;
+      case 'kick': boom(ctx, at, 160, 46, 0.46, 0.5 * L, to); h(0.02, 0.10, 'bandpass', 1900, 0.8, 0.003); break;
+      case 'taiko': boom(ctx, at, 110, 41, 1.7, 0.56 * L, to); boom(ctx, at, 190, 84, 0.5, 0.2 * L, to); h(0.16, 0.24, 'lowpass', 900, 0.8, 0.003); h(0.03, 0.12, 'bandpass', 2300, 0.8); break;
       case 'timpani': boom(ctx, at, 112, 74, 1.3, 0.34 * L, to); h(0.05, 0.05, 'lowpass', 700, 0.8, 0.004); break;
       case 'tom': boom(ctx, at, 190, 96, 0.5, 0.23 * L, to); h(0.05, 0.06, 'bandpass', 700, 1); break;
       case 'tick': h(0.026, 0.30, 'bandpass', 3400, 2.6, 0.004); break;
@@ -250,6 +264,8 @@ export class Orchestra {
         g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.26 * L, at + 0.004); g.gain.linearRampToValueAtTime(0.17 * L, at + 0.17); g.gain.linearRampToValueAtTime(0, at + 0.2); s.start(at, off); s.stop(at + 0.22); break;
       }
       case 'clap': for (const d of [0, 0.011, 0.024]) hit(ctx, noise, at + d, { dur: d ? 0.13 : 0.02, level: 0.26 * L, type: 'bandpass', f: 1250, q: 1.3, pan }, to, off); break;
+      // A great cymbal: long, wide, without a hard edge
+      case 'crash': h(3.2, 0.34, 'highpass', 3600, 0.4, 0.004); h(1.4, 0.12, 'bandpass', 2100, 0.5, 0.006); break;
       case 'hat': h(0.035, 0.2, 'highpass', 5200, 0.6, 0.002); break;
       case 'metal': this.ring(62, at, [[1, 1, 0.5], [1.47, 0.8, 0.42], [2.09, 0.6, 0.35], [2.56, 0.45, 0.3], [3.39, 0.25, 0.2]], 0.06 * L, 0.005, pan, to); h(0.1, 0.06, 'bandpass', 2800, 0.9, 0.004); break;
       case 'clank': this.ring(50, at, [[1, 1, 0.6], [1.68, 0.8, 0.5], [2.71, 0.6, 0.35], [4.12, 0.4, 0.2]], 0.09 * L, 0.006, pan, to); h(0.04, 0.16, 'bandpass', 1300, 2.5, 0.005); break;
@@ -257,6 +273,14 @@ export class Orchestra {
       case 'far': boom(ctx, at, 88, 46, 2.6, 0.36 * L, to); boom(ctx, at + 0.02, 176, 92, 1.6, 0.13 * L, to); h(0.5, 0.10, 'lowpass', 260, 0.7, 0.05); break;
       case 'crack': boom(ctx, at, 150, 58, 0.34, 0.20 * L, this.dirt); h(0.09, 0.22, 'bandpass', 850, 0.9, 0.006, this.dirt); break;
     }
+  }
+  /** Deep brass that tears open and closes again: root, fifth and octave of trombones, half of them crushed, above a clean floor. */
+  braam(root: number, at: number, dur: number, level: number, to: AudioNode) {
+    const { ctx } = this, g = gain(ctx, 0, to), f = filter(ctx, 'lowpass', 110, 1.1), end = at + dur * 1.9, crush = gain(ctx, 0.35, this.dirt); f.connect(g); f.connect(crush); crush.gain.setTargetAtTime(0, at + dur * 0.5, dur * 0.2);
+    f.frequency.setValueAtTime(110, at); f.frequency.exponentialRampToValueAtTime(1500, at + 0.16); f.frequency.setTargetAtTime(170, at + 0.22, dur * 0.3);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.07); g.gain.setTargetAtTime(0, at + dur * 0.45, dur * 0.28);
+    for (const [k, det, lv] of [[0, -11, 0.3], [0, 9, 0.3], [7, 4, 0.14], [12, -8, 0.24], [12, 12, 0.24], [24, 3, 0.08]]) { const s = ctx.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(mtof(root + k) * 0.965, at); s.frequency.setTargetAtTime(mtof(root + k), at, 0.06); s.detune.value = det; s.connect(gain(ctx, lv * level / Math.max(level, 0.2), f)); s.start(at); s.stop(end); }
+    boom(ctx, at, mtof(root) * 1.6, mtof(root), dur, level * 1.1, to);
   }
   /** A cloud of tiny tones with round edges. */
   grain(note: number, at: number, len: number, level: number, pan: number, to: AudioNode) {

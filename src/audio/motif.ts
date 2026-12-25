@@ -52,7 +52,9 @@ export function shiftsOf(T: Theme): number[] {
   let keys = known.get(T);
   if (!keys) {
     const lines = Array.from({ length: VARIATIONS + 1 }, (_, v) => vary(notesOf(T.melody), v));
-    keys = [-3, -2, -1, 0, 1, 2, 3].filter((s) => lines.every((l) => { const p = l.map((n) => pitchOf(T, T.leadOct, s, n.deg)); return Math.max(...p) <= PEAK && p.filter((x) => x > TOP).length <= 1; }));
+    if (T.verse) lines.push(notesOf(T.verse.melody));
+    if (T.descant) lines.push(...[T.descant.melody, T.descant.verse].map((m) => notesOf(m).map((n) => ({ ...n, deg: n.deg + (T.descant!.oct - T.leadOct) * T.scale.length }))));
+    keys = [-3, -2, -1, 0, 1, 2, 3].filter((s) => lines.every((l) => { const p = l.map((n) => pitchOf(T, T.leadOct, s + (T.lift ?? 0), n.deg)); return Math.max(...p) <= (T.lift ? TOP : PEAK) && p.filter((x) => x > TOP).length <= 1; }));
     known.set(T, keys);
   }
   return keys;
