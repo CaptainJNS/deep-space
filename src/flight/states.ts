@@ -131,7 +131,7 @@ export class WarpState implements FlightState {
     cap *= 0.02 + 0.98 * align;
     const floor = TUNE.warpBrake * s.pace * 0.6 * Math.min(s.scale, dist);
     // Until the ship has turned to its goal the clock stands still.
-    this.eta = warpEta(dist, s.speed, floor, full.arrive, s.pace) + 0.8 * (1 - align);
+    this.eta = warpEta(dist, s.speed, floor, full.arrive, s.pace, s.push) + 0.8 * (1 - align);
     s.speed = Math.min(s.speed + TUNE.warpGrow * s.pace * s.push * Math.max(s.speed, floor) * dt, s.speed > cap ? mix(s.speed, cap, damp(12, dt)) : cap);
     s.lateral = mix(s.lateral, 0, damp(4, dt));
     s.decayKick(dt);

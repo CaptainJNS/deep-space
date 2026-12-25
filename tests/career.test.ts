@@ -1,24 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { Autopilot } from '../src/autopilot/autopilot';
 import { SHIPS } from '../src/career/balance';
-import { Career } from '../src/career/career';
 import { portId, startColonies } from '../src/career/colony';
 import { newShip, traits, upgradePrice, warpFuel, type Ship } from '../src/career/ships';
 import { len, mul, norm, qLook } from '../src/core/math';
-import { NO_INPUT, Sim } from '../src/flight/sim';
-import { placeAtStart } from '../src/flight/start';
+import { NO_INPUT } from '../src/flight/sim';
 import { CruiseState, OrbitState, WarpState } from '../src/flight/states';
-import { Route } from '../src/navigation/route';
 import { decodeSync, encodeSync, SaveError } from '../src/save/codec';
 import { apply, capture, StableTracker, type Game } from '../src/save/progress';
 import { SHIP_IDS } from '../src/ships/look';
 import { Catalog } from '../src/universe/catalog';
+import { world } from './career.world';
 
-export function world(colony = true) {
-  const sim = new Sim(new Catalog()), route = new Route(), autopilot = new Autopilot(sim, route), career = colony ? new Career(sim, route) : null;
-  career?.install(); placeAtStart(sim); sim.director.due = 1e9;
-  return { sim, route, autopilot, journal: [], career } as Game & { career: Career };
-}
 const fly = (g: Game, until: () => boolean, most = 200) => { for (let i = 0; i < most * 30 && !until(); i++) { g.sim.step(1 / 30, NO_INPUT); g.career?.step(1 / 30); } return until(); };
 const near = (g: Game, id: string) => { const o = g.sim.cat.resolve(id)!, p = mul(norm([1, 0.3, 0.2]), o.arrive * 1.2); g.sim.setState(new CruiseState()); g.sim.place({ ...g.sim.cat.locOf(o), p }, qLook(mul(p, -1), [0, 1, 0])); };
 
