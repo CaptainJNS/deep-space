@@ -1,4 +1,4 @@
-import { Conductor, type RoomMix } from './conductor';
+import { Conductor, type Outcome, type RoomMix } from './conductor';
 import { Effects, type Cue } from './effects';
 import { gain, impulse, stereo } from './instruments';
 import { CALM_SPACE, type Situation } from './situation';
@@ -64,13 +64,15 @@ export class GameAudio {
     if (this.ctx && this.mix) this.mix.effects.update(this.ctx.currentTime, this.power * this.gate, s.warp * this.gate, s.wormhole * this.gate, rumble * this.gate);
   }
   volumes(music: number, fx: number) { this.vol = { music, fx }; this.apply(0.08); }
-  /** The menu keeps the music playing at a lower volume and silences the ship. */
-  setMode(playing: boolean) { this.duck = playing ? 1 : 0.45; this.gate = playing ? 1 : 0; this.apply(0.5); }
+  /** The menu keeps the music playing at a lower volume and silences the ship. The start screen has a theme of its own and plays it in full. */
+  setMode(playing: boolean, title = false) { this.duck = playing || title ? 1 : 0.45; this.gate = playing ? 1 : 0; this.apply(0.5); }
   private apply(tc: number) {
     if (!this.ctx || !this.mix) return;
     const t = this.ctx.currentTime;
     for (const n of [this.mix.music, this.mix.wet]) n.gain.setTargetAtTime(this.vol.music ** 1.6 * this.duck, t, tc);
     for (const n of [this.mix.fx, this.mix.wetFx]) n.gain.setTargetAtTime(this.vol.fx ** 1.6, t, tc);
   }
+  /** How a quest or the founding of a colony ended, told by the music itself. */
+  outcome(what: Outcome) { if (this.mix && this.ctx?.state === 'running') this.mix.conductor.flourish(what); }
   cue(c: Cue, strength = 1) { if (this.ctx && this.mix && this.ctx.state === 'running') this.mix.effects.play(c, undefined, strength, this.mix.conductor.voice); }
 }

@@ -2,7 +2,7 @@ import { add, clamp, dot, len, mul, norm, qAxis, qFwd, qMul, qNorm, qRot, smooth
 import { Autopilot } from './autopilot/autopilot';
 import { Course } from './navigation/course';
 import { GameAudio } from './audio/audio';
-import type { Situation } from './audio/situation';
+import { CALM_SPACE, type Situation } from './audio/situation';
 import { hashStr } from './core/rng';
 import { NO_INPUT, Sim, type FlightInput } from './flight/sim';
 import { DebugMode } from './debug/mode';
@@ -135,10 +135,16 @@ export class Game implements Progress {
     r.probe = 1; this.resize(); if (r.lost) return;
     this.ui.progress(1);
     this.mode = 'start';
-    this.ui.showStart();
+    this.ui.showStart(); this.overture();
     this.last = performance.now(); this.armed = 40;
     requestAnimationFrame(this.frame);
     void this.visitLink(); window.addEventListener('hashchange', () => void this.visitLink());
+  }
+  /** A browser allows sound only after a click or a key: the first one opens the theme of the start screen. */
+  private overture() {
+    this.audio.setMode(false, true);
+    const go = () => { for (const e of ['pointerdown', 'keydown'] as const) window.removeEventListener(e, go, true); this.audio.start(); };
+    for (const e of ['pointerdown', 'keydown'] as const) window.addEventListener(e, go, true);
   }
   private quality(): Quality { return { preset: this.settings.preset, auto: this.settings.autoPreset }; }
   /** Draws until everything in view has arrived: shaders, textures, the kept sky. `limit` in ms. */
@@ -284,7 +290,7 @@ export class Game implements Progress {
     this.ui.setWaiting(this.waiting);
     this.audio.setMode(this.mode === 'play' && this.overlay !== 'menu' && !this.photo);
   }
-  toStart() { this.saves.save(); this.closeOverlay(false); this.mode = 'start'; this.input.release(); this.setWaiting(false); this.ui.showStart(); }
+  toStart() { this.saves.save(); this.closeOverlay(false); this.mode = 'start'; this.input.release(); this.setWaiting(false); this.audio.setMode(false, true); this.ui.showStart(); }
   open(o: Exclude<Overlay, null>) {
     if (this.mode !== 'play') return;
     if (this.photo) this.leavePhoto();
@@ -705,6 +711,7 @@ export class Game implements Progress {
   }
   /** Describes the scene for the music. An undiscovered thing is only heard as a call without a name. */
   situation(): Situation {
+    if (this.mode !== 'play') return { ...CALM_SPACE, kind: 'title', near: 1, size: 1 };
     const { sim } = this, st = sim.state, f = this.aimDir();
     type Seen = { id: string; kind: Situation['kind']; seed: number; near: number; size: number; score: number; body?: Body };
     const none: Seen = { id: '', kind: 'void', seed: 0, near: 0, size: 0, score: 0 };
@@ -738,7 +745,7 @@ export class Game implements Progress {
       flash: first.kind === 'pulsar' && first.body ? flashOf(first.body, sim.relTo(sim.cat.bodyObj(sys!, first.body)), sim.t) : null,
       speed: clamp(sim.speed / Math.max(sim.scale * 0.8, 1e-6)), warp: this.renderer.warpAmount > 0.1 && (st.id === 'warp' || (orbit && !orbit.settled)) ? clamp(this.renderer.warpAmount * 1.3) : 0,
       orbit: orbit?.settled ? orbit.time : 0, danger, disk: this.disk.gas * (0.4 + 0.6 * this.disk.deep), wormhole: st.id === 'tunnel' ? 1 : 0,
-      landing: this.landing(), skim: sim.skim, signal: now || danger ? null : this.beacon.listen(this.rig.q),
+      landing: this.landing(), skim: sim.skim, haste: 0, signal: now || danger ? null : this.beacon.listen(this.rig.q),
     });
   }
 }

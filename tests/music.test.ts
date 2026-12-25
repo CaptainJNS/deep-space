@@ -155,9 +155,27 @@ describe('response to objects', () => {
       expect(first, name).toBeDefined(); expect(first!.at - 30, name).toBeLessThan(9);
     }
   });
+  it('never lets the pulse stop when one theme gives way to another', () => {
+    const pulse: Kind[] = ['blueStar', 'belt', 'lava', 'galaxy', 'gasGiant', 'swarm', 'quasar', 'earthlike'];
+    for (const a of pulse) for (const b of pulse) if (a !== b) {
+      const { c, ev } = make(3); for (let t = 0; t < 34; t += 0.1) c.update(t, near(t < 16 ? a : b, { seed: 5 }));
+      const at = ev.filter((e) => ['arp', 'bass', 'drum'].includes(e.part) && e.at > 14 && e.at < 32).map((e) => e.at);
+      for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], `${a} to ${b} at ${at[i]}`).toBeLessThan(1.7);
+    }
+  });
+  it('opens the start screen with its own theme', () => { const { c, ev } = make(2); for (let t = 0; t < 6; t += 0.1) c.update(t, near('title')); expect(c.info.kind).toBe('title'); expect(ev.find((e) => e.part === 'lead')!.at).toBeLessThan(4); expect(c.info.bpm).toBeCloseTo(THEMES.title[0].bpm, 0); });
+  it('tells how a quest ended in the chord that sounds, and lets a deadline tick', () => {
+    for (const what of ['won', 'lost', 'founded'] as const) {
+      const { c, ev } = make(6), s = near('nebula'); let told = false;
+      for (let t = 0; t < 26; t += 0.1) { if (t > 16 && !told) { told = true; c.flourish(what); } c.update(t, s); }
+      const cheer = ev.filter((e) => e.part === 'cheer'); expect(cheer.length, what).toBeGreaterThan(2); expect(cheer[0].at).toBeGreaterThan(16); expect(cheer[0].at).toBeLessThan(17.6); for (const e of cheer) expect(e.note).toBeLessThanOrEqual(TOP);
+    }
+    const ticks = (haste: number) => { const { c, ev } = make(6); for (let t = 0; t < 30; t += 0.1) c.update(t, near('nebula', { haste })); return ev.filter((e) => e.part === 'haste').length; };
+    expect(ticks(0)).toBe(0); expect(ticks(0.3)).toBeGreaterThan(15); expect(ticks(1)).toBeGreaterThan(ticks(0.3) * 1.4);
+  });
   it('knows an object by its seed', () => {
     for (const k of kinds.filter((x) => x !== 'void')) {
-      const visit = (rng: number, seed: number) => { const { c, ev } = make(rng); for (let t = 0; t < 10; t += 0.1) c.update(t, near(k, { seed })); return { take: c.info.take, key: c.info.key, combo: c.info.combo, first: ev.find((e) => e.part === 'lead' && e.at > 2.5 && e.what === THEMES[k][c.info.take].lead)?.note }; };
+      const visit = (rng: number, seed: number) => { const { c, ev } = make(rng); let own = Infinity; for (let t = 0; t < 10; t += 0.1) { c.update(t, near(k, { seed })); if (own === Infinity && c.info.kind === k && !c.info.waiting) own = t - 0.05; } return { take: c.info.take, key: c.info.key, combo: c.info.combo, first: ev.find((e) => e.part === 'lead' && e.at > own && e.what === THEMES[k][c.info.take].lead)?.note }; };
       const a = visit(1, 42); expect(visit(2, 42)).toEqual(a); expect(visit(99, 42)).toEqual(a);
       const all = new Set(Array.from({ length: 200 }, (_, i) => { const s = signatureOf(THEMES[k], i * 7919); return `${s.take} ${s.shifts[s.take]}`; }));
       expect(all.size, k).toBe(THEMES[k].reduce((n, t) => n + shiftsOf(t).length, 0));

@@ -189,7 +189,21 @@ export class Orchestra {
       case 'cello': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.16, release: 0.35, cut: 420 + mtof(note) * 4, q: 1.2, pan, vibrato: 14 }, [['sawtooth', -4, 0.5], ['sawtooth', 5, 0.4], ['triangle', 0, 0.35]], to); break;
       case 'violin': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.28, release: 0.5, cut: 900 + mtof(note) * 2.5, pan, vibrato: 11 }, [['sawtooth', -9, 0.4], ['sawtooth', 8, 0.4], ['sawtooth', 1, 0.3]], to); break;
       case 'horn': this.hold(note, at, { dur, level: 0.30 * L, attack: Math.min(0.14, dur * 0.5), release: Math.min(0.35, dur * 1.2), cut: 260 + mtof(note) * 2.4, q: 0.9, pan, bend: 0.985 }, [['sawtooth', -5, 0.5], ['sawtooth', 5, 0.5]], to); break;
-      case 'organ': this.hold(note, at, { dur, level: 0.17 * L, attack: 0.045, release: 0.16, cut: 3600 * (o.tone ?? 1), pan }, [[waves.organ, -3, 0.6], [waves.organ, 4, 0.5]], to); break;
+      // Three ranks of pipes: 8 foot twice, 16 foot below, 4 foot above, and the breath with which a pipe begins to speak
+      case 'organ': {
+        this.hold(note, at, { dur, level: 0.17 * L, attack: 0.045, release: 0.22, cut: 3600 * (o.tone ?? 1), pan }, [[waves.organ, -3, 0.5], [waves.organ, 4, 0.42], ['sine', -1200, 0.3], ['triangle', 1202, 0.13]], to);
+        hit(ctx, this.noise, at, { dur: 0.09, level: 0.05 * L * (o.tone ?? 1), type: 'bandpass', f: Math.min(3000, mtof(note) * 3), q: 3, attack: 0.012, pan }, to, this.rnd() * 2); break;
+      }
+      // An analog polysynth of the eighties: a lead whose filter opens and closes, short brassy chords, an electric piano
+      case 'analog': this.hold(note, at, { dur, level: 0.15 * L, attack: 0.025, release: 0.4, cut: 650 + mtof(note) * 2.8, q: 2.4, pan, vibrato: 10, bend: 0.985 }, [['sawtooth', -10, 0.42], ['sawtooth', 9, 0.42], ['square', -1200, 0.2]], to); break;
+      case 'poly': for (const det of [-9, 8]) pluck(ctx, note, at, { type: 'sawtooth', dur: Math.max(0.3, Math.min(dur, 0.7)), level: 0.06 * L, cut: 330 + mtof(note) * 1.1, sweep: 4.2, q: 2.6, attack: 0.007, pan: (pan ?? 0) * 0.6 + (det < 0 ? -0.25 : 0.25), detune: det }, to); break;
+      case 'keys': {
+        const d = 1.4 + 1.6 * low, hz = mtof(note), g = gain(ctx, 0), c = ctx.createOscillator(); this.place(g, pan, to); c.frequency.value = hz; c.connect(g);
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.16 * L, at + 0.006); g.gain.setTargetAtTime(0, at + 0.006, d * 0.32);
+        // The hammer is a second tone that bends the first one: bright at the start, round after a moment
+        for (const [k, index, fade] of [[1, 1.5, 0.5], [7, 0.32, 0.09]]) { const m = ctx.createOscillator(), b = gain(ctx, 0); m.frequency.value = hz * k; b.gain.setValueAtTime(hz * index, at); b.gain.setTargetAtTime(hz * index * 0.12, at, fade); m.connect(b); b.connect(c.frequency); m.start(at); m.stop(at + d * 2.6); }
+        c.start(at); c.stop(at + d * 2.6); break;
+      }
       case 'voice': this.hold(note, at, { dur, level: (0.3 * L) / sung(mtof(note), note > 66 ? 0 : 1), attack: 0.38, release: 0.7, cut: 3400, pan, vibrato: 16 }, [['sawtooth', -8, 0.4], ['sawtooth', 7, 0.4]], to, note > 66 ? 0 : 1); break;
       case 'glass': this.ring(note, at, [[1, 1, 2.8], [2, 0.12, 2], [2.76, 0.16, 1.3], [5.4, 0.03, 0.7]], 0.125 * L, 0.012, pan, to); break;
       case 'bell': this.ring(note, at, [[0.5, 0.42, 3.4], [1, 1, 3], [2.0, 0.28, 1.8], [3.01, 0.09, 1.1], [4.23, 0.03, 0.7]], 0.085 * L, 0.006, pan, to); break;
@@ -229,6 +243,14 @@ export class Orchestra {
       case 'dust': h(0.014 + rnd() * 0.05, 0.75, 'bandpass', 700 + rnd() * 2600, 4 + rnd() * 4, 0.004); break;
       case 'rim': h(0.03, 0.75, 'bandpass', 1750 + rnd() * 160, 7, 0.003); boom(ctx, at, 420, 330, 0.06, 0.08 * L, to); break;
       case 'snare': h(0.13, 0.42, 'bandpass', 1700, 0.6, 0.003); h(0.04, 0.3, 'bandpass', 800, 0.9); boom(ctx, at, 235, 165, 0.12, 0.13 * L, to); break;
+      // Big reverb that is cut off: the drum of a night drive
+      case 'gated': {
+        boom(ctx, at, 230, 150, 0.2, 0.2 * L, to); h(0.03, 0.3, 'bandpass', 2100, 0.8);
+        const s = ctx.createBufferSource(), f = filter(ctx, 'bandpass', 1350, 0.45), g = gain(ctx, 0); s.buffer = noise; s.loop = true; s.connect(f); f.connect(g); this.place(g, pan, to);
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.26 * L, at + 0.004); g.gain.linearRampToValueAtTime(0.17 * L, at + 0.17); g.gain.linearRampToValueAtTime(0, at + 0.2); s.start(at, off); s.stop(at + 0.22); break;
+      }
+      case 'clap': for (const d of [0, 0.011, 0.024]) hit(ctx, noise, at + d, { dur: d ? 0.13 : 0.02, level: 0.26 * L, type: 'bandpass', f: 1250, q: 1.3, pan }, to, off); break;
+      case 'hat': h(0.035, 0.2, 'highpass', 5200, 0.6, 0.002); break;
       case 'metal': this.ring(62, at, [[1, 1, 0.5], [1.47, 0.8, 0.42], [2.09, 0.6, 0.35], [2.56, 0.45, 0.3], [3.39, 0.25, 0.2]], 0.06 * L, 0.005, pan, to); h(0.1, 0.06, 'bandpass', 2800, 0.9, 0.004); break;
       case 'clank': this.ring(50, at, [[1, 1, 0.6], [1.68, 0.8, 0.5], [2.71, 0.6, 0.35], [4.12, 0.4, 0.2]], 0.09 * L, 0.006, pan, to); h(0.04, 0.16, 'bandpass', 1300, 2.5, 0.005); break;
       // A stroke somewhere behind the horizon: no attack, much room

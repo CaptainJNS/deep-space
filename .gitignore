@@ -4,3 +4,17 @@ PLAN.*
 .DS_Store
 .env.local
 dist-local
+
+# >>> studioigor:secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.p8
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+service-account*.json
+# <<< studioigor:secrets
