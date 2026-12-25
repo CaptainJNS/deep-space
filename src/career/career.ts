@@ -49,8 +49,7 @@ export class Career implements Rules {
   /** What the modules built on top do when the ship is lost and towed. */
   readonly onTow: ((lost: boolean) => void)[] = [];
   /** Number of large containers outside. */
-  get docked(): Thing[] { return this.cargo; }
-  cargo: Thing[] = [];
+  get cargo(): Thing[] { return this.s.cargo; } set cargo(l: Thing[]) { this.s.cargo = l; }
   private stations = new Map<string, { level: number; body: string | null; name: string; port: Body | null; of: Body | null; star: Body }>();
   private waved = 0; private wasUp = true; private wasHull = 1; private wasFuel = 1; private fast = false; private slow = 0;
 
@@ -66,7 +65,7 @@ export class Career implements Rules {
   read(raw: unknown) { this.s = readState(raw); this.again(); this.s.quests = this.s.quests.filter((q) => this.colony(q.from) && this.colony(q.to) && (!q.target || this.sim.cat.lookup(q.target))); this.s.things = this.s.things.filter((x) => this.sim.cat.system(x.sys)?.byKey.has(x.body)); }
   write(): string { return JSON.stringify(this.s, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? +v.toPrecision(9) : v)); }
   private again() {
-    this.colonies = startColonies(); this.stations.clear(); this.calm = 99; this.danger = 0; this.heat = 0; this.daring = false; this.cargo = []; this.waved = 0; this.wasUp = true; this.wasHull = 1; this.wasFuel = 1; this.fast = false;
+    this.colonies = startColonies(); this.stations.clear(); this.calm = 99; this.danger = 0; this.heat = 0; this.daring = false; this.waved = 0; this.wasUp = true; this.wasHull = 1; this.wasFuel = 1; this.fast = false;
     // A colony of the player is only possible at a real planet.
     this.s.colonies = this.s.colonies.filter((c) => { const y = this.sim.cat.system(c.id); return y && y.id === c.id && (!c.body || c.gone || y.byKey.has(c.body)) && (c.mine || this.colonies.has(c.id) || c.kind); });
     for (const c of this.s.colonies) this.colonies.set(c.id, c);
@@ -120,7 +119,7 @@ export class Career implements Rules {
   free() { return this.traits.hold - this.volume(); }
   taken() { return this.s.quests.reduce((n, q) => n + q.seats, 0) + this.rescued; }
   /** Capsules with people picked up on the way. */
-  rescued = 0;
+  get rescued() { return this.s.rescued; } set rescued(n: number) { this.s.rescued = n; }
   seats() { return this.traits.seats - this.taken(); }
   /** Puts goods into the hold. Never more than fits; returns how many lots went in. */
   stow(x: Stack, volumeOf: (g: Good) => number): number {
