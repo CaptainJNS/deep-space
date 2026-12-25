@@ -84,6 +84,8 @@ const like = (t: Draft, o: Partial<Draft>): Draft => ({ ...t, ...o });
 // The language of the score, version 3. From Zimmer: a short cell that repeats and reaches one step higher every time, organ above a bass that walks by steps,
 // one more layer in every section. From Quayle and synthwave: a pulse that never stops, detuned analog chords that breathe under the kick, a bass in octaves,
 // a wrong semitone here and there. All melodies are original.
+/** Relatives that stay small: no second wave, no brass that tears open. */
+const PLAIN = { lift: undefined, descant: undefined, drive: undefined, braam: undefined, double: undefined, summit: undefined };
 /** The mark of the game: a dotted call that climbs a chord, and a verse that comes down from the octave. The start screen and galaxies play it, new colonies in major. */
 const MARK = ['0:3 2:3 4:10', '5:3 4:3 2:10', '0:3 2:3 6:10', '5:4 4:12'];
 const VERSE = { melody: ['7:3 6:3 4:10', '5:3 4:3 3:10', '4:3 5:3 7:10', '6:4 4:12'], prog: '3M 5m 0m 7m' };
@@ -111,6 +113,7 @@ const FOUNDING: Draft = {
 /** Sun-like star: an organ in a hall of light. The chords fall by thirds, the tune hardly moves. */
 const SUN: Draft = {
   key: 5, melody: ['4:12 5:4', '7:12 5:4', '4:8 8:8', '7:16'],
+  summit: 0.45, verse: { melody: ['8:6 7:2 5:8', '7:6 8:2 4:8', '5:8 7:4 8:4', '4:16'], prog: '9m 0M 5M 7M' }, lift: 2, descant: { melody: ['2:8 1:8', '0:8 2:8', '5:8 3:8', '4:16'], verse: ['4:8 2:8', '2:8 4:8', '7:8 5:8', '6:8 8:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'horn', drive: ['0212031202120313', 0.4], braam: 0.4,
   z: 0.9, q: 0.2, bpm: 69, scale: ION, bright: 0.58, progs: ['0M 9m 5M 7s4', '5M9 9m7 2m7 0M', '9m7 5M7 0M 5M', '0M 5M 9m7 5M9'],
   rhythms: [{ arp: '0.2.1.2.0.2.1.2.', bass: 'x...............', drums: { timpani: 'x...............' } }, { arp: '0...2...1...2...', bass: 'x.......o.......' }, { arp: '0.2.4.2.1.2.4.2.', bass: 'x...........o...', drums: { taiko: 'x...............', timpani: '............-.o.' } }],
   pads: { organ: 1.3, strings: 0.7, analog: 0.4, choir: 0.4, sub: 0.7 }, lead: 'organ', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'organ', arpOct: 0, arpLevel: 0.4, sig: 'lead', duet: 0.4, duetLead: 'horn',
@@ -118,6 +121,7 @@ const SUN: Draft = {
 /** Giant: four steps up, one step back, and the last tone never resolves. */
 const GIANT1: Draft = {
   key: 4, melody: ['0:6 0:2 4:8', '3:6 2:2 5:8', '4:6 3:2 7:8', '6:16'],
+  verse: { melody: ['7:6 6:2 4:8', '5:6 4:2 2:8', '3:6 2:2 1:8', '4:16'], prog: '0m 8M 5m 7M' }, lift: 3, descant: { melody: ['2:8 4:8', '3:8 5:8', '4:8 2:8', '6:8 1:8'], verse: ['2:8 4:8', '2:8 4:8', '5:8 3:8', '6:8 8:8'], lead: 'violin', oct: 0, level: 0.65 }, double: 'cello', drive: ['0121012101210121', 0.5], braam: 1,
   z: 0.8, q: 0.5, bpm: 72, scale: HAR, bright: 0.48, progs: ['0m 5m 0m 7M', '8M7 1M 8M 7M', '0m9 10M 3M 7M'],
   rhythms: [{ arp: '0.0.1.0.2.0.1.0.', bass: 'x.....x.x.......', drums: { taiko: 'x.....x.x.......' } }, { arp: '0...1...2...1...', bass: 'x.......o.......', drums: { taiko: 'x...............', timpani: '............o.o.' } }, { arp: '0.0.1.0.2.0.4.0.', bass: 'x...x...x...x...', drums: { taiko: 'x.......x...o...', gated: '........o.......' } }],
   pads: { brass: 1, organ: 0.6, analog: 0.6, sub: 1 }, lead: 'horn', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.7, sig: 'lead', hits: 0.3, every: 4,
@@ -125,17 +129,20 @@ const GIANT1: Draft = {
 /** Giant, the other face: a cello that keeps falling back, an electric piano far above it. */
 const GIANT2: Draft = {
   key: 2, melody: ['4:10 3:2 2:4', '1:12 r:4', '2:10 3:2 4:4', '6:8 5:8'],
+  verse: { melody: ['7:6 6:2 5:8', '4:6 5:2 3:8', '2:6 3:2 4:8', '1:16'], prog: '5M 3M 0m 7m' }, braam: 0.5,
   z: 0.6, q: 0.4, bpm: 66, scale: DOR, bright: 0.4, progs: ['0m 10M 5m 3M', '0m 7m 3M 10M', '3M 10M 0m7 7m'],
   rhythms: [{ arp: '0.....2...1.....', bass: 'x...............', drums: { taiko: 'x...............' } }, { arp: '....2.......4...', bass: 'x.......-.......' }, { arp: '0...2...4...2...', bass: 'x...............', drums: { timpani: 'o...........-...' } }],
   pads: { strings: 0.9, organ: 0.5, analog: 0.4, sub: 0.9 }, lead: 'cello', leadOct: -1, leadLevel: 1.4, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.5, sig: 'lead', echo: 0.3,
 };
 /** The giants again in a small room: no brass, hardly any drums. */
 const DWARF1 = like(GIANT1, {
-  z: 0.4, q: 0.4, bpm: 63, bright: 0.3, lead: 'cello', leadOct: -1, leadLevel: 1.2, arp: 'keys', arpLevel: 0.45, duet: 0.2, space: 0.2, hits: 0, pads: { strings: 0.5, analog: 0.4, sub: 0.55 },
+  ...PLAIN,
+  z: 0.4, q: 0.4, bpm: 66, bright: 0.3, lead: 'cello', leadOct: -1, leadLevel: 1.2, arp: 'keys', arpLevel: 0.45, duet: 0.2, space: 0.2, hits: 0, pads: { strings: 0.5, analog: 0.4, sub: 0.55 },
   rhythms: [{ arp: '0...2...1...2...', bass: 'o...............' }, { arp: '0.......2...1...', bass: 'o.........-.....', drums: { tom: '-...............' } }, { arp: '0.....1.....2...', bass: 'o.......-.......' }],
 });
 const DWARF2 = like(GIANT2, {
-  bpm: 60, bright: 0.28, lead: 'analog', leadOct: -1, leadLevel: 0.9, arp: 'piano', arpLevel: 0.45, space: 0.25, pads: { organ: 0.5, strings: 0.35, sub: 0.5 },
+  ...PLAIN,
+  bpm: 64, bright: 0.28, lead: 'analog', leadOct: -1, leadLevel: 0.9, arp: 'piano', arpLevel: 0.45, space: 0.25, pads: { organ: 0.5, strings: 0.35, sub: 0.5 },
   rhythms: [{ arp: '0.......2.......', bass: 'o...............' }, { arp: '0.........1.2...', bass: 'o...............' }, { arp: '....1.......2...', bass: 'o.......-.......', drums: { tom: '-...............' } }],
 });
 /** Hot blue star: a night drive at full speed. Bass in octaves, gated drums, an analog lead. */
@@ -151,8 +158,6 @@ const BLUE: Draft = {
   pads: { analog: 1.5, organ: 0.7, brass: 0.6, choir: 0.5, strings: 0.4, sub: 0.9 }, lead: 'analog', leadOct: 0, leadLevel: 1, stretch: 1, double: 'analog', arp: 'poly', arpOct: 0, arpLevel: 0.6, sig: 'lead', pump: 0.6, duet: 0.3, duetLead: 'horn',
   drive: ['0213021302130213', 0.6], braam: 0.6, summit: 1.2, echo: 0.35,
 };
-/** Relatives that stay small: no second wave, no brass that tears open. */
-const PLAIN = { lift: undefined, descant: undefined, drive: undefined, braam: undefined, double: undefined, summit: undefined };
 /** The blue star gone cold: glass instead of chrome, the drive is only a memory. */
 const COLD = like(BLUE, {
   ...PLAIN,
@@ -202,7 +207,7 @@ const QUASAR = like(TITAN, {
 });
 /** Through the hole and lighter: moving, backwards, more a riddle than a threat. */
 const WORM = like(HOLE, {
-  ...PLAIN, verse: undefined, melody: ['0:12 1:4', '0:12 5:4', '4:8 5:8', '4:16'],
+  ...PLAIN, verse: { melody: ['7:12 5:4', '5:12 4:4', '3:8 4:8', '1:16'], prog: '8M 1M7 10m 7m' }, melody: ['0:12 1:4', '0:12 5:4', '4:8 5:8', '4:16'],
   z: 0.3, q: 0.75, bpm: 88, bright: 0.44, progs: ['0m 1M7 8M 7m', '0m9 8M7 8L 7m7', '5m9 8M 1M7 0s4'], lead: 'analog', leadLevel: 0.9, arp: 'reverse', arpLevel: 0.55, bassLevel: 1, duet: 0, far: 0, fall: 0.35, echo: 0.5, grain: 0.35, swell: 0.35, sway: [0.35, 1],
   pads: { analog: 0.8, glass: 0.45, choir: 0.25, sub: 0.45, drone: 0.2 },
   rhythms: [{ arp: '..0...2...1...2.', bass: 'o.....-.8.......' }, { arp: '....2.....1.....', bass: 'o.........^.-...' }, { arp: '0.....1.....2...', bass: 'o..-......8..-..', drums: { rim: '........-.......' } }],
@@ -210,6 +215,7 @@ const WORM = like(HOLE, {
 /** Earth-like planet: home. An electric piano that asks and a horn that answers. */
 const EARTH: Draft = {
   key: 7, melody: ['2:6 4:2 4:8', '5:6 4:2 1:8', '2:6 4:2 7:8', '6:4 4:12'],
+  verse: { melody: ['7:6 6:2 4:8', '5:6 4:2 2:8', '3:6 4:2 5:8', '4:16'], prog: '0M 9m 5M 7M' }, lift: 2, descant: { melody: ['7:8 6:8', '7:8 5:8', '4:8 2:8', '6:8 8:8'], verse: ['2:8 4:8', '7:8 9:8', '5:8 7:8', '6:8 8:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'horn', drive: ['0212031202120313', 0.35], summit: 0.3,
   z: 0.7, q: 0.35, bpm: 76, scale: ION, bright: 0.54, progs: ['0M 5M 9m 7M', '0M7 2m7 0M9 7M9', '9m9 5M7 5M7 4m7', '5M9 9m7 0M 7M'],
   rhythms: [{ arp: '0.2.4.2.1.2.4.2.', bass: 'x.......o.......', drums: { timpani: 'x.........-.....' } }, { arp: '0.1.2.4.2.1.2...', bass: 'x...........o...' }, { arp: '0...2.1...2.4...', bass: 'x.....o.........', drums: { timpani: 'o.......-.......' } }],
   pads: { strings: 1, analog: 0.6, organ: 0.4, sub: 0.45 }, lead: 'keys', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'harp', arpOct: 0, arpLevel: 0.6, sig: 'lead', duet: 0.5, duetLead: 'horn', echo: 0.35,
@@ -217,6 +223,7 @@ const EARTH: Draft = {
 /** Ocean: a choir under water, the raised fourth glows. */
 const OCEAN: Draft = {
   key: 0, melody: ['2:8 3:8', '4:12 2:4', '6:8 4:8', '3:16'],
+  verse: { melody: ['7:12 6:4', '4:8 5:8', '6:12 4:4', '2:16'], prog: '9m9 4m7 7M 0M7' },
   z: 0.35, q: 0.4, bpm: 63, scale: LYD, bright: 0.4, progs: ['0M7 0M9 4m7 2M', '9m9 4m7 0M7 11m7', '0M7 9m7 7M 2M9'],
   rhythms: [{ arp: '0...1...2...4...' }, { arp: '0.1.2...4.2.1...' }, { arp: '4...2...1...2...' }],
   pads: { choir: 0.8, analog: 0.6, sub: 0.7 }, lead: 'voice', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.35, sig: 'lead', sway: [0.45, 2], echo: 0.5,
@@ -224,6 +231,7 @@ const OCEAN: Draft = {
 /** Ice: a cold machine counts, and the tone above it opens. */
 const ICE1: Draft = {
   key: 2, melody: ['4:3 4:3 8:10', '4:3 4:3 7:10', '3:3 3:3 6:10', '4:8 5:8'],
+  verse: { melody: ['7:3 7:3 5:10', '6:3 6:3 4:10', '5:3 5:3 3:10', '2:8 1:8'], prog: '5M 3M 2m7 0m9' }, drive: ['0.2.1.2.0.2.1.2.', 0.35], summit: 0.5,
   z: 0.2, q: 0.95, bpm: 104, scale: DOR, bright: 0.52, progs: ['0m9 3M 10M 7m', '7m7 0m7 3M9 3M', '5s2 8M7 10M 0m9'],
   rhythms: [{ arp: '0.1.2...1.0.2...', bass: 'x.....x...x.....', drums: { tick: '..o...o...o...o.', kick: 'x.........o.....' } }, { arp: '0...2...1...0...', bass: '..x...8...x...8.', drums: { hat: '..o...o...o...o.' } }, { arp: '..0...1...2...1.', bass: 'x...x...x...x...', drums: { tick: '....o.......o...', kick: 'o...............' } }],
   pads: { analog: 0.8, glass: 0.5, sub: 0.45 }, lead: 'glass', leadOct: 0, leadLevel: 1.15, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.4, sig: 'lead', echo: 0.4, pump: 0.2,
@@ -231,6 +239,7 @@ const ICE1: Draft = {
 /** Ice, polar night: single bells that fall, and the wind. */
 const ICE2: Draft = {
   key: 9, melody: ['7:4 4:12', '6:4 4:12', '5:4 2:12', '4:4 3:4 1:8'],
+  verse: { melody: ['8:4 7:12', '7:4 5:12', '6:4 4:12', '2:4 1:4 0:8'], prog: '5m9 8M7 3M9 0m9' },
   z: 0.4, q: 0.3, bpm: 63, scale: AEO, bright: 0.4, progs: ['0m9 3M7 8M7 7m7', '8M7 7m7 5m9 0m9', '5m9 3M9 8M7 10M'],
   rhythms: [{}, { arp: '........2.......' }, { arp: '......1.........', bass: '-...............' }],
   pads: { glass: 0.45, organ: 0.35, strings: 0.25, sub: 0.35 }, lead: 'bell', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'glass', arpOct: 0, arpLevel: 0.25, sig: 'lead', wind: 0.5, echo: 0.6,
@@ -238,6 +247,7 @@ const ICE2: Draft = {
 /** Ice, northern lights: a voice inside a slow synthesizer. */
 const ICE3: Draft = {
   key: 5, melody: ['6:8 4:8', '4:12 3:4', '2:8 4:8', '1:16'],
+  verse: { melody: ['7:12 6:4', '4:12 5:4', '2:12 3:4', '1:16'], prog: '9m9 4m7 0M9 7M' },
   z: 0.35, q: 0.45, bpm: 69, scale: LYD, bright: 0.44, progs: ['0M7 0M9 9m9 7M', '4m7 7M9 0M9 2s2', '0M7 9m7 2M9 11m7'],
   rhythms: [{ arp: '0...2...4...2...' }, { arp: '0.......1...4...' }, { arp: '....2.....1.....' }],
   pads: { analog: 0.7, glass: 0.4, choir: 0.2, sub: 0.35 }, lead: 'voice', leadOct: 0, leadLevel: 0.95, stretch: 1, arp: 'poly', arpOct: 0, arpLevel: 0.3, sig: 'lead', shimmer: 0.35, echo: 0.4, sway: [0.35, 2],
@@ -250,6 +260,7 @@ const MOON = like(ICE2, {
 /** Lava: a furnace. One tone hammered, one semitone that burns. */
 const LAVA1: Draft = {
   key: 0, melody: ['0:2 0:2 r:2 0:2 1:4 0:4', '0:2 0:2 r:2 0:2 3:4 1:4', '4:2 4:2 r:2 4:2 5:4 4:4', '3:4 1:12'],
+  verse: { melody: ['7:2 7:2 r:2 7:2 8:4 7:4', '6:2 6:2 r:2 6:2 5:4 4:4', '5:2 5:2 r:2 5:2 4:4 3:4', '1:4 0:12'], prog: '0m 10m 8M 1M' }, double: 'pulse', braam: 0.6, summit: 1,
   z: 0.15, q: 1, bpm: 106, scale: PHR, bright: 0.5, progs: ['0m 0m 0m 1M', '05 8M 3M 10m', '5m 0m 1M7 1M'],
   rhythms: [
     { arp: '0213021302130213', bass: 'xxx.xxx.xxx.xxx.', drums: { kick: 'x...x...x...x...', gated: '....x.......x...', clank: '..............o.' } },
@@ -261,6 +272,7 @@ const LAVA1: Draft = {
 /** Lava, the eruption: an organ that turns around its fifth and breaks through. */
 const LAVA2: Draft = {
   key: 4, melody: ['7:4 6:4 4:8', '5:4 4:4 3:8', '7:4 6:4 8:8', '6:16'],
+  verse: { melody: ['4:4 5:4 7:8', '8:4 7:4 5:8', '7:4 5:4 4:8', '3:4 2:4 1:8'], prog: '0m 5m 8M 7M' }, lift: 2, descant: { melody: ['2:8 4:8', '5:8 3:8', '2:8 5:8', '1:8 4:8'], verse: ['2:8 0:8', '3:8 5:8', '5:8 2:8', '6:8 4:8'], lead: 'violin', oct: 0, level: 0.65 }, double: 'horn', drive: ['0121012101210121', 0.5], braam: 0.9, summit: 1.2,
   z: 0.9, q: 0.5, bpm: 88, scale: HAR, bright: 0.54, progs: ['0m 5m 8M 7M', '8M7 8M 5m7 7M', '5m9 2d 0m 11d'],
   rhythms: [{ arp: '0121012101210121', bass: 'x..x..x.x..x..x.', drums: { taiko: 'x.....x.........', timpani: '............o.o.' } }, { arp: '0.1.2.1.0.1.2.1.', bass: 'x..x..x...x.x...', drums: { taiko: 'x.........x.....', tom: '......o.....o...' } }, { arp: '0..2..1.0..2..1.', bass: GALLOP, drums: { taiko: 'x.....x...x.....', gated: '........x.......' } }],
   pads: { organ: 1.3, brass: 0.7, choir: 0.6, sub: 0.8 }, lead: 'organ', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.8, sig: 'lead', hits: 0.4, duet: 0.4, duetLead: 'horn',
@@ -268,18 +280,21 @@ const LAVA2: Draft = {
 /** Desert: a reed over the dunes, a drone that shivers. */
 const DESERT: Draft = {
   key: 2, melody: ['0:3 1:1 2:12', '1:3 0:1 -1:12', '2:3 3:1 4:8 3:4', '2:6 1:2 0:8'],
+  verse: { melody: ['4:3 3:1 4:12', '3:3 2:1 1:12', '2:3 3:1 2:12', '1:6 -1:2 0:8'], prog: '0M 10m 9m 10m' },
   z: 0.35, q: 0.4, bpm: 69, scale: HIJ, bright: 0.4, progs: ['0M 10m 0M 0M', '0M 6M 9m 0M', '9m 10m 0M 9m'],
   rhythms: [{ arp: '0.....2.....1...', bass: 'o...............', drums: { rim: 'x.....o...o.....' } }, { arp: '0...1.....2.....', drums: { rim: 'x.......o.......', tom: '-.....-...-.....' } }, { arp: '0.......2...1...', bass: 'o.........-.....', drums: { rim: 'x...o.....o.....', shaker: '....-.......-...' } }],
   pads: { analog: 0.5, strings: 0.25, drone: 0.5, sub: 0.5 }, lead: 'hollow', leadOct: 1, leadLevel: 1, stretch: 1, arp: 'harp', arpOct: 0, arpLevel: 0.4, sig: 'lead', wind: 0.6, echo: 0.3,
 };
 /** The same line on bare stone: no eastern scale, almost no wind, dry knocks. */
 const ROCK = like(DESERT, {
+  verse: { melody: ['4:3 3:1 4:12', '3:3 2:1 1:12', '2:3 3:1 2:12', '1:6 -1:2 0:8'], prog: '0m9 10M 8M 10M' },
   bpm: 63, scale: DOR, bright: 0.26, progs: ['0m9 10M 3M 0m', '0m7 7m7 8M7 3M', '8M 10M9 5m7 0m7'], leadOct: 0, lead: 'keys', leadLevel: 0.95, arp: 'piano', arpLevel: 0.35, wind: 0.08, space: 0.3, pads: { analog: 0.35, strings: 0.2, sub: 0.45 },
   rhythms: [{ arp: '0.........2.....', drums: { rim: 'o.........-.....' } }, { arp: '......1.........', drums: { rim: '........o.......', dust: '-.....-.......-.' } }, { arp: '0...........1...', drums: { tom: '-...............', rim: '......-.........' } }],
 });
 /** Gas giant: horns in broad daylight above an organ that rolls. */
 const GAS1: Draft = {
   key: 2, melody: ['4:8 6:8', '5:12 4:4', '3:8 5:8', '4:16'],
+  summit: 0.7, verse: { melody: ['7:12 6:4', '5:8 4:8', '3:12 2:4', '4:16'], prog: '5M 2m7 10M7 7m' }, lift: 3, descant: { melody: ['2:8 4:8', '7:8 5:8', '6:8 8:8', '7:8 4:8'], verse: ['5:8 7:8', '1:8 3:8', '6:8 8:8', '8:8 6:8'], lead: 'violin', oct: 0, level: 0.65 }, double: 'organ', drive: ['0212031202120313', 0.5], braam: 0.8,
   z: 0.95, q: 0.2, bpm: 66, scale: MIX, bright: 0.55, progs: ['0M 5M 10M 0M', '0M 2m7 10M7 7m', '10M7 7m9 5M 0M9'],
   rhythms: [{ arp: '0.2.1.2.0.2.1.2.', bass: 'x.......o.......', drums: { timpani: 'x.........-.o.o.' } }, { arp: '0...2...4...2...', bass: 'x.......o...o...', drums: { timpani: 'x...............' } }, { arp: '0.1.2.1.0.1.2.1.', bass: 'x...........o...', drums: { taiko: 'x...............', timpani: '........-...-.o.' } }],
   pads: { organ: 1, choir: 0.8, strings: 0.6, brass: 0.45, sub: 0.95 }, lead: 'horn', leadOct: 0, leadLevel: 0.95, stretch: 1, arp: 'organ', arpOct: 0, arpLevel: 0.35, sig: 'lead', duet: 0.5, hits: 0.3, every: 4,
@@ -287,6 +302,7 @@ const GAS1: Draft = {
 /** Gas giant, the storm belt: slow synthesizers turn like clouds. */
 const GAS2: Draft = {
   key: 0, melody: ['7:6 8:2 9:8', '8:12 6:4', '7:6 6:2 5:8', '6:16'],
+  verse: { melody: ['4:6 5:2 7:8', '6:6 5:2 4:8', '5:6 4:2 3:8', '4:16'], prog: '0m 3M 5M 7m' }, lift: 2, descant: { melody: ['4:8 2:8', '3:8 1:8', '0:8 2:8', '2:8 4:8'], verse: ['2:8 4:8', '4:8 2:8', '7:8 5:8', '6:8 8:8'], lead: 'horn', oct: 0, level: 0.6 }, double: 'analog', drive: ['0213021302130213', 0.4], braam: 0.8, summit: 1,
   z: 0.35, q: 0.85, bpm: 88, scale: DOR, bright: 0.5, progs: ['0m 10M 5M 3M', '3M7 7m7 0m7 10M', '5M9 10M 3M7 7m7'],
   rhythms: [{ arp: '0..2..4.0..2..4.', bass: 'x.....8...x...8.', drums: { kick: 'x.........x.....', gated: '........x.......', hat: '..-...-...-...-.' } }, { arp: '0.1.2.4.2.1.2.1.', bass: 'x.....x.8.....x.', drums: { kick: 'x.......x.......', hat: '....-.......-...' } }, { arp: '0..1..2...4..2..', bass: OCTAVES, drums: { kick: 'x...x...x...x...', timpani: '............o.o.' } }],
   pads: { analog: 1.2, choir: 0.4, brass: 0.4, sub: 1 }, lead: 'analog', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'poly', arpOct: 0, arpLevel: 0.5, sig: 'lead', duet: 0.4, duetLead: 'horn', hits: 0.3, every: 4, sway: [0.3, 1], pump: 0.35, echo: 0.3,
@@ -294,6 +310,7 @@ const GAS2: Draft = {
 /** Asteroids: a chase through broken beats, the riff returns to one tone. */
 const BELT: Draft = {
   key: 9, melody: ['0:3 0:3 4:2 3:8', '0:3 0:3 5:2 4:8', '0:3 0:3 6:2 5:8', '4:3 2:3 1:10'],
+  verse: { melody: ['4:3 4:3 3:2 2:8', '5:3 5:3 4:2 3:8', '4:3 4:3 3:2 1:8', '2:3 3:3 4:10'], prog: '0m 8M 10M 3M' }, double: 'pulse', drive: ['0213021302130213', 0.4], summit: 0.8,
   z: 0.15, q: 1, bpm: 112, scale: AEO, bright: 0.5, progs: ['0m 8M 5m 10M', '8M7 0m7 10M 7m', '5m9 8M 3M 10M9', '05 3M7 8M7 7m7'],
   rhythms: [
     { arp: '0213021302130213', bass: 'x.x.x.8.x.x.x.8.', drums: { kick: 'x..x....x.x.....', gated: '....x.......x...', hat: 'o.o.o.o.o.o.o.o.' } },
@@ -305,6 +322,7 @@ const BELT: Draft = {
 /** Comet: an organ in full flight, sixteenths that never land, a violin above them. */
 const COMET1: Draft = {
   key: 2, melody: ['4:8 8:8', '7:8 6:8', '4:8 9:8', '8:16'],
+  summit: 0.35, verse: { melody: ['9:8 7:8', '8:8 6:8', '7:8 5:8', '4:16'], prog: '9m 7M 2M 0M' }, lift: 3, descant: { melody: ['2:8 4:8', '5:8 7:8', '4:8 2:8', '6:8 4:8'], verse: ['0:8 2:8', '4:8 1:8', '5:8 3:8', '2:8 4:8'], lead: 'horn', oct: 0, level: 0.65 }, double: 'violin', drive: ['0121042101210421', 0.45], braam: 0.4,
   z: 0.85, q: 0.3, bpm: 126, scale: LYD, bright: 0.56, progs: ['0M 9m 0M 7M', '4m7 0M7 9m9 2M9', '7M 9m9 0M9 11m7'],
   rhythms: [{ arp: '0121042101210421', bass: 'x.......o.......' }, { arp: '0.12.0140.12.014', bass: 'x.....o.x.......' }, { arp: '0.1.2.4.2.1.2.1.', bass: 'x...........o...' }],
   pads: { organ: 0.6, strings: 0.6, glass: 0.2, sub: 0.4 }, lead: 'violin', leadOct: 0, leadLevel: 1.2, stretch: 2, arp: 'organ', arpOct: 0, arpLevel: 0.45, sig: 'lead', shimmer: 0.2, echo: 0.3,
@@ -312,6 +330,7 @@ const COMET1: Draft = {
 /** Comet, once in a hundred years: a voice, a pulse, a light that passes. */
 const COMET2: Draft = {
   key: 5, melody: ['2:12 4:4', '3:12 2:4', '4:12 7:4', '6:16'],
+  verse: { melody: ['7:12 6:4', '5:12 4:4', '3:12 5:4', '4:16'], prog: '9m 5M 2m 7M' }, lift: 2, descant: { melody: ['4:8 2:8', '5:8 3:8', '7:8 5:8', '6:8 4:8'], verse: ['2:8 4:8', '3:8 5:8', '1:8 3:8', '1:8 4:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'horn', drive: ['0213021302130213', 0.35], summit: 0.8,
   z: 0.5, q: 0.7, bpm: 92, scale: ION, bright: 0.52, progs: ['0M 5M 9m 7M', '9m9 2m7 0M9 4m7', '5M7 2m7 0M 7M'],
   rhythms: [{ arp: '0.2.1.2.4.2.1.2.', bass: OCTAVES, drums: { kick: 'o.........-.....', hat: '....-.......-...' } }, { arp: '0...2...4...2...', bass: 'x..x..x.8..x..x.', drums: { kick: 'o...............', hat: '....-.......-...' } }, { arp: '0.1...2.4.1...2.', bass: 'x.x...8.x.x...8.', drums: { kick: 'o.........-.....', gated: '........-.......' } }],
   pads: { analog: 0.9, strings: 0.4, sub: 0.45 }, lead: 'voice', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.4, sig: 'lead', shimmer: 0.25, echo: 0.4, pump: 0.25,
@@ -319,6 +338,7 @@ const COMET2: Draft = {
 /** Nebula, the cradle: a line that sinks step by step while the chords grow brighter. */
 const NEBULA1: Draft = {
   key: 2, melody: ['6:12 4:4', '5:12 4:4', '3:12 2:4', '4:16'],
+  verse: { melody: ['4:12 5:4', '7:12 6:4', '8:12 7:4', '6:16'], prog: '0M7 9m 2M 7M' }, lift: 2, descant: { melody: ['2:8 4:8', '5:8 4:8', '3:8 5:8', '4:8 1:8'], verse: ['2:8 0:8', '0:8 2:8', '5:8 3:8', '1:8 4:8'], lead: 'cello', oct: -1, level: 0.9 }, double: 'cello', drive: ['0212031202120313', 0.3], summit: 0.25,
   z: 0.9, q: 0.2, bpm: 63, scale: LYD, bright: 0.54, progs: ['0M7 9m 2M 7M', '4m7 2M9 11m7 0M9', '7M 9m7 2M 4m7'],
   rhythms: [{ arp: '0...2...1...2...', bass: 'x...............' }, { arp: '0.....1...4.....', bass: 'x...............' }, { arp: '0...1...2...4...', bass: 'x.......-.......' }],
   pads: { organ: 0.9, choir: 0.7, strings: 0.9, sub: 0.5 }, lead: 'violin', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'harp', arpOct: 0, arpLevel: 0.5, sig: 'lead', grain: 0.2, echo: 0.3,
@@ -326,6 +346,7 @@ const NEBULA1: Draft = {
 /** Nebula, neon mist: a sentence of an electric piano, and the city hums below. */
 const NEBULA2: Draft = {
   key: 9, melody: ['2:6 1:2 0:8', '4:12 3:4', '2:6 1:2 -1:8', '0:16'],
+  verse: { melody: ['6:6 5:2 4:8', '5:6 4:2 2:8', '4:6 2:2 1:8', '2:4 1:4 0:8'], prog: '3M 5M 7m7 0m7' }, summit: 0.5,
   z: 0.2, q: 0.95, bpm: 84, scale: DOR, bright: 0.48, progs: ['0m9 3M 0m7 5M', '8M7 0m7 3M9 10M9', '3M7 7m7 8M7 0m9'],
   rhythms: [{ arp: '0..2..4.0..2..4.', bass: 'x.....8...x...8.', drums: { kick: 'x.........x.....', gated: '........x.......', hat: '..-...-...-...-.' } }, { arp: '0..1..2...4..2..', bass: 'x.....x...8.....', drums: { kick: 'x...............', rim: '........o.......' } }, { arp: '0.2...4.0.2...4.', bass: OCTAVES, drums: { kick: 'x.........o.....', hat: '....-.......-...' } }],
   pads: { analog: 1.3, glass: 0.25, sub: 0.6 }, lead: 'keys', leadOct: 0, leadLevel: 1.1, stretch: 1, arp: 'poly', arpOct: 0, arpLevel: 0.35, sig: 'lead', grain: 0.4, pump: 0.3, echo: 0.5,
@@ -333,6 +354,7 @@ const NEBULA2: Draft = {
 /** Nebula, pure ambient: four tones in four bars. */
 const NEBULA3: Draft = {
   key: 5, melody: ['0:16', '6:16', '4:16', '5:16'],
+  verse: { melody: ['7:16', '4:16', '6:16', '2:16'], prog: '9m9 7M9 4m9 0M9' }, summit: 0,
   z: 0.4, q: 0.4, bpm: 60, scale: LYD, bright: 0.4, progs: ['0M7 4m9 7M9 2M9', '9m7 0M7 0M9 9m9', '2M9 7M9 4m7 9m7'],
   rhythms: [{}, { arp: '........1.......' }, { arp: '0.........4.....' }],
   pads: { analog: 0.7, strings: 0.4, organ: 0.3, choir: 0.2, sub: 0.4 }, lead: 'voice', leadOct: 0, leadLevel: 0.85, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.25, sig: 'lead', grain: 0.6, sway: [0.35, 3],
@@ -340,18 +362,19 @@ const NEBULA3: Draft = {
 /** Nebula after the explosion: a cello that remembers. */
 const NEBULA4: Draft = {
   key: 2, melody: ['4:6 5:2 4:8', '3:12 1:4', '2:6 3:2 4:8', '0:16'],
+  verse: { melody: ['7:6 6:2 5:8', '4:12 5:4', '3:6 2:2 1:8', '4:16'], prog: '8M 3M 1M 0m' }, double: 'horn', drive: ['0121012101210121', 0.35], braam: 0.6,
   z: 0.7, q: 0.6, bpm: 69, scale: PHR, bright: 0.46, progs: ['0m 1M 8M 0m', '3M 10m7 0m7 5m', '0m7 5m7 3M 8M7'],
   rhythms: [{ arp: '0.2.1.2.0.2.1.2.', bass: 'x.......o.......', drums: { taiko: 'x...............' } }, { arp: '0...2...1...2...', bass: 'x.........^.....', drums: { taiko: 'x...............' } }, { arp: '0.1.2...0.1.2...', bass: 'x.......8.......', drums: { taiko: 'x.........-.....' } }],
   pads: { analog: 0.8, organ: 0.5, brass: 0.3, sub: 0.8 }, lead: 'cello', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.4, sig: 'lead', grain: 0.3, swell: 0.4,
 };
 /** The nebulae condensed into stars: clear separate tones instead of a haze, no drums, a muted twinkle. */
 const TWINKLE: Rhythm[] = [{ arp: '0.2...1.4...2...', bass: 'o...............' }, { arp: '..1.4...2.1...4.', bass: 'o.......-.......' }, { arp: '2...4.1...2.4...', bass: 'o...............' }];
-const STARS = { bright: 0.6, arp: 'keys' as Voice, arpOct: 0, arpLevel: 0.45, rhythms: TWINKLE, grain: 0, swell: 0, shimmer: 0.6, pump: 0 };
+const STARS = { bright: 0.6, arp: 'keys' as Voice, arpOct: 0, arpLevel: 0.45, rhythms: TWINKLE, lift: undefined, descant: undefined, drive: undefined, braam: undefined, double: undefined, summit: 0.3, grain: 0, swell: 0, shimmer: 0.6, pump: 0 };
 const CLUSTER = [
   like(NEBULA1, { ...STARS, bpm: 72, lead: 'piano', pads: { strings: 0.6, organ: 0.4, glass: 0.4, sub: 0.35 } }), like(NEBULA2, { ...STARS, z: 0.4, q: 0.5, lead: 'bell', pads: { analog: 0.7, glass: 0.5, sub: 0.4 } }),
   like(NEBULA3, { ...STARS, bpm: 72, lead: 'violin', leadLevel: 1.1, arp: 'bell', pads: { strings: 0.3, analog: 0.4, glass: 0.4, sub: 0.35 } }),
   // Without the dark second degree.
-  like(NEBULA4, { ...STARS, z: 0.5, q: 0.4, bpm: 76, lead: 'glass', scale: AEO, progs: ['0m9 10M 8M7 0m7', '3M 5m7 0m7 8M', '0m7 10M9 3M 5m7'], pads: { analog: 0.6, strings: 0.4, glass: 0.35, sub: 0.4 } }),
+  like(NEBULA4, { ...STARS, verse: { melody: ['7:6 6:2 5:8', '4:12 5:4', '3:6 2:2 1:8', '4:16'], prog: '8M7 3M 10M9 0m7' }, z: 0.5, q: 0.4, bpm: 76, lead: 'glass', scale: AEO, progs: ['0m9 10M 8M7 0m7', '3M 5m7 0m7 8M', '0m7 10M9 3M 5m7'], pads: { analog: 0.6, strings: 0.4, glass: 0.35, sub: 0.4 } }),
 ];
 /** Galaxy: the mark of the game with everything that can play, and a quiet question that belongs to nobody. */
 const GALAXY: Draft = {
@@ -364,6 +387,7 @@ const GALAXY: Draft = {
 /** The builders: fifths stacked on fifths, a tower of three tones, on an organ driven by a machine. */
 const MACHINE: Draft = {
   key: 2, melody: ['0:3 4:3 8:10', '0:3 5:3 7:10', '2:3 6:3 8:10', '4:6 3:2 1:8'],
+  verse: { melody: ['7:3 6:3 4:10', '8:3 7:3 5:10', '6:3 5:3 3:10', '4:8 1:8'], prog: '0m 5M 10M 7m' }, lift: 3, descant: { melody: ['4:8 2:8', '5:8 7:8', '6:8 4:8', '3:8 1:8'], verse: ['2:8 4:8', '5:8 3:8', '1:8 3:8', '6:8 8:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'horn', drive: ['0212031202120313', 0.5], braam: 1,
   z: 0.8, q: 0.65, bpm: 96, scale: DOR, bright: 0.48, progs: ['0m 5M 3M 10M', '0m 8M 3M 7m', '7m 5M 0m7 3M', '0m 10M 3M 0m'],
   rhythms: [
     { arp: '0213021302130213', bass: 'x.x.x.x.x.x.x.x.', drums: { kick: 'x.........x.....', gated: '........x.......', tick: '..-...-...-...-.' } },
@@ -375,6 +399,7 @@ const MACHINE: Draft = {
 // All megastructures share the melody, the mark of their builders. Everything else tells them apart.
 /** Swarm: thousands of mirrors, a fast broken sequencer and an analog lead, no organ. */
 const SWARM = like(MACHINE, {
+  ...PLAIN, summit: 0.9,
   z: 0.15, q: 1, bpm: 116, bright: 0.56, progs: ['0m9 10M 0m7 7m7', '3M7 5M9 8M7 3M9', '5M9 3M 0m9 10M9'], pads: { analog: 1.1, glass: 0.3, sub: 0.6 }, lead: 'analog', leadLevel: 0.9, arpLevel: 0.75, duet: 0, hits: 0, glitch: 0.5, sway: [0.25, 1], pump: 0.4,
   rhythms: [
     { arp: '02.14.02140.21.4', bass: 'x..x..8...x..8..', drums: { kick: 'x.....x...x.....', tick: 'o.-.o.-.o.-.o.-.' } },
@@ -384,6 +409,7 @@ const SWARM = like(MACHINE, {
 });
 /** Ringworld: a horizon that bends upwards, horn, organ and strings in major, broad and slow. */
 const RING = like(MACHINE, {
+  summit: 0.5, verse: { melody: ['7:3 6:3 4:10', '8:3 7:3 5:10', '6:3 5:3 3:10', '4:8 1:8'], prog: '0M 2m 5M 7M' }, descant: { melody: ['2:8 4:8', '5:8 7:8', '7:8 4:8', '6:8 8:8'], verse: ['4:8 2:8', '3:8 5:8', '7:8 5:8', '6:8 4:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'organ', braam: 0.3,
   z: 0.95, q: 0.15, bpm: 76, scale: ION, bright: 0.6, progs: ['0M 5M 9m 7M', '0M9 9m7 7M 4m7', '5M9 2m7 0M 5M'], pads: { strings: 1, organ: 0.8, choir: 0.4, brass: 0.3, sub: 0.6 }, lead: 'horn', leadLevel: 0.9, arp: 'harp', arpLevel: 0.6, duetLead: 'cello', hits: 0.25, every: 4, sway: [0.2, 4],
   rhythms: [
     { arp: '0.1.2.4.2.1.2.1.', bass: 'x...............', drums: { timpani: 'x...........-...' } },
@@ -393,6 +419,7 @@ const RING = like(MACHINE, {
 });
 /** Stellar engine: iron, brass and a bass that pushes forward. */
 const ENGINE = like(MACHINE, {
+  verse: { melody: ['7:3 6:3 4:10', '8:3 7:3 5:10', '6:3 5:3 3:10', '4:8 1:8'], prog: '0m 8M 10M 7m' }, descant: { melody: ['4:8 2:8', '5:8 2:8', '7:8 4:8', '6:8 4:8'], verse: ['2:8 4:8', '7:8 5:8', '8:8 6:8', '6:8 4:8'], lead: 'violin', oct: 0, level: 0.6 }, braam: 1.3,
   z: 0.7, q: 0.8, bpm: 104, scale: AEO, bright: 0.44, progs: ['0m 8M 0m 3M', '05 5m7 8M7 7m', '8M7 10M 3M 0m'], pads: { brass: 1.1, analog: 0.7, dark: 0.4, sub: 1.1 }, lead: 'horn', leadLevel: 1, arp: 'saw', arpOct: -1, arpLevel: 0.7, bassLevel: 1.5, duetLead: 'horn', hits: 1, every: 2, pump: 0.35,
   rhythms: [
     { arp: '0.0.1.0.0.0.2.0.', bass: 'xxoxxxoxxxoxxxox', drums: { kick: 'x...x...x...x...', clank: '....x.......x...', crack: '..........o...o.' } },
@@ -402,17 +429,20 @@ const ENGINE = like(MACHINE, {
 });
 /** Station: nobody answers. An electric piano with a long echo, no drums at all. */
 const STATION = like(MACHINE, {
+  ...PLAIN, summit: 0,
   z: 0.3, q: 0.45, bpm: 63, bright: 0.3, progs: ['0m9 5M 3M7 7m7', '7m7 2m7 0m7 10M7', '3M7 8M7 0m9 3M'], pads: { analog: 0.4, strings: 0.2, sub: 0.45 }, lead: 'keys', leadLevel: 0.9, arp: 'glass', arpLevel: 0.25, duet: 0, hits: 0, far: 0.15, echo: 0.9, space: 0.4, wind: 0.05,
   rhythms: [{ arp: '........2.......' }, { arp: '0...........1...' }, { arp: '......1.........', bass: '-...............' }],
 });
 /** Gate: low voices in the dark and sounds that run backwards. */
 const GATE = like(MACHINE, {
+  ...PLAIN,
   z: 0.75, q: 0.4, bpm: 69, bright: 0.32, progs: ['0m 1M7 0m 7m', '0m9 5M 8M7 3M', '8M 10M 0m 0m9'], pads: { dark: 1.1, organ: 0.5, sub: 0.9, drone: 0.9 }, lead: 'voice', leadOct: -1, leadLevel: 1, arp: 'reverse', arpLevel: 0.45, duet: 0, hits: 0, far: 0.6, swell: 0.4, fall: 0.3, echo: 0.4, sway: [0.35, 2],
   rhythms: [{ arp: '....2.......1...', bass: 'x...............' }, { arp: '0.........2.....', bass: 'x.........^.....' }, { arp: '..1.....2.....0.', bass: 'x...........v...' }],
 });
 /** Empty space: a distant horn above an organ, pieces of the mark. */
 const VOID1: Draft = {
   key: 2, melody: ['0:4 4:12', 'r:4 3:4 2:8', '0:4 5:12', '4:16'],
+  verse: { melody: ['7:4 5:12', 'r:4 6:4 4:8', '5:4 3:12', '4:16'], prog: '8M 3M 5m9 7m' }, summit: 0.3,
   z: 0.7, q: 0.3, bpm: 63, scale: AEO, bright: 0.4, progs: ['0m 10M 8M 0m', '3M 10M 5m9 7m', '0m9 8M7 5m7 3M'],
   rhythms: [{ arp: '0.......2.......' }, { arp: '0.........1.....' }, { arp: '....2.......4...' }],
   pads: { organ: 1.1, analog: 0.35, sub: 0.4 }, lead: 'horn', leadOct: 0, leadLevel: 0.6, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.4, sig: 'lead', space: 0.35, echo: 0.4,
@@ -420,6 +450,7 @@ const VOID1: Draft = {
 /** Empty space: lights of the instruments, a sequencer at night. */
 const VOID2: Draft = {
   key: 9, melody: ['4:6 3:2 r:8', '2:6 1:2 r:8', '4:6 5:2 r:8', '3:12 r:4'],
+  verse: { melody: ['7:6 5:2 r:8', '6:6 4:2 r:8', '4:6 2:2 r:8', '1:12 r:4'], prog: '5M9 3M9 0m7 7m7' }, summit: 0,
   z: 0.15, q: 0.95, bpm: 84, scale: DOR, bright: 0.48, progs: ['0m9 3M 0m7 10M', '3M7 8M7 7m7 5M', '5M9 0m9 3M9 2m7'],
   rhythms: [{ arp: '0.1.2.4.2.1.2.1.', bass: 'x.....8...x...8.', drums: { kick: 'o.........-.....', hat: '....-.......-...' } }, { arp: '0.2.1.4.2.1.0...', bass: OCTAVES, drums: { kick: 'o...............', hat: '....-.......-...' } }, { arp: '0...1.2...4.2...', bass: 'x...8...x...8...', drums: { kick: 'o.........-.....' } }],
   pads: { analog: 1, sub: 0.5 }, lead: 'analog', leadOct: 0, leadLevel: 0.7, stretch: 1, arp: 'poly', arpOct: 0, arpLevel: 0.45, sig: 'lead', space: 0.35, pump: 0.25, echo: 0.5,
@@ -427,6 +458,7 @@ const VOID2: Draft = {
 /** Empty space: a piano in the void. */
 const VOID3: Draft = {
   key: 2, melody: ['4:6 2:2 r:8', '5:6 4:2 r:8', '7:6 6:2 4:8', '2:16'],
+  verse: { melody: ['9:6 7:2 r:8', '8:6 6:2 r:8', '7:6 5:2 4:8', '4:16'], prog: '9m7 7M 5M7 0M9' }, summit: 0,
   z: 0.45, q: 0.3, bpm: 63, scale: ION, bright: 0.4, progs: ['0M9 5M7 9m7 0M', '9m7 2m7 5M9 4m7', '4m7 5M7 0M7 9m9'],
   rhythms: [{}, { arp: '........0.......' }, { arp: '..........1.....' }],
   pads: { strings: 0.3, organ: 0.35, analog: 0.25, sub: 0.3 }, lead: 'piano', leadOct: 0, leadLevel: 0.63, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.25, sig: 'lead', echo: 0.8, space: 0.35,
@@ -434,6 +466,7 @@ const VOID3: Draft = {
 /** Empty space: somebody watches. A cello above a pulse that does not blink. */
 const VOID4: Draft = {
   key: 4, melody: ['r:8 4:8', '5:12 4:4', '3:12 2:4', '4:16'],
+  verse: { melody: ['r:8 7:8', '6:12 5:4', '4:12 2:4', '1:16'], prog: '8M7 3M7 0m9 7m' }, summit: 0.3,
   z: 0.5, q: 0.8, bpm: 76, scale: AEO, bright: 0.44, progs: ['0m 5m 10M 7m', '8M7 1M 5m7 0m9', '0m9 8M9 5m7 3M7'],
   rhythms: [{ arp: '4.......2.......', bass: 'x.x.x.x.x.x.x.x.' }, { arp: '2...........4...', bass: 'xxx.xxx.xxx.xxx.' }, { arp: '....4.......2...', bass: 'x..x..x.x..x..x.' }],
   pads: { analog: 0.8, strings: 0.3, sub: 0.6 }, lead: 'cello', leadOct: -1, leadLevel: 0.9, stretch: 1, arp: 'glass', arpOct: 0, arpLevel: 0.35, sig: 'lead', space: 0.35, glitch: 0.15,
@@ -441,6 +474,7 @@ const VOID4: Draft = {
 /** Empty space: a voice and a glow. */
 const VOID5: Draft = {
   key: 5, melody: ['4:12 r:4', '6:12 r:4', '3:12 r:4', '4:16'],
+  verse: { melody: ['7:12 r:4', '4:12 r:4', '5:12 r:4', '2:16'], prog: '9m7 4m7 2M9 0M9' }, summit: 0,
   z: 0.4, q: 0.4, bpm: 60, scale: LYD, bright: 0.4, progs: ['0M 4m 2M 0M', '9m7 7M 11m7 4m7', '0M9 0M7 2M9 7M'],
   rhythms: [{}, { arp: '........2.......' }, { arp: '....1...........' }],
   pads: { analog: 0.6, organ: 0.3, choir: 0.25, sub: 0.35 }, lead: 'voice', leadOct: 0, leadLevel: 0.65, stretch: 1, arp: 'keys', arpOct: 0, arpLevel: 0.2, sig: 'lead', shimmer: 0.2, wind: 0.15, space: 0.35, sway: [0.3, 3],
@@ -450,12 +484,12 @@ const VOID5: Draft = {
 // ---- What is left of the megastructures: the melody of the builders, slower, quieter and full of holes, as if the mechanism could not start ----
 /** Destroyed: shreds of the melody above a dull hum, distant strokes and the grinding of metal. No rhythm is left. */
 const ruin = (t: Draft, o: Partial<Draft>): Draft => like(t, {
-  z: 0.4, q: 0.2, bpm: Math.round(t.bpm * 0.72), bright: 0.2, melody: ['0:4 8:4 r:8', 'r:4 0:4 7:8', '2:4 r:12', 'r:8 4:8'], pads: { drone: 1.8, sub: 0.35, dark: 0.35 }, arpLevel: 0.22, bassLevel: 0.6, duet: 0, hits: 0, glitch: 0.2, sway: [0.45, 3], space: 0.42, echo: 0.7, far: 0.9, grind: 1,
+  ...PLAIN, verse: undefined, summit: 0, z: 0.4, q: 0.2, bpm: Math.round(t.bpm * 0.72), bright: 0.2, melody: ['0:4 8:4 r:8', 'r:4 0:4 7:8', '2:4 r:12', 'r:8 4:8'], pads: { drone: 1.8, sub: 0.35, dark: 0.35 }, arpLevel: 0.22, bassLevel: 0.6, duet: 0, hits: 0, glitch: 0.2, sway: [0.45, 3], space: 0.42, echo: 0.7, far: 0.9, grind: 1,
   rhythms: [{ arp: '0...............' }, { arp: '..........1.....', bass: '-...............' }, { arp: '....2...........' }], ...o,
 });
 /** Unfinished: the question of the melody without its answer, and a hollow knocking without a bass. */
 const frame = (t: Draft, o: Partial<Draft>): Draft => like(t, {
-  z: 0.35, q: 0.4, bpm: Math.round(t.bpm * 0.8), bright: 0.32, melody: ['0:3 4:3 8:10', '0:3 5:5 r:8', '2:4 6:4 r:8', 'r:16'], pads: { cold: 0.45, strings: 0.2 }, arpLevel: 0.28, duet: 0, hits: 0, glitch: 0.1, sway: [0.3, 2], space: 0.35, echo: 0.5, far: 0,
+  ...PLAIN, verse: undefined, summit: 0, z: 0.35, q: 0.4, bpm: Math.round(t.bpm * 0.8), bright: 0.32, melody: ['0:3 4:3 8:10', '0:3 5:5 r:8', '2:4 6:4 r:8', 'r:16'], pads: { cold: 0.45, strings: 0.2 }, arpLevel: 0.28, duet: 0, hits: 0, glitch: 0.1, sway: [0.3, 2], space: 0.35, echo: 0.5, far: 0,
   rhythms: [{ arp: '0.....2.........', drums: { rim: 'o.....-.........' } }, { arp: '........1...2...', drums: { tom: '-.......-.......', rim: '......-.........' } }, { arp: '0...2...........', drums: { rim: 'o..-............', dust: '........-.-.....' } }], ...o,
 });
 const RUINS: Record<RuinKind, Draft[]> = {
@@ -471,6 +505,7 @@ const RUINS: Record<RuinKind, Draft[]> = {
 /** Visitors: a voice in a scale of whole steps, sounds that run backwards, no beat to hold on to. */
 const ALIENS: Draft = {
   key: 2, melody: ['3:6 7:10', '4:6 1:10', '3:6 6:10', '1:16'],
+  verse: { melody: ['8:6 4:10', '7:6 3:10', '6:6 2:10', '4:16'], prog: '7M 2M7 4m7 0M9' }, summit: 0.4,
   z: 0.4, q: 0.65, bpm: 72, scale: LYD, bright: 0.5, progs: ['0L 7M 4m7 2M', '2M7 0M9 11m7 7M', '9m9 4m7 0L 2M9'],
   rhythms: [{ arp: '..0.....2...1...', bass: 'o...............' }, { arp: '0.....4.....2...', bass: 'o.........-.....' }, { arp: '....1...4.....2.', bass: '-.......8.......' }],
   pads: { analog: 0.8, glass: 0.5, choir: 0.5, sub: 0.55 }, lead: 'voice', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'reverse', arpOct: 0, arpLevel: 0.6, sig: 'lead', echo: 0.6, grain: 0.5, swell: 0.4, sway: [0.4, 1.5],
@@ -478,6 +513,7 @@ const ALIENS: Draft = {
 /** The explosion of a star: the organ returns to its tonic again and again and is thrown off, a falling tone, strokes on every second chord. */
 const NOVA: Draft = {
   key: 2, melody: ['4:8 0:8', '5:8 0:8', '6:8 0:8', '7:16'],
+  verse: { melody: ['7:6 8:2 9:8', '8:6 7:2 5:8', '6:6 5:2 3:8', '4:16'], prog: '8M 10M 5m 7M' }, lift: 3, descant: { melody: ['2:8 4:8', '5:8 7:8', '4:8 6:8', '3:8 5:8'], verse: ['2:8 5:8', '6:8 8:8', '5:8 3:8', '1:8 4:8'], lead: 'violin', oct: 0, level: 0.7 }, double: 'horn', drive: ['0121012101210121', 0.6], braam: 1.2, summit: 1.4,
   z: 1, q: 0.45, bpm: 76, scale: AEO, bright: 0.58, progs: ['0m 8M 3M 5m', '3M 1M7 7m 8M7', '0m 5m 10M 0m'],
   rhythms: [{ arp: '0.2.1.2.0.2.1.2.', bass: 'x.......x...o...', drums: { taiko: 'x.......x.o.....', timpani: '............o.o.' } }, { arp: '0.1.2.1.0.1.2.1.', bass: 'x.....o.x.......', drums: { taiko: 'x.....x.........' } }, { arp: '0212021202120212', bass: 'x...x...x...x...', drums: { taiko: 'x...o...x...o.o.', gated: '........x.......' } }],
   pads: { organ: 1.5, choir: 0.6, brass: 0.7, dark: 0.6, sub: 1.2 }, lead: 'organ', leadOct: 0, leadLevel: 1.1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.6, sig: 'lead', duet: 0.5, duetLead: 'horn', hits: 0.9, every: 2, fall: 0.9,
@@ -485,6 +521,7 @@ const NOVA: Draft = {
 /** Two worlds approach each other: a slow heavy step that does not stop. */
 const IMPACT: Draft = {
   key: 4, melody: ['0:6 1:2 0:8', '3:6 2:2 1:8', '4:6 5:2 4:8', '1:16'],
+  verse: { melody: ['7:6 5:2 4:8', '5:6 4:2 3:8', '4:6 3:2 1:8', '0:16'], prog: '0m 8M 3M 1M' }, lift: 1, descant: { melody: ['4:8 3:8', '5:8 3:8', '2:8 4:8', '5:8 3:8'], verse: ['2:8 4:8', '2:8 5:8', '4:8 2:8', '3:8 5:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'cello', drive: ['0121012101210121', 0.45], braam: 1.2, summit: 1.3,
   z: 0.75, q: 0.6, bpm: 84, scale: PHR, bright: 0.45, progs: ['0m 5m 0m 1M', '8M 10m 3M 10m', '0m7 1M7 8M 6M'],
   rhythms: [{ arp: '0..0..1.0..0..2.', bass: 'x..x..x.x..x..^.', drums: { taiko: 'x..o..x...o.....' } }, { arp: '0...1...0...2...', bass: 'x...x...x...x...', drums: { taiko: 'x...o...x...o...', crack: '........o.......' } }, { arp: '0.0.1.0.0.0.2.0.', bass: 'x.x...x.x.x...^.', drums: { taiko: 'x.....x.x.......', gated: '........x.......', timpani: '............o.o.' } }],
   pads: { brass: 1.1, organ: 0.6, dark: 0.6, analog: 0.4, sub: 1.2 }, lead: 'horn', leadOct: 0, leadLevel: 1, stretch: 1, arp: 'short', arpOct: 0, arpLevel: 0.6, sig: 'lead', hits: 0.7, every: 2, far: 0.6,
@@ -504,6 +541,7 @@ const ROGUE = like(ICE2, {
 /** A port: neon above a bar in the dark. An electric piano swings, nobody is in a hurry. */
 const PORT: Draft = {
   key: 10, melody: ['4:3 5:3 4:2 2:8', '1:3 2:3 1:2 0:8', '2:3 4:3 5:2 7:8', '6:4 4:12'],
+  verse: { melody: ['7:3 6:3 5:2 4:8', '5:3 4:3 3:2 2:8', '3:3 4:3 5:2 7:8', '8:4 4:12'], prog: '9m7 5M7 2m7 7M' }, summit: 0,
   counter: { melody: ['r:8 4:4 2:4', 'r:8 4:8', 'r:8 4:4 5:4', '4:12 r:4'], leads: [['cello', -1, 1.3], ['analog', 0, 0.8], ['cello', -1, 1.1]] },
   z: 0.45, q: 0.5, bpm: 86, scale: ION, bright: 0.46, progs: ['0M 2m7 9m7 7M', '0M9 7M9 5M7 4m7', '9m7 5M 0M7 7M'],
   rhythms: [
@@ -522,6 +560,7 @@ const PORT2 = like(PORT, {
 /** Pirates: a crushed riff that stumbles over its blue note, oil drums and a whistle that mocks. */
 const PIRATES: Draft = {
   key: 9, melody: ['0:2 0:2 2:2 0:2 3:2 4:2 3:4', '0:2 0:2 2:2 0:2 6:4 5:4', '3:2 3:2 5:2 3:2 6:4 5:4', '5:2 3:2 2:2 1:2 0:8'],
+  verse: { melody: ['7:2 7:2 6:2 5:2 4:4 3:4', '7:2 7:2 6:2 5:2 3:8', '5:2 5:2 4:2 3:2 2:4 1:4', '0:2 r:2 0:2 r:2 0:4 1:4'], prog: '0m 5M 7m 05' }, braam: 0.4,
   counter: { melody: ['7:2 6:2 7:4 r:8', 'r:16', '8:2 9:2 7:4 r:8', '5:2 6:2 7:4 r:8'], leads: [['hollow', 0, 1], ['hollow', 0, 1], ['analog', 0, 1]] },
   z: 0.35, q: 0.9, bpm: 128, scale: [0, 2, 3, 5, 6, 7, 10], bright: 0.5, progs: ['05 05 5M 7m', '0m 10M 10M 7M', '0m 3M 5m 3M', '8M 10M 5M 05'],
   rhythms: [
@@ -534,6 +573,7 @@ const PIRATES: Draft = {
 /** Machines: one tone counted out, and an octave that flickers above it. No breath, no accidents, nobody at the controls. */
 const DRONES: Draft = {
   key: 0, melody: ['0:2 0:2 7:2 0:2 0:2 6:2 4:4', '0:2 0:2 7:2 0:2 0:2 5:2 3:4', '0:2 0:2 8:2 0:2 0:2 7:2 6:4', '0:4 1:4 2:4 1:4'],
+  verse: { melody: ['7:2 7:2 5:2 7:2 7:2 4:2 5:4', '6:2 6:2 4:2 6:2 6:2 3:2 4:4', '5:2 5:2 3:2 5:2 5:2 2:2 3:4', '4:4 5:4 4:4 1:4'], prog: '8M 3M 5m 7m' }, lift: 1, double: 'pulse', braam: 0.4,
   counter: { melody: ['r:4 4:12', 'r:4 2:12', 'r:4 4:12', 'r:4 3:12'], leads: [['glass', 0, 1.1], ['glass', 0, 1.1], ['glass', 0, 1]] },
   z: 0.05, q: 1, bpm: 140, scale: AEO, bright: 0.52, progs: ['0m 8M 0m 1M', '0m 3M 5m 8M', '0m 1M 8M 10m', '05 0m 10m 0m'],
   rhythms: [
@@ -546,6 +586,7 @@ const DRONES: Draft = {
 /** A fleet of people: a march with snares, brass and an organ behind them. They believe they are right. */
 const MARCH: Draft = {
   key: 7, melody: ['0:3 0:1 2:4 4:8', '5:3 4:1 3:4 2:8', '3:3 3:1 5:4 7:8', '6:4 4:8 r:4'],
+  verse: { melody: ['7:3 7:1 6:4 4:8', '5:3 5:1 4:4 2:8', '3:3 4:1 5:4 3:8', '4:4 4:8 r:4'], prog: '0m 8M 5m 7M' }, lift: 2, descant: { melody: ['2:8 4:8', '7:8 5:8', '5:8 3:8', '4:8 6:8'], verse: ['2:8 4:8', '2:8 5:8', '7:8 5:8', '1:8 4:8'], lead: 'violin', oct: 0, level: 0.6 }, double: 'horn', drive: ['0.000.110.000.22', 0.5], braam: 0.6,
   counter: { melody: ['r:8 4:3 4:1 2:4', 'r:8 2:8', 'r:8 0:3 0:1 3:4', 'r:8 4:3 4:1 6:4'], leads: [['horn', -1, 1], ['horn', -1, 1], ['horn', -1, 0.9]] },
   z: 0.9, q: 0.5, bpm: 120, scale: AEO, bright: 0.55, progs: ['0m 8M 5m 3M', '0m 1M 10M 7m', '8M 5m 8M 10M', '0m 8M 5M 7m'],
   rhythms: [
@@ -558,6 +599,7 @@ const MARCH: Draft = {
 /** Aliens that hunt: a voice that slides by semitones above a pulse that never closes its bar, chords that do not belong together. */
 const HUNT: Draft = {
   key: 1, melody: ['0:5 1:3 3:6 r:2', '4:5 3:3 1:6 r:2', '5:4 4:4 3:4 1:4', '0:8 r:8'],
+  verse: { melody: ['7:5 6:3 4:6 r:2', '5:5 4:3 3:6 r:2', '4:4 3:4 2:4 1:4', '0:8 r:8'], prog: '0m 8M 3M 1M' }, braam: 0.6,
   z: 0.35, q: 0.95, bpm: 138, scale: [0, 1, 3, 6, 7, 8, 11], bright: 0.44, progs: ['0m 4m 8M 0m', '0m 3M 4M 1M', '8M 0m 1M 9m', '5m 7m 8M 0m'],
   rhythms: [
     { arp: '0.....2...1.....', bass: 'x..x..x.x..x..x.', drums: { kick: 'x..x..x.x..x..x.', metal: '......o....o....', tick: '.-o-.-.-o-.-o-.-' } },
@@ -604,66 +646,66 @@ const SCORE: Record<Kind, Draft[]> = {
  * `node _engine/game.mjs --levels` in deep-space-audio-samples prints this table. Run it after changing a theme.
  */
 const GAIN: Partial<Record<Kind, [number, number][]>> = {
-  void: [[0.424, 0.889], [0.563, 1.17], [1.05, 0.734], [0.495, 0.724], [0.93, 0.577]],
+  void: [[0.74, 0.465], [0.561, 1.18], [1.18, 0.734], [0.506, 0.724], [0.95, 0.594]],
   title: [[0.158, 2.7]],
-  redDwarf: [[0.965, 0.653], [0.735, 1.27]],
+  redDwarf: [[0.93, 0.653], [0.699, 1.27]],
   blueStar: [[0.197, 2.1]],
-  supergiant: [[0.232, 0.919], [0.309, 1.13]],
-  ice: [[0.564, 0.752], [1.08, 0.939], [1.48, 0.402]],
+  supergiant: [[0.144, 1.57], [0.215, 1.6]],
+  ice: [[0.604, 0.637], [1.06, 0.939], [1.48, 0.402]],
   quasar: [[0.143, 2.25]],
-  desert: [[0.793, 0.959]],
-  comet: [[0.719, 1], [0.575, 0.988]],
-  iceGiant: [[0.428, 0.621], [0.477, 1.02]],
-  nebula: [[0.738, 0.85], [0.5, 0.674], [1.17, 0.471], [0.404, 1.34]],
-  planetaryNebula: [[0.758, 0.87], [0.486, 0.785], [1.25, 0.499], [0.443, 1.36]],
-  remnant: [[0.624, 0.89], [0.459, 0.678], [0.875, 0.576], [0.336, 1.47]],
-  cluster: [[0.753, 1.02], [0.697, 1.13], [1.26, 0.627], [0.85, 0.878]],
-  globular: [[0.751, 1.07], [0.724, 1.18], [1.19, 0.618], [0.805, 0.89]],
-  swarm: [[0.414, 1.42]],
-  gate: [[0.462, 0.735]],
-  port: [[0.685, 0.787], [1.08, 0.603]],
-  fightAliens: [[0.213, 1.51]],
-  swarmFrame: [[1.24, 0.419]],
-  engineFrame: [[1.49, 0.235]],
-  gateFrame: [[0.89, 0.484]],
-  evComet: [[0.412, 0.704]],
+  desert: [[0.792, 0.959]],
+  comet: [[0.457, 1.54], [0.514, 1.11]],
+  iceGiant: [[0.181, 1.63], [0.212, 2.1]],
+  nebula: [[0.788, 0.749], [0.507, 0.718], [1.2, 0.471], [0.247, 1.98]],
+  planetaryNebula: [[0.846, 0.748], [0.518, 0.73], [1.27, 0.499], [0.259, 2]],
+  remnant: [[0.702, 0.742], [0.451, 0.678], [0.925, 0.576], [0.215, 2.02]],
+  cluster: [[1.11, 0.67], [0.707, 1.13], [1.18, 0.656], [0.868, 0.878]],
+  globular: [[1.03, 0.745], [0.712, 1.18], [1.1, 0.671], [0.814, 0.89]],
+  swarm: [[0.382, 1.52]],
+  gate: [[0.453, 0.753]],
+  port: [[0.613, 0.846], [0.951, 0.675]],
+  fightAliens: [[0.174, 1.9]],
+  swarmFrame: [[1.33, 0.419]],
+  engineFrame: [[1.55, 0.236]],
+  gateFrame: [[0.925, 0.484]],
+  evComet: [[0.328, 0.945]],
   founding: [[0.159, 1.82]],
   whiteDwarf: [[1.08, 0.342]],
-  earthlike: [[0.516, 0.757]],
-  rocky: [[1.37, 0.502]],
-  ringworld: [[0.408, 0.613]],
-  wormhole: [[0.351, 1.79]],
-  fightPirates: [[0.198, 2.09]],
-  dysonRuin: [[0.244, 2.24]],
-  ringworldRuin: [[0.272, 1.61]],
-  stationRuin: [[0.297, 2.47]],
-  evAliens: [[0.85, 0.582]],
-  neutron: [[0.573, 0.563]],
-  redGiant: [[0.236, 0.979], [0.318, 1.15]],
-  ocean: [[0.816, 0.678]],
+  earthlike: [[0.541, 0.676]],
+  rocky: [[1.35, 0.502]],
+  ringworld: [[0.324, 0.791]],
+  wormhole: [[0.348, 1.8]],
+  fightPirates: [[0.191, 2.19]],
+  dysonRuin: [[0.254, 2.24]],
+  ringworldRuin: [[0.271, 1.67]],
+  stationRuin: [[0.289, 2.47]],
+  evAliens: [[0.842, 0.582]],
+  neutron: [[0.572, 0.563]],
+  redGiant: [[0.141, 1.66], [0.221, 1.63]],
+  ocean: [[0.814, 0.678]],
   blackHole: [[0.132, 2.7]],
-  lava: [[0.33, 1.13], [0.247, 1.9]],
+  lava: [[0.233, 1.7], [0.149, 2.89]],
   moon: [[2.37, 0.475]],
-  gasGiant: [[0.386, 0.648], [0.439, 1.04]],
+  gasGiant: [[0.17, 1.62], [0.202, 2.05]],
   galaxy: [[0.142, 1.75]],
-  engine: [[0.224, 1.05]],
-  rogue: [[0.962, 0.824]],
-  fightAi: [[0.286, 4.27]],
-  dysonFrame: [[1.3, 0.442]],
-  ringworldFrame: [[1.57, 0.19]],
-  stationFrame: [[1.5, 0.432]],
-  evNova: [[0.202, 1.74]],
-  sunlike: [[0.494, 1.01]],
+  engine: [[0.104, 2.53]],
+  rogue: [[0.971, 0.824]],
+  fightAi: [[0.252, 4.99]],
+  dysonFrame: [[1.4, 0.442]],
+  ringworldFrame: [[1.64, 0.19]],
+  stationFrame: [[1.47, 0.432]],
+  evNova: [[0.109, 3.28]],
+  sunlike: [[0.35, 1.24]],
   pulsar: [[0.363, 0.852]],
   superHole: [[0.138, 2.5]],
-  belt: [[0.475, 0.873]],
-  dyson: [[0.269, 1.3]],
-  station: [[1.73, 0.505]],
-  fightHostile: [[0.178, 1.33]],
-  swarmRuin: [[0.227, 2.38]],
-  engineRuin: [[0.237, 1.26]],
-  gateRuin: [[0.292, 1.4]],
-  evImpact: [[0.205, 1.08]],
+  belt: [[0.443, 0.894]],
+  dyson: [[0.122, 2.8]],
+  station: [[1.82, 0.47]],
+  fightHostile: [[0.14, 1.71]],
+  swarmRuin: [[0.235, 2.42]],
+  engineRuin: [[0.254, 1.26]],
+  gateRuin: [[0.269, 1.51]],
+  evImpact: [[0.113, 2.05]],
 };
 export const THEMES = Object.fromEntries(Object.entries(SCORE).map(([k, all]) => [k, all.map((t, i) => { const [gain, voice] = GAIN[k as Kind]?.[i] ?? [0.6, 1]; return { ...t, gain, voice }; })])) as Record<Kind, Theme[]>;
 

@@ -352,8 +352,8 @@ export class Conductor {
     this.rhythm = T.rhythms[r]; this.variation = v; this.prog = T.progs[p].split(' '); this.warpArp = Math.floor(this.rnd() * WARP_ARP.length);
     // One pass lasts 9 to 15 seconds. The first intro is short: the player has already come close.
     const n = Math.round(clamp(27 / ((960 * T.stretch) / T.bpm), 2, 3));
-    // A melody with a verse is told to its end: the build says it once, the peak twice.
-    this.passes = T.verse && !T.fight ? [home && !T.counter ? 1 : 2, 2, 4, 2][section] : T.fight ? ROUND[section] : section === 0 && home ? (T.counter ? 2 : 1) : section === 3 ? n - 1 : n;
+    // A melody with a verse is told to its end: the build says it once, the peak twice. Slow ones waste no time around it.
+    this.passes = T.verse && !T.fight ? (n < 3 && !T.counter ? [1, 2, 4, 1] : [home && !T.counter ? 1 : 2, 2, 4, 2])[section] : T.fight ? ROUND[section] : section === 0 && home ? (T.counter ? 2 : 1) : section === 3 ? n - 1 : n;
     // Later rounds may visit a neighbouring key; the next intro returns home.
     if (section === 0) this.shift = this.sign.shifts[this.take];
     else if (section === 1 && !opening && this.kind !== 'void' && (T.fight || this.rnd() < 0.4)) { const near = shiftsOf(T).filter((x) => x !== this.shift && Math.abs(x - this.shift) <= 3); this.shift = near[Math.floor(this.rnd() * near.length)] ?? this.shift; }
@@ -399,8 +399,8 @@ export class Conductor {
     };
     const quiet = !(first && S % 2 === 0) && rnd() < (T.space ?? 0) + 0.3 * this.calm;
     this.lines = [];
-    if (this.versed) this.lines = [{ ...own(0), notes: notesOf(T.verse!.melody) }];
-    else if (this.wave) this.lines = [own(0)];
+    if (this.versed) this.lines = quiet ? [] : [{ ...own(0), notes: vary(notesOf(T.verse!.melody), this.rounds && (this.rounds + S) % 6) }];
+    else if (this.wave) this.lines = [own(this.rounds && n === 2 ? fresh() : 0)];
     else if (!quiet) switch (S) {
       case 0: if (first) this.lines = [own(0)]; else if (counter) this.lines = [reply()]; else if (rnd() < 0.5) this.lines = [own(6)]; break;
       // A fight shows its melody as it is before it plays with it.
@@ -473,7 +473,7 @@ export class Conductor {
     this.last3 = { arp: enter * aL * G, bass: enter * bL * G, drums: enter * dL * G };
 
     // The last bar before a great peak: the bass has gone, timpani roll and grow
-    if (T.braam && section === 1 && !bridging && this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1 && near > 0.4) this.drum(step % 4 ? 'timpani' : 'taiko', at, (0.12 + 0.055 * step) * G, step % 2 ? 0.25 : -0.25);
+    if (T.braam && section === 1 && !T.fight && !bridging && this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1 && near > 0.4) this.drum(step % 4 ? 'timpani' : 'taiko', at, (0.12 + 0.055 * step) * G, step % 2 ? 0.25 : -0.25);
     // Colours of the theme
     const hint = (empty ? 1 : smooth(0.1, 0.5, near)) * G, last = this.pass === this.passes - 1 && this.pos === 4 * this.hold - 1, roll = step - this.end + 8;
     // A roll at the end of a section
