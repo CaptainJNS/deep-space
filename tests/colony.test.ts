@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { ATTITUDE, SHIPS, UNIONS, UPGRADES } from '../src/career/balance';
+import { ANTENNA, ATTITUDE, RANKS, SHIPS, UNIONS, UPGRADES } from '../src/career/balance';
 import { Colonization } from '../src/career/colonization';
 import { portId } from '../src/career/colony';
+import { BANDS, seek } from '../src/career/ear';
 import type { Offer } from '../src/career/quests';
 import { SYSTEMS, traits } from '../src/career/ships';
 import type { QuestKind } from '../src/career/state';
+import { len, qLook } from '../src/core/math';
 import { Rng } from '../src/core/rng';
 import { NO_INPUT } from '../src/flight/sim';
-import { CruiseState } from '../src/flight/states';
+import { CruiseState, OrbitState } from '../src/flight/states';
 import { decodeSync, encodeSync } from '../src/save/codec';
 import { apply, capture, StableTracker } from '../src/save/progress';
 import { PLAIN_LIVERY, SHIP_IDS, type ShipId } from '../src/ships/look';
@@ -86,6 +88,31 @@ describe('other galaxies (U48, U51)', () => {
   });
 });
 
+describe('the antenna (U56, U67)', () => {
+  it('hears up to its limit at every level, and an improvement brings finds that were out of reach', () => {
+    for (const id of ['0/r0', '0/1.-1299.3.-2.5', '1/1.1108.-1280.366.3']) for (const band of BANDS) { let before = 0; for (const radius of ANTENNA.radius) {
+      const y = cat.system(id)!, list = seek(cat, { gal: y.gal, p: y.pos, band, radius }), d = list.map((s) => len([s.p[0] - y.pos[0], s.p[1] - y.pos[1], s.p[2] - y.pos[2]])), most = Math.max(...d); expect(list.length, `${id} ${band}`).toBeGreaterThan(8); expect(list.length).toBeLessThanOrEqual(ANTENNA.signals);
+      expect(most, `${id} ${band} ${radius}`).toBeGreaterThan(radius * 0.75); expect(most).toBeLessThanOrEqual(radius); expect(d.filter((n) => n < 100).length).toBeGreaterThan(4); if (before) expect(most).toBeGreaterThan(before * 0.9); before = most; expect(new Set(list.map((s) => s.sys)).size).toBe(list.length);
+    } }
+  });
+  it('keeps the star the ship has flown to, and a far find can be locked by ear and gives more data', async () => {
+    const g = start(cat); board(g, 'explorer'); const { x, career: c, sim } = g, a = x.antenna; a.toggle(); expect(a.on).toBe(true); const listen = async () => { for (let i = 0; i < 60; i++) { a.step(0.1); await null; } }; await listen();
+    const far = a.fixes().sort((p, q) => q.ly - p.ly)[0]; expect(far.ly).toBeGreaterThan(700); expect(a.heard(qLook(far.rel, [0, 1, 0]))!.level).toBeGreaterThan(0.45); expect(a.target(qLook(far.rel, [0, 1, 0]))!.startsWith(`${far.signal.sys}#`)).toBe(true);
+    const id = `${far.signal.sys}#${far.signal.key}`, o = sim.cat.resolve(id)!; sim.place({ ...sim.cat.locOf(o), p: [0, 0, o.arrive * 1.2] }, sim.q); await listen(); expect(a.signals().some((s) => s.sys === far.signal.sys)).toBe(true);
+    const st = new OrbitState(id); sim.setState(st); for (let i = 0; i < 4000 && !st.settled; i++) sim.step(1 / 30, NO_INPUT); expect(st.settled).toBe(true); for (let i = 0; i < 40; i++) { a.step(0.5); await null; } expect(c.s.data).toBe(4);
+  });
+});
+
+describe('reputation (U55)', () => {
+  it('changes discounts and quests exactly at the borders of ranks, and never falls below zero', () => {
+    const g = start(cat), { career: c, x } = g; for (let r = 1; r < RANKS.at.length; r++) for (const below of [true, false]) {
+      c.s.reputation = RANKS.at[r] - (below ? 1 : 0); const rank = below ? r - 1 : r; expect(c.rank).toBe(rank); expect(c.discount).toBe(RANKS.discount[rank]); expect(x.quests.refusal({ ...make(g, 'survey', 2, 0), ship: 'explorer', rank: r })).toBe(below ? 'rank' : null);
+    }
+    expect(x.quests.refusal({ ...make(g, 'survey', 2, 0), ship: 'fighter' })).toBe('ship'); expect(x.quests.take({ ...make(g, 'survey', 2, 0), ship: 'fighter' })).toBeNull();
+    c.s.reputation = 5; c.trust(-100); expect(c.s.reputation).toBe(0); expect(c.rank).toBe(0);
+  });
+});
+
 describe('unions (U63)', () => {
   it('may all be hostile: there is work, a way home and a way back to peace', () => {
     const g = start(), { career: c, x } = g; for (const u of UNIONS) c.s.attitude[u] = -100; const free = c.living().filter((y) => c.welcome(y)); expect(free.length).toBeGreaterThan(0); expect(free.every((y) => !y.union)).toBe(true); for (const y of free) expect(x.offers(y).some((o) => !o.ship || o.ship === c.ship.type)).toBe(true);
@@ -120,7 +147,7 @@ describe('disasters in the middle of quests (U70)', () => {
     for (const kind of kinds) for (const how of ['impact', 'nova'] as const) for (const step of [0, 1]) for (let seed = 1, done = 0; seed < 40 && !done; seed++) {
       const g = start(); board(g, ship[kind] ?? 'streamlined'); const { career: c, sim, x } = g, o = make(g, kind, seed), y = o.target && o.target.includes('#') && !o.target.startsWith('0/r0') ? sim.cat.lookup(o.target) : null; if (!y) continue; const sys = sim.cat.system(y.sys!)!; if (!sim.director.possible(how, sys) || (how === 'impact' && !collisions(sys).some((k) => k.a === y.key))) continue; done = 1;
       const q = x.accept(o)!; if (['survey', 'minerals'].includes(kind)) q.step = step; const trust = c.s.reputation; sim.setState(new CruiseState()); sim.place({ ...sim.cat.locOf(y), p: [0, 0, y.arrive * 3] }, [0, 0, 0, 1]); sim.step(0.1, NO_INPUT); // The planet of the quest is the one that falls.
-      const d = sim.director as unknown as { pending: { a?: string } | null }; for (let k = 0; k < 60; k++) { d.pending = null; sim.director.rnd = () => k / 60; expect(sim.director.announce(how, 1)).toBe(true); if (how === 'nova' || d.pending?.a === y.key) break; } seen[how]++;
+      const d = sim.director as unknown as { pending: { a?: string } | null }; for (let k = 0; k < 60; k++) { d.pending = null; sim.director.rnd = () => k / 60; expect(sim.director.announce(how, 1)).toBe(true); if (how === 'nova' || (d.pending as { a?: string } | null)?.a === y.key) break; } seen[how]++;
       const rec = () => sim.cat.recsOf(y.sys!)[0]; for (let i = 0; i < 1400 && !(rec() && age(rec(), sim.t) > (how === 'nova' ? 40 : impactTime(rec()) + 12)); i++) { c.ship.hull = c.traits.hull; c.ship.shield = c.traits.shield; sim.step(0.1, NO_INPUT); } expect(rec()).toBeTruthy();
       expect(c.s.reputation, `${kind} ${how}`).toBeGreaterThanOrEqual(trust); const left = c.s.quests.find((z) => z.id === q.id); if (!left) { seen.ended++; continue; } if (left.target !== o.target) seen.moved++; expect(left.due, `${kind} ${how}`).toBeGreaterThan(sim.playTime); expect(c.colony(left.to)).toBeTruthy(); if (left.step === 0 && left.target && kind !== 'defense') expect(sim.cat.resolve(left.target)?.body?.planet, `${kind} ${how} ${left.target}`).toBeTruthy();
     }

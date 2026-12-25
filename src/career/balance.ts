@@ -84,7 +84,7 @@ export const GROWTH = { quests: 3, supplies: [40, 120], /** Credits per hour for
 export const COLONISTS = { small: { people: 200, capsules: 400, equipment: 200 }, large: { people: 350, capsules: 700, equipment: 300 } };
 
 // ---- Perks (U56–U58, U69) ----
-export const ANTENNA = { radius: [1000, 1250, 1500, 2000], turn: 5, signals: 12, area: 100, scan: 15 };
+export const ANTENNA = { radius: [1000, 1250, 1500, 2000], turn: 5, signals: 12, area: 100, scan: 15, /** Places in the list for signals of the middle ring and of the outer quarter of the reach. */ share: [3, 3], /** Records of one find: near the last station, over 100 and over 500 light-years from it. */ data: [1, 2, 4] };
 export const JUMP = { charge: 1.5, hold: 12, fuel: 40, recharge: 10 * 60, /** Free space around the ship, in sizes of a body. */ room: 3 };
 export const DOCKING = { range: 0.3, beam: 0.5, hold: 2.5, transfer: 0.3, transferTime: 5, places: 4, /** Loss of acceleration and extra fuel with full docks. */ slow: 0.5, fuel: 1 };
 export const DOCK = { range: 60, time: 10, load: [5, 10] };

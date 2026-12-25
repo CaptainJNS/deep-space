@@ -29,15 +29,18 @@ export class Antenna {
   }
   step(dt: number) {
     const { sim } = this.c; if (!this.able) this.on = false; if (!this.on || sim.loc.gal < 0 || sim.state.id === 'tunnel') { this.scan = 0; if (this.on) this.list = []; return; }
-    if (this.turning > 0) { this.turning -= dt; return; } const me = galaxyLy(sim.cat, sim.loc, sim.t), key = `${sim.loc.gal}:${this.band}:${this.radius}`, moved = len([me[0] - this.at[0], me[1] - this.at[1], me[2] - this.at[2]]);
+    if (this.turning > 0) { this.turning -= dt; return; } const me = galaxyLy(sim.cat, sim.loc, sim.t), key = `${sim.loc.gal}:${this.band}:${this.radius}:${sim.loc.sys ?? ''}`, moved = len([me[0] - this.at[0], me[1] - this.at[1], me[2] - this.at[2]]);
+    // Also on entering a system: otherwise the star flown to may be missing from a list made a little short of it.
     if (!this.busy && (key !== this.asked || moved > (sim.state.id === 'warp' ? 1e9 : 25))) {
       this.busy = true; this.asked = key; this.at = me; const { gal } = sim.loc;
       void this.search({ gal, p: me, band: this.band, radius: this.radius }).then((l) => { if (key === this.asked) this.list = l; }).catch(() => { this.asked = ''; }).finally(() => { this.busy = false; });
     }
     // Studying a find from a low orbit gives data that any colony buys.
     const st = sim.state, id = st instanceof OrbitState && st.settled ? st.target : null, hit = id && !this.quests.scanning && !this.done.has(id) ? this.signals().find((x) => `${x.sys}#${x.key}` === id && !x.quest) : null;
-    if (!hit) { this.scan = 0; return; } this.scan += (dt / ANTENNA.scan) * this.c.traits.perk; if (this.scan >= 1) { this.scan = 0; this.done.add(id!); this.c.s.data++; this.c.events.emit('note', { key: 'col.data', cue: 'arrive' }); }
+    if (!hit) { this.scan = 0; return; } this.scan += (dt / ANTENNA.scan) * this.c.traits.perk; if (this.scan >= 1) { this.scan = 0; this.done.add(id!); const n = this.worth(); this.c.s.data = Math.min(999, this.c.s.data + n); this.c.events.emit('note', { key: 'col.data', vars: { n }, cue: 'arrive' }); }
   }
+  /** Records of a find made here: the farther from the last station, the more. */
+  private worth() { const { s, sim } = this.c, y = sim.cat.system(s.port), me = sim.loc.gal >= 0 ? galaxyLy(sim.cat, sim.loc, sim.t) : null, d = y && me && y.gal === sim.loc.gal ? len([y.pos[0] - me[0], y.pos[1] - me[1], y.pos[2] - me[2]]) : Infinity; return ANTENNA.data[d > 500 ? 2 : d > ANTENNA.area ? 1 : 0]; }
   /** Sources of the band, those of quests first. Found ones stay silent once they have been studied. */
   signals(): Signal[] {
     const { sim } = this.c; if (!this.on || this.turning > 0 || sim.loc.gal < 0) return []; const me = galaxyLy(sim.cat, sim.loc, sim.t), own = this.own(me, sim.loc.gal), names = new Set(own.map((x) => x.sys));
@@ -54,10 +57,10 @@ export class Antenna {
       return { stage: d < ANTENNA.area ? 'area' as const : 'far' as const, rel: [rel[0] * n, rel[1] * n, rel[2] * n] as V3, spread: d < ANTENNA.area ? 0.1 + 0.16 * (d / ANTENNA.area) : 0.26 + 0.5 * smooth(ANTENNA.area, this.radius, d), ly: d, name: null, power: x.power, signal: x };
     });
   }
-  /** By ear: the source the ship points at, how clearly it sounds, and from which side. */
+  /** By ear: the source the ship points at (a loud one aside does not drown it), how clearly it sounds, and from which side. */
   heard(look = this.c.sim.q): { fix: Fix; level: number } | null {
-    const f = qFwd(look); let best: { fix: Fix; level: number } | null = null;
-    for (const x of this.fixes()) { const c = dot(x.rel, f) / Math.max(len(x.rel), 1e-9), level = clamp((0.25 + 0.75 * x.power) * (0.12 + 0.88 * smooth(0.35, 0.995, c))); if (!best || level > best.level) best = { fix: x, level }; }
+    const f = qFwd(look); let best: { fix: Fix; level: number } | null = null, most = -9;
+    for (const x of this.fixes()) { const c = dot(x.rel, f) / Math.max(len(x.rel), 1e-9), level = clamp((0.5 + 0.5 * x.power) * (0.12 + 0.88 * smooth(0.35, 0.995, c))), aim = c + (x.signal.quest ? 0.05 : 0) + 0.01 * x.power; if (aim > most) { most = aim; best = { fix: x, level }; } }
     return best;
   }
   /** Locks the source in the middle of the view: the ship can fly there. */

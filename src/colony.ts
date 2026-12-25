@@ -9,9 +9,10 @@ import { TUNE } from './flight/tuning';
 import { COMBAT, DOCK } from './career/balance';
 import { fromSun, portId } from './career/colony';
 import { scenery } from './career/world';
-import { clamp, dot, len, qRight } from './core/math';
+import { clamp, dot, len, norm, qFwd, qRight } from './core/math';
 import type { FlightInput } from './flight/sim';
 import type { Game } from './game';
+import type { Obj } from './universe/types';
 import { num, objName, t, type Key } from './i18n/i18n';
 import { questTitle } from './ui/colony/words';
 
@@ -68,7 +69,7 @@ export class ColonyMode {
   /** Stations and signals on the map belong to this mode only. */
   chart(on = this.on) {
     const { map } = this.g, { career: c, x } = this; map.ports = on ? () => c.living().map((y) => ({ id: portId(y.id), level: y.level, hostile: c.hostile(y.union), mine: y.mine })) : null;
-    map.echoes = on ? () => (x.antenna.on && x.antenna.turning <= 0 ? x.antenna.fixes().filter((f) => f.stage !== 'orbit').sort((a, b) => b.power - a.power).slice(0, 6).map((f) => ({ rel: f.rel, spread: f.spread, power: f.power })) : []) : null;
+    map.echoes = on ? () => (x.antenna.on && x.antenna.turning <= 0 ? x.antenna.fixes().filter((f) => f.stage !== 'orbit').sort((a, b) => b.power - a.power).filter((_f, i, all) => i < 4 || i >= all.length - 2).map((f) => ({ rel: f.rel, spread: f.spread, power: f.power })) : []) : null;
   }
   /** After a load or a new game: nothing of the earlier flight is left. */
   again() { this.dark = 0; this.bill = null; this.pressed = false; this.x.loading = null; this.x.finished = []; if (this.x.antenna.on) this.x.antenna.toggle(); this.x.fight.stopAll(); this.g.ui?.blackout(false); this.worn = ''; this.dress(); }
@@ -110,7 +111,12 @@ export class ColonyMode {
   /** F and the left button in a fight, or while the antenna listens. True: the key has done its work. */
   aim(next = false): boolean {
     const { x, g } = this, look = g.rig.q; if (x.fight.on && x.fight.foes.length) { x.fight.aim(look, next); return true; }
-    if (!next && x.antenna.on && !g.hover) { const id = x.antenna.target(look), h = x.antenna.heard(look); if (id && h && h.level > 0.45) { g.setTarget(id); return true; } } return false;
+    const id = next ? null : this.calls(g.hover); if (id) { g.setTarget(id === g.sim.target ? null : id); return true; } return false;
+  }
+  /** The signal F would lock now. A star behind it gives way, a body of the present system does not. */
+  calls(seen: Obj | null): string | null {
+    const { x, g } = this, { antenna } = x; if (!this.on || !antenna.on || antenna.turning > 0 || x.fight.on || (seen && seen.sys === g.sim.loc.sys)) return null; const h = antenna.heard(g.rig.q); if (!h || h.level <= 0.45 || h.fix.stage === 'orbit') return null;
+    return !seen || dot(norm(h.fix.rel), qFwd(g.rig.q)) > 0.98 ? antenna.target(g.rig.q) : null;
   }
 
   // ---- Every step ----

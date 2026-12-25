@@ -1,6 +1,6 @@
 # Deep Space
 
-A browser game about free flight between planets, stars and galaxies.
+A browser game about free flight between planets, stars and galaxies, with a second mode about work, trade and fights among the first colonies.
 
 *Made with Claude Opus 5.6*
 
@@ -14,9 +14,27 @@ The mouse looks around the ship; hold **W** to fly where you look, **S** to brak
 
 Aim at something, press **F** or the left mouse button to lock it (the right button releases it) and hold **Space** to warp there. **O** holds an orbit, **M** opens the map, **T** adds what you aim at to the route, **R** finds routes, **C** is the photo mode, **H** clears the screen, **P** opens the menu with every other key and the choice of ship.
 
-Now and then something happens around the ship: visitors, a giant comet, a collision, the explosion of a star. The ship is never harmed. Explosions and collisions can be switched off in the menu, "Events".
+Now and then something happens around the ship: visitors, a giant comet, a collision, the explosion of a star. In Exploration the ship is never harmed. Explosions and collisions can be switched off in the menu, "Events".
 
 Fly low along rings or an accretion disk to glide faster. Pictures from the photo mode are collected in the atlas (**J**, "Atlas") and stay in your browser. The menu, "Saves", copies a link to the place you are at. Some things are not on any map: listen to the music.
+
+### Two modes
+
+The start screen offers two modes with separate progress:
+
+- **Exploration**: the free flight described above. No money, no damage, no enemies.
+- **Colonization**: people are settling the Universe, and you work for them. Take quests at stations, earn credits, buy and improve four ships, trade, fight, and found colonies of your own. Fuel, shield and hull matter here, but nobody dies: rescuers tow the ship to a station and leave a bill.
+
+Extra keys in Colonization:
+
+| Key | What it does |
+|---|---|
+| **N** | dock at a station, or call the rescuers |
+| **X** | pick up, dock or hand over cargo nearby; otherwise the ability of the ship: antenna (Explorer), wormhole (Streamlined), next weapon (Fighter) |
+| **1**–**4** | weapon, or band of the antenna |
+| **Tab** | next enemy |
+
+On a weak computer choose the preset "Minimum" in the menu.
 
 ## Develop
 
@@ -36,13 +54,14 @@ npm run build    # type check, translation check, then dist/index.html
 | `src/flight` | simulation, flight states, approach policy, gliding (`skim.ts`), tuning constants |
 | `src/events` | when events happen, shields, visitors, the call of undiscovered structures (`signal.ts`) |
 | `src/autopilot`, `src/portals`, `src/navigation` | route following, wormholes, map and route search |
+| `src/career` | Colonization: colonies, quests, ships, trade, unions, fights, cargo; every number to tune is in `balance.ts` |
 | `src/save` | binary format, save code, autosave, links to places (`link.ts`), pictures of the atlas (`album.ts`) |
 | `src/audio` | `themes.ts` (themes of objects, ruins and events), conductor, motifs, instruments, ship sounds |
 | `src/bodies`, `src/render` | shaders for each object type, ships (`ships.ts`), camera, background, post-processing, presets, shader queue (`shaders.ts`), work in portions (`portions.ts`), video memory budget (`vram.ts`), even frame rate (`pace.ts`) |
 | `src/ui`, `src/i18n`, `src/input` | interface, languages, keys |
 | `src/worker` | background generation of terrain, star fields, galaxy textures and the triangles of megastructures |
 
-The simulation (`universe`, `space`, `flight`, `events`, `autopilot`, `portals`, `save`) does not import Three.js or audio code, so it runs in the tests without a browser.
+The simulation (`universe`, `space`, `flight`, `events`, `career`, `autopilot`, `portals`, `save`) does not import Three.js or audio code, so it runs in the tests without a browser.
 
 ## Debug mode
 
