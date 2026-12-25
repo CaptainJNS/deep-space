@@ -4,9 +4,9 @@ import { Kit, type Mat, type V } from '../../render/kit';
 
 /**
  * Surfaces the hull shader paints by itself, on top of those of the kit (1 lamp, 2 engine, 3 seam, 4 blinking light).
- * 5 rows of windows, 6 warning stripes, 7 gardens under glass, 8 solar cells, 9 a living skin, 10 a wall lit by lamps of its own, 11 ribs of a container.
+ * 5 rows of windows, 6 warning stripes, 7 gardens under glass, 8 solar cells, 9 a living skin, 10 a wall lit by lamps of its own, 11 ribs of a container, 12 bare rock.
  */
-export const WINDOWS = 5, STRIPES = 6, GARDEN = 7, SOLAR = 8, SKIN = 9, LIT = 10, RIBS = 11;
+export const WINDOWS = 5, STRIPES = 6, GARDEN = 7, SOLAR = 8, SKIN = 9, LIT = 10, RIBS = 11, ROCKY = 12;
 export interface Lamp { at: V; c: V; r: number; /** Flashes instead of shining; the number shifts the moment. */ blink: number; /** Turns together with a ring: 0, 1 or -1. */ spin: number }
 export interface CraftModel {
   geometry: THREE.BufferGeometry; lamps: Lamp[];

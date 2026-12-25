@@ -22,7 +22,7 @@ export const shuttle = (paint: Mat): Build => function* (k) {
   k.add(loft([[-0.47, 0.055, 0.030, -0.045, 2.2], [-0.34, 0.118, 0.055, -0.040, 2.6], [0.0, 0.158, 0.075, -0.034, 3.4], [0.34, 0.146, 0.070, -0.030, 3.2], [0.40, 0.10, 0.05, -0.028, 3]], k.n(30)), COAL); yield;
   k.add(loft([[-0.425, 0.050, 0.010, 0.040, 2], [-0.375, 0.088, 0.040, 0.052, 2.4], [-0.30, 0.104, 0.050, 0.068, 2.6], [-0.235, 0.090, 0.030, 0.092, 2.6]], k.n(28)), GLASS); k.box(0.006, 0.05, 0.13, [0, 0.082, -0.33], WHITE);
   k.both((s) => {
-    k.box(0.005, 0.026, 0.52, [s * 0.1555, 0.040, 0.08], paint); for (let i = 0; i < 6; i++) k.box(0.006, 0.026, 0.034, [s * 0.1550, 0.040, -0.12 + i * 0.062], i % 3 === 1 ? GLASS : light(L_WARM));
+    k.box(0.008, 0.040, 0.46, [s * 0.1555, 0.018, 0.10], paint, 0.003); for (let i = 0; i < 6; i++) k.box(0.008, 0.024, 0.032, [s * 0.1585, 0.020, -0.09 + i * 0.062], i % 3 === 1 ? GLASS : light(L_WARM), 0.003);
     k.lathe([[0.001, 0.02], [0.03, 0.03], [0.052, 0.07], [0.056, 0.16], [0.056, 0.36], [0.046, 0.42]], paint, 20, true); for (const g of k.parts.slice(-1)) g.translate(s * 0.150, 0.098, 0); thruster(k, s * 0.150, 0.098, 0.405, 0.044, 0.085, STEEL, FLAME_CIVIL);
     k.slab([[s * 0.150, 0.14, 0.20], [s * 0.176, 0.245, 0.36], [s * 0.176, 0.245, 0.43], [s * 0.150, 0.14, 0.41]], 0.010, WHITE); k.slab([[s * 0.150, -0.03, 0.02], [s * 0.255, -0.055, 0.24], [s * 0.255, -0.055, 0.33], [s * 0.150, -0.03, 0.34]], 0.012, WHITE); k.lamp([s * 0.258, -0.055, 0.29], s > 0 ? L_GREEN : L_RED, 0.007);
     k.cyl(0.012, 0.012, 0.03, [s * 0.10, -0.108, 0.12], GREY, 'y', 8); k.box(0.020, 0.010, 0.16, [s * 0.10, -0.122, 0.12], STEEL);
@@ -38,7 +38,7 @@ export const hauler = (load: 0 | 1 | 2, paint: Mat): Build => function* (k) {
   else if (load === 1) for (let i = 0; i < 4; i++) { const z = -0.255 + i * 0.158; k.ball(0.092, [0, 0, z], i % 2 ? WHITE : FOIL, [1, 1, 0.82], 28); k.lathe([[0.0925, z - 0.007], [0.098, z - 0.007], [0.098, z + 0.007], [0.0925, z + 0.007]], paint, 32); for (let j = 0; j < 4; j++) { const a = Math.PI / 4 + (j * Math.PI) / 2; k.strut([0.098 * Math.cos(a), 0.098 * Math.sin(a), z - 0.075], [0.098 * Math.cos(a), 0.098 * Math.sin(a), z + 0.078], 0.003, STEEL); } k.lamp([0, 0.100, z], L_AMBER, 0.0035); yield; }
   else { for (let i = 0; i < 3; i++) { const z = -0.24 + i * 0.205; k.hull([[-1, 1], [-1, 0.1], [-0.45, -1], [0.45, -1], [1, 0.1], [1, 1]], [[z - 0.095, 0.095, 0.080], [z - 0.085, 0.105, 0.088], [z + 0.085, 0.105, 0.088], [z + 0.095, 0.095, 0.080]], i % 2 ? PALE : paint); k.box(0.17, 0.010, 0.15, [0, 0.091, z], GREY); for (let j = 0; j < 4; j++) k.box(0.176, 0.016, 0.008, [0, 0.093, z - 0.055 + j * 0.037], HAZARD); } yield; }
   // Engine block with tanks in its sides
-  k.box(0.150, 0.120, 0.105, [0, 0, 0.365], GREY, 0.012); k.box(0.110, 0.140, 0.07, [0, 0, 0.36], paint, 0.008); k.both((s) => { tank(k, 0.034, 0.15, [s * 0.098, 0, 0.345], WHITE); k.box(0.012, 0.09, 0.012, [s * 0.075, 0, 0.30], STEEL); k.lamp([s * 0.135, 0, 0.345], s > 0 ? L_GREEN : L_RED, 0.004); }); k.clutter(0.10, 0.08, 8, [0.004, 0.02], [0.012, 0.03], [GREY, PALE]); for (const g of k.parts.slice(-1)) void g;
+  k.box(0.150, 0.120, 0.105, [0, 0, 0.365], GREY, 0.012); k.box(0.110, 0.140, 0.07, [0, 0, 0.36], paint, 0.008); k.both((s) => { tank(k, 0.034, 0.15, [s * 0.098, 0, 0.345], WHITE); k.box(0.012, 0.09, 0.012, [s * 0.075, 0, 0.30], STEEL); k.lamp([s * 0.135, 0, 0.345], s > 0 ? L_GREEN : L_RED, 0.004); }); k.clutter(0.10, 0.08, 8, [0.004, 0.02], [0.012, 0.03], [GREY, PALE]);
   for (const x of [-1, 1]) for (const y of [-1, 1]) thruster(k, x * 0.040, y * 0.034, 0.415, 0.029, 0.075, { ...STEEL, c: [0.22, 0.21, 0.21] }, FLAME_CIVIL);
 };
 /** 350 m: a long white hull with decks of windows along both sides and a garden under glass. */
@@ -61,7 +61,7 @@ export const drone: Build = function* (k) {
   k.both((s) => {
     k.strut([s * 0.13, -0.06, -0.14], [s * 0.24, -0.10, -0.32], 0.024, STEEL, 8); k.strut([s * 0.24, -0.10, -0.32], [s * 0.15, -0.10, -0.50], 0.020, STEEL, 8); k.ball(0.034, [s * 0.24, -0.10, -0.32], COAL, [1, 1, 1], 10); k.box(0.05, 0.10, 0.05, [s * 0.145, -0.10, -0.49], HAZARD);
     for (const y of [-1, 1]) { k.strut([s * 0.14, y * 0.09, 0.16], [s * 0.30, y * 0.16, 0.26], 0.018, GREY); k.cyl(0.055, 0.055, 0.12, [s * 0.32, y * 0.17, 0.28], GREY, 'z', 12); thruster(k, s * 0.32, y * 0.17, 0.33, 0.046, 0.08, STEEL, FLAME_CIVIL); }
-    k.lamp([s * 0.19, 0.13, -0.06], L_AMBER, 0.022, s > 0 ? 1 : 2);
+    k.lamp([s * 0.12, 0.135, -0.10], L_AMBER, 0.022, s > 0 ? 1 : 2);
   }); k.strut([0.06, 0.12, 0.12], [0.06, 0.28, 0.16], 0.008, STEEL);
 };
 
@@ -108,7 +108,7 @@ export const hulk = (kind: 0 | 1): Build => function* (k) {
 /** 4 m: a box in a frame with a tag that shines. */
 export const crate = (c: V, tag: V): Build => function* (k) {
   const body = paintOf(c, 0.45), frame = paintOf([0.10, 0.105, 0.11], 0.3, 0.6); k.box(0.76, 0.62, 0.88, [0, 0, 0], body, 0.03); for (const x of [-1, 1]) for (const y of [-1, 1]) { k.box(0.10, 0.10, 0.98, [x * 0.38, y * 0.31, 0], frame, 0.02); k.box(0.86, 0.09, 0.09, [0, y * 0.31, x * 0.44], frame, 0.02); k.box(0.09, 0.70, 0.09, [x * 0.38, 0, y * 0.44], frame, 0.02); } yield;
-  for (const s of [-1, 1]) { k.box(0.02, 0.16, 0.34, [s * 0.39, 0.02, 0], light(tag)); k.box(0.022, 0.07, 0.5, [s * 0.39, -0.16, 0], HAZARD); k.box(0.26, 0.10, 0.03, [0, 0.05, s * 0.45], STEEL); } k.box(0.34, 0.03, 0.34, [0, 0.32, 0], frame, 0.01); k.box(0.18, 0.04, 0.18, [0, 0.33, 0], light(tag)); k.lamps.push({ at: [0, 0.36, 0], c: tag, r: 0.05, blink: 0, spin: 0 });
+  for (const s of [-1, 1]) { k.box(0.02, 0.07, 0.30, [s * 0.39, 0.06, 0], light(tag)); k.box(0.022, 0.07, 0.5, [s * 0.39, -0.16, 0], HAZARD); k.box(0.26, 0.10, 0.03, [0, 0.05, s * 0.45], STEEL); } k.box(0.34, 0.03, 0.34, [0, 0.32, 0], frame, 0.01); k.box(0.18, 0.04, 0.18, [0, 0.33, 0], light(tag)); k.lamps.push({ at: [0, 0.36, 0], c: tag, r: 0.05, blink: 0, spin: 0 });
 };
 /** 8 m: torn plates and a piece of a frame. Every seed is another heap. */
 export const scrap = (n: number): Build => function* (k) {
@@ -126,6 +126,6 @@ export const torpedo: Build = function* (k) {
 };
 /** 8 m: it falls with its heat shield forward, along -Z. */
 export const capsule: Build = function* (k) {
-  const char = paintOf([0.10, 0.065, 0.045], 0.8, 0, 0.9), win = rooms([0.5, 0.5, 0.49]); k.lathe([[0.001, -0.5], [0.16, -0.488], [0.29, -0.455], [0.37, -0.41], [0.395, -0.38]], char, 32, true); k.lathe([[0.395, -0.38], [0.385, -0.335], [0.355, -0.32], [0.215, 0.22], [0.17, 0.30]], [HAZARD, GREY, WHITE, WHITE], 32); k.lathe([[0.318, -0.17], [0.322, -0.17], [0.306, -0.11], [0.302, -0.11]], paintOf([0.62, 0.20, 0.04]), 32); void win; yield;
+  const char = paintOf([0.10, 0.065, 0.045], 0.8, 0, 0.9); k.lathe([[0.001, -0.5], [0.16, -0.488], [0.29, -0.455], [0.37, -0.41], [0.395, -0.38]], char, 32, true); k.lathe([[0.395, -0.38], [0.385, -0.335], [0.355, -0.32], [0.215, 0.22], [0.17, 0.30]], [HAZARD, GREY, WHITE, WHITE], 32); k.lathe([[0.318, -0.17], [0.322, -0.17], [0.306, -0.11], [0.302, -0.11]], paintOf([0.62, 0.20, 0.04]), 32); yield;
   k.around(6, (i) => { k.move(0.268, 0, 0.02, () => k.turn('y', -0.253, () => { k.box(0.02, 0.10, 0.11, [0, 0, 0], GREY, 0.008); k.box(0.022, 0.07, 0.08, [0.002, 0, 0], i % 2 ? light(L_WARM) : GLASS); })); k.box(0.05, 0.04, 0.10, [0.345, 0, -0.28], COAL, 0.01); }, 0.3); k.lathe([[0.17, 0.30], [0.155, 0.31], [0.150, 0.43], [0.11, 0.47], [0.001, 0.48]], [GREY, FOIL, FOIL, GREY], 24); k.around(3, () => { k.strut([0.15, 0, 0.42], [0.06, 0, 0.50], 0.010, STEEL); k.lamp([0.225, 0, 0.215], L_RED, 0.013, 1); }, 0.6);
 };
