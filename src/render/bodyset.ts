@@ -81,6 +81,8 @@ export class BodySet {
   skyHere: THREE.Texture | null = null; skyFar: THREE.Texture | null = null; skyFarId = '';
   /** False while something large in view still waits for its texture or triangles. */
   complete = false;
+  /** A megastructure is close enough for the edges of its triangles to be seen. */
+  edges = false;
   /** A body that is not drawn: the mouth of the wormhole the viewer looks out of. It also means that no sky for lenses will come. */
   skip = '';
   private views = new Map<string, BodyView>(); private viewSys: string | null = null;
@@ -137,7 +139,7 @@ export class BodySet {
   /** `cam`: camera relative to the ship, km. */
   update(s: Scenery, cam: V3, time: number): void {
     const sys = s.system, t = s.t;
-    this.flares.begin(); this.complete = true;
+    this.flares.begin(); this.complete = true; this.edges = false;
     if (!sys) { if (this.viewSys) this.clear(); this.light = { dir: norm([0.45, 0.5, 0.75]), col: [0.34, 0.37, 0.44], pos: null }; this.gas = { gas: 0, deep: 0 }; this.gasNear = 0; this.flares.end(); return; }
     if (this.viewSys !== sys.id) { this.clear(); this.viewSys = sys.id; }
     const pos = bodyPositions(sys, t), own = s.loc.body ? pos.get(s.loc.body) ?? null : null, me = systemKm(s.cat, s.loc, t);
@@ -221,6 +223,7 @@ export class BodySet {
       for (const o of v.objs) { o.visible = true; o.renderOrder = n; }
       const toLight = lone || b.key === src.key ? this.light.dir : norm(sub(sRel, rel));
       if (v.mega) {
+        if (px > 5) this.edges = true;
         const m = v.mega, s0 = sys.bodies[0], k = 1 / R;
         m.far.visible = !b.orbit; m.far.renderOrder = n - 4; m.extra.forEach((o) => { o.renderOrder = n + 0.5; });
         m.update(t, mul(rel, k)); setV(m.uniforms.uLightPos, sub(sRel, rel), k); setV(m.uniforms.uLightCol, mul(col0, bright(b.orbit ? len(sub(sRel, rel)) : R)));

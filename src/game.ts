@@ -1,4 +1,4 @@
-import { add, clamp, dot, len, mul, qAxis, qFwd, qMul, qNorm, qRot, smooth, sub, type Quat, type V3 } from './core/math';
+import { add, clamp, dot, len, mul, norm, qAxis, qFwd, qMul, qNorm, qRot, smooth, sub, type Quat, type V3 } from './core/math';
 import { Autopilot } from './autopilot/autopilot';
 import { GameAudio } from './audio/audio';
 import type { Situation } from './audio/situation';
@@ -12,14 +12,17 @@ import { Input, type Action } from './input/input';
 import { MapView } from './navigation/map';
 import { Route } from './navigation/route';
 import { installPortals } from './portals/portals';
-import { CameraRig, HullMotion } from './render/camera';
+import { CameraRig, HullMotion, SEAT } from './render/camera';
 import { SHIP_KM } from './render/ship';
 import type { ShipId } from './render/ships';
 import { openDurable } from './save/durable';
 import { lifeNear } from './universe/mega';
 import { boundaryDistance, diskAt, flashOf } from './universe/shapes';
 import { systemKm } from './space/frames';
-import { guessPreset, PRESET_NAMES, type PresetName } from './render/presets';
+import { Album, shrink } from './save/album';
+import { codeIn, linkOf, placeIn } from './save/link';
+import { Beacon } from './events/signal';
+import { bestPreset, guessPreset, isCapped, median, PRESET_NAMES, ROOM, type PresetName } from './render/presets';
 import { SpaceRenderer } from './render/renderer';
 import { SaveManager, type Store } from './save/autosave';
 import { encodeCode, type SaveData } from './save/codec';
@@ -68,6 +71,7 @@ export class Game implements Progress {
   /** Exists only in local builds, see src/debug. */
   readonly debug = __DEBUG__ ? new DebugMode(this) : null;
   readonly hull = new HullMotion();
+  readonly album = new Album(); private beacon: Beacon;
   /** Position in an accretion disk, for shaking, sound and light. */
   disk = { gas: 0, deep: 0 };
   hover: Obj | null = null;
@@ -84,7 +88,7 @@ export class Game implements Progress {
 
   constructor(canvas: HTMLCanvasElement, root: HTMLElement) {
     setLang(this.settings.lang);
-    placeAtStart(this.sim); installPortals(this.sim);
+    placeAtStart(this.sim); installPortals(this.sim); this.beacon = new Beacon(this.sim);
     this.saves = new SaveManager(this, storage(), undefined, openDurable());
     this.renderer = new SpaceRenderer(canvas, this.pool, this.settings.preset, this.settings.ship);
     this.input = new Input(canvas);
@@ -97,7 +101,7 @@ export class Game implements Progress {
   }
 
   async boot() {
-    if (this.settings.autoPreset) this.settings.preset = guessPreset(this.renderer.gl.getContext() as WebGL2RenderingContext);
+    if (this.settings.autoPreset && !this.settings.tuned) this.settings.preset = guessPreset(this.renderer.gl.getContext() as WebGL2RenderingContext);
     if (this.settings.preset !== this.renderer.presetName) this.renderer.preparePreset(this.settings.preset);
     this.resize();
     await this.renderer.init((x) => this.ui.progress(x * 0.9));
@@ -105,12 +109,26 @@ export class Game implements Progress {
     const best = this.saves.newest();
     if (best) { try { this.saves.load(best.data); } catch { reset(this); } }
     this.rig.snap(this.sim, best?.data.view);
-    if (this.settings.autoPreset) await this.calibrate();
+    // Once chosen, the preset is only checked at the start; `rise` tries a better one in flight.
+    if (this.settings.autoPreset) await this.calibrate(!this.settings.tuned);
     this.ui.progress(1);
     this.mode = 'start';
     this.ui.showStart(best?.data ?? null);
     this.last = performance.now();
     requestAnimationFrame(this.frame);
+    void this.visitLink(); window.addEventListener('hashchange', () => void this.visitLink());
+  }
+
+  /** Somebody has sent a place in the address of the page. */
+  private async visitLink() {
+    const hash = location.hash; if (!codeIn(hash)) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    try { const d = await placeIn(hash); if (d) this.ui.invite(d); else throw new Error('not a place'); } catch { this.ui.toast(t('msg.badLink'), { ms: 9000, important: true }); }
+  }
+  async copyLink(): Promise<string> {
+    const url = linkOf(await this.code('short'));
+    try { await navigator.clipboard.writeText(url); this.ui.toast(t('msg.linkCopied')); } catch { this.ui.toast(t('msg.copyFail')); }
+    return url;
   }
 
   // ---- Settings ----
@@ -129,26 +147,30 @@ export class Game implements Progress {
     this.settings.preset = p; this.settings.autoPreset = auto; saveSettings(this.settings);
     if (p !== this.renderer.presetName) await this.renderer.setPreset(p);
   }
+  /** Time of one frame including the graphics card, ms. */
+  private cost(): number {
+    const gl = this.renderer.gl.getContext(), t0 = performance.now();
+    this.draw(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    return performance.now() - t0;
+  }
   /** Measures real frame cost and picks the best preset that leaves room for heavier scenes. */
-  async calibrate() {
-    const cost = (): number => {
-      const gl = this.renderer.gl.getContext(), px = new Uint8Array(4), run = (n: number) => {
-        const t0 = performance.now();
-        for (let i = 0; i < n; i++) { this.draw(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-        return (performance.now() - t0) / n;
-      };
-      if (run(2) > 60) return 60;
-      return run(6);
-    };
-    let i = PRESET_NAMES.indexOf(this.renderer.presetName), ms = cost();
-    while (ms > 11 && i > 0) { i--; await this.renderer.setPreset(PRESET_NAMES[i]); ms = cost(); }
-    while (ms < 4.2 && i < PRESET_NAMES.length - 1) {
-      await this.renderer.setPreset(PRESET_NAMES[i + 1]);
-      const next = cost();
-      if (next > 9) { await this.renderer.setPreset(PRESET_NAMES[i]); break; }
-      i++; ms = next;
-    }
-    this.settings.preset = PRESET_NAMES[i]; saveSettings(this.settings);
+  async calibrate(up = true) {
+    const r = this.renderer;
+    // Changed twice in a row, the settings wait for the first measurement.
+    if (this.measuring) return; this.measuring = true; let step = 0;
+    try {
+      const best = await bestPreset(r.presetName, async (p) => {
+        this.ui.progress(Math.min(0.99, 0.9 + 0.03 * step++));
+        if (p !== r.presetName) await r.setPreset(p);
+        // The first frames build shaders, textures and the kept sky, and a graphics card needs a moment to wake up: they say nothing about the game.
+        r.bg.hurry = true;
+        for (let t0 = performance.now(), n = 0; n < 4 || (n < 60 && performance.now() - t0 < 450); n++) if (this.cost() > 120 && n > 2) return 120;
+        r.bg.hurry = false;
+        return median(Array.from({ length: 9 }, () => this.cost()));
+      }, ROOM, up);
+      if (best !== r.presetName) await r.setPreset(best);
+      this.settings.preset = best; this.settings.tuned = true; this.ceiling = PRESET_NAMES.length - 1; saveSettings(this.settings);
+    } finally { r.bg.hurry = false; this.measuring = false; }
   }
   setShip(id: ShipId) { this.settings.ship = id; saveSettings(this.settings); this.renderer.setShip(id); }
   setLanguage(code: string) { this.settings.lang = code; saveSettings(this.settings); setLang(code); }
@@ -197,12 +219,12 @@ export class Game implements Progress {
   private enterPhoto() {
     const { sim } = this;
     if (sim.state instanceof TunnelState) { this.ui.toast(t('msg.photoTunnel')); this.audio.cue('error'); return; }
-    this.photo = { q: [...this.rig.q], dist: 1.5, ship: true, line: !this.hudHidden, busy: false };
+    this.photo = { q: [...this.rig.q], dist: len(SEAT), ship: true, line: !this.hudHidden, busy: false };
     this.setWaiting(false); this.ui.setPhoto(this.photo); this.lastWarp = true;
   }
   private leavePhoto() { this.photo = null; this.lastWarp = true; this.ui.setPhoto(null); this.setWaiting(this.waiting); }
   private photoOffset(): V3 {
-    const p = this.photo!, { sim } = this, dir = qRot(p.q, [0, 0.196, 0.98]), me = systemPos(sim);
+    const p = this.photo!, { sim } = this, dir = qRot(p.q, norm(SEAT)), me = systemPos(sim);
     // Pull the camera in when a planet, a star or an asteroid is in the way.
     const free = (d: number) => {
       const o = mul(dir, d * SHIP_KM);
@@ -230,9 +252,25 @@ export class Game implements Progress {
       const d = new Date(), z = (n: number) => String(n).padStart(2, '0');
       const name = `deep-space_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.png`;
       this.ui.saveFile(blob, name); this.ui.flash(); this.audio.cue('shutter');
+      // The atlas keeps a small copy; without it the picture is saved all the same.
+      const id = this.subject(), at = this.placeName(), date = Date.now(), play = Math.round(this.sim.playTime), { sys, body } = this.sim.loc, near = sys && body ? `${sys}#${body}` : undefined;
+      void shrink(blob).then((jpeg) => jpeg && this.album.add({ date, play, id, near, place: [at.main, at.sub].filter(Boolean).join(' · '), jpeg })).catch(() => {});
       if (!this.settings.photoTip) { this.settings.photoTip = true; saveSettings(this.settings); this.ui.toast(t('photo.tip'), { ms: 12000, important: true }); }
       return blob;
     } catch { this.ui.toast(t('msg.photoFailed'), { important: true }); this.audio.cue('error'); return null; } finally { p.busy = false; }
+  }
+
+  /** What the photo camera looks at: the largest thing near the middle of the picture. Nothing undiscovered. */
+  private subject(): string | null {
+    const { sim } = this, f = qFwd(this.photo?.q ?? this.rig.q); let best = 0.004, id: string | null = null;
+    const see = (o: Obj) => {
+      const rel = sim.relTo(o), d = Math.max(len(rel), 1e-6), size = Math.atan2(o.radius, d), off = Math.acos(clamp(dot(f, rel) / d, -1, 1));
+      const s = size * smooth(0.55 + size, 0.15 + size * 0.6, off); if (s > best) { best = s; id = o.id; }
+    };
+    const sys = sim.system, g = sim.loc.gal >= 0 ? getGalaxy(sim.loc.gal) : null;
+    if (sys) for (const b of sys.bodies) { if (sim.cat.isVisible(b) && !b.nova && !b.belt) see(sim.cat.bodyObj(sys, b)); }
+    else if (g) { for (const d of dsosNear(g, sim.loc.p, 400)) see(sim.cat.dsoObj(d)); if (len(sim.loc.p) > g.radius * 0.9) see(sim.cat.galaxyObj(g)); }
+    return id;
   }
 
   async fullscreen() {
@@ -492,17 +530,38 @@ export class Game implements Progress {
   private pace(real: number) {
     this.fps += (1 / real - this.fps) * 0.06; this.worst += (real * 1000 - this.worst) * 0.08;
     const r = this.renderer;
-    if (!this.settings.dynamic || document.hidden || this.mode !== 'play' || this.photo) return;
+    if (!this.settings.dynamic || document.hidden || this.mode !== 'play' || this.photo || this.measuring) return;
     if (this.worst > 18.6) { this.lowFor += real; this.highFor = 0; } else { this.lowFor = 0; this.highFor += real; }
     if (this.lowFor > 0.9) {
       this.lowFor = 0;
+      // Some browsers show 30 frames a second to save power, however light they are: a poorer picture would not help.
+      const now = performance.now(); if (now < this.capped) return;
+      if (isCapped(this.worst, median([this.cost(), this.cost(), this.cost()]))) { this.capped = now + 20000; if (r.scale < 0.99) { r.scale = 1; r.applyScale(); } return; }
       if (r.scale > r.preset.minScale + 0.01) { r.scale = Math.max(r.preset.minScale, r.scale - 0.1); r.applyScale(); this.backoff = Math.min(60, this.backoff * 1.7); }
       else if (this.settings.autoPreset && r.presetName !== 'low' && this.worst > 24) {
-        const p = PRESET_NAMES[PRESET_NAMES.indexOf(r.presetName) - 1];
-        void this.setPreset(p, true).then(() => this.ui.toast(t('msg.preset', { name: t(('gfx.' + p) as never) })));
-        this.worst = 16;
+        // What was too heavy once is not tried again until the next launch.
+        this.ceiling = PRESET_NAMES.indexOf(r.presetName) - 1; this.change(this.ceiling);
       }
     } else if (this.highFor > this.backoff && r.scale < 0.99) { this.highFor = 0; r.scale = Math.min(1, r.scale + 0.1); r.applyScale(); }
+    else this.rise();
+  }
+  private capped = 0; private measuring = false; private ceiling = PRESET_NAMES.length - 1; private probes: number[] = []; private probed = 0;
+  private change(i: number) {
+    const p = PRESET_NAMES[i];
+    this.measuring = true;
+    void this.setPreset(p, true).then(() => this.ui.toast(t('msg.preset', { name: t(('gfx.' + p) as never) }))).finally(() => { this.measuring = false; this.worst = 16; this.lowFor = this.highFor = 0; });
+  }
+  /** A long smooth flight at full resolution: a few single frames are timed, and a better preset is taken while nothing moves on the screen. */
+  private rise() {
+    const { sim, renderer: r } = this, i = PRESET_NAMES.indexOf(r.presetName);
+    if (!this.settings.autoPreset || i >= this.ceiling || r.scale < 0.99 || this.highFor < 40) { this.probes = []; return; }
+    const calm = !!this.overlay || this.waiting || sim.speed === 0 || (sim.state instanceof OrbitState && sim.state.settled);
+    if (!calm || this.highFor - this.probed < 1 && this.probes.length) return;
+    this.probed = this.highFor; this.probes.push(this.cost());
+    if (this.probes.length < 7) return;
+    const ms = median(this.probes); this.probes = [];
+    // The next preset costs about twice as much.
+    if (ms < ROOM / 2) this.change(i + 1); else this.highFor = 0;
   }
 
   /** Ruins play what is left of the theme. Near a part that still lives the whole of it comes back for a moment. */
@@ -514,7 +573,14 @@ export class Game implements Progress {
     return T < echo.until && T > echo.until - 18 ? e : { ...e, kind: `${b.type as MegaType}${b.mega.state === 'destroyed' ? 'Ruin' : 'Frame'}` };
   }
 
-  /** Describes the scene for the music. Nothing undiscovered is ever mentioned. */
+  /** What waits at the end of the present warp. Nothing is given away about a thing that has not been found yet. */
+  private landing(): Situation['landing'] {
+    const { sim } = this, st = sim.state, w = st instanceof WarpState ? st : st instanceof OrbitState ? st.way : null; if (!w || w.through || !Number.isFinite(w.eta)) return null;
+    const o = sim.cat.resolve(w.target); if (!o || (o.body && !sim.cat.isVisible(o.body))) return null;
+    const { kind } = this.ruin({ kind: isSuperHole(o) ? 'superHole' : o.type, body: o.body } as { kind: Situation['kind']; body?: Body }, false);
+    return { at: w.eta, kind, seed: hashStr(w.target) };
+  }
+  /** Describes the scene for the music. An undiscovered thing is only heard as a call without a name. */
   situation(): Situation {
     const { sim } = this, st = sim.state, f = this.aimDir();
     type Seen = { id: string; kind: Situation['kind']; seed: number; near: number; size: number; score: number; body?: Body };
@@ -549,6 +615,7 @@ export class Game implements Progress {
       flash: first.kind === 'pulsar' && first.body ? flashOf(first.body, sim.relTo(sim.cat.bodyObj(sys!, first.body)), sim.t) : null,
       speed: clamp(sim.speed / Math.max(sim.scale * 0.8, 1e-6)), warp: this.renderer.warpAmount > 0.1 && (st.id === 'warp' || (orbit && !orbit.settled)) ? clamp(this.renderer.warpAmount * 1.3) : 0,
       orbit: orbit?.settled ? orbit.time : 0, danger, disk: this.disk.gas * (0.4 + 0.6 * this.disk.deep), wormhole: st.id === 'tunnel' ? 1 : 0,
+      landing: this.landing(), skim: sim.skim, signal: now || danger ? null : this.beacon.listen(this.rig.q),
     };
   }
 }

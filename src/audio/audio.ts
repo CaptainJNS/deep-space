@@ -1,7 +1,24 @@
-import { Conductor } from './conductor';
+import { Conductor, type RoomMix } from './conductor';
 import { Effects, type Cue } from './effects';
 import { gain, impulse, stereo } from './instruments';
 import { CALM_SPACE, type Situation } from './situation';
+
+/** Three rooms: a small dry one for steel corridors, the usual hall and an endless dark one. A room that nobody hears is cut off, so that it costs nothing. */
+export class Rooms implements RoomMix {
+  private list: { send: GainNode; input: AudioNode; level: number; on: boolean; idle: number }[];
+  constructor(ctx: BaseAudioContext, input: AudioNode, hall: AudioNode, out: AudioNode, rnd: () => number) {
+    const make = (seconds: number, damping: number, level: number) => { const c = ctx.createConvolver(); c.buffer = impulse(ctx, seconds, damping, rnd); stereo(c); c.connect(gain(ctx, level, out)); return c; };
+    this.list = [[hall, 1], [make(0.85, 0.7, 2.2), 0], [make(9.5, 2.6, 1.05), 0]].map(([to, level]) => ({ send: stereo(gain(ctx, level as number, to as AudioNode)), input, level: level as number, on: !!level, idle: 0 }));
+    input.connect(this.list[0].send);
+  }
+  set(dry: number, vast: number, now: number) {
+    [1 - Math.max(dry, vast), dry, vast].forEach((w, i) => {
+      const r = this.list[i], to = w < 0.01 ? 0 : Math.sqrt(w);
+      if (to) { r.idle = now; if (!r.on) { r.on = true; r.input.connect(r.send); } } else if (r.on && now - r.idle > 4) { r.on = false; r.input.disconnect(r.send); }
+      if (Math.abs(to - r.level) > 0.004) { r.level = to; r.send.gain.setTargetAtTime(to, now, 0.5); }
+    });
+  }
+}
 
 /** Mixer shared by the live game and the offline test. */
 export function buildMix(ctx: BaseAudioContext, rnd: () => number = Math.random) {
@@ -9,12 +26,12 @@ export function buildMix(ctx: BaseAudioContext, rnd: () => number = Math.random)
   limiter.threshold.value = -9; limiter.knee.value = 9; limiter.ratio.value = 12; limiter.attack.value = 0.004; limiter.release.value = 0.22;
   master.connect(limiter); limiter.connect(ctx.destination);
   const music = gain(ctx, 1, master), fx = gain(ctx, 1, master);
-  // One reverb for everything; each bus has its own send so that volumes stay independent.
+  // Each bus has its own send so that volumes stay independent. The ship itself always sounds in the hall.
   const conv = ctx.createConvolver(); conv.buffer = impulse(ctx, 4.2, 1.6, rnd); conv.connect(gain(ctx, 1.6, master));
-  stereo(conv); const wet = stereo(gain(ctx, 1, conv)), wetFx = stereo(gain(ctx, 1, conv));
+  stereo(conv); const wet = stereo(gain(ctx, 1)), rooms = new Rooms(ctx, wet, conv, master, rnd), wetFx = stereo(gain(ctx, 1, conv));
   const echo = ctx.createDelay(2), fb = gain(ctx, 0.42), tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 2300;
   stereo(echo); stereo(tone); echo.delayTime.value = 0.43; echo.connect(tone); tone.connect(fb); fb.connect(echo); tone.connect(gain(ctx, 0.5, music)); tone.connect(gain(ctx, 0.3, wet));
-  return { master, music, fx, wet, wetFx, conductor: new Conductor(ctx, music, wet, echo, rnd), effects: new Effects(ctx, fx, wetFx, rnd) };
+  return { master, music, fx, wet, wetFx, conductor: new Conductor(ctx, music, wet, echo, rnd, rooms), effects: new Effects(ctx, fx, wetFx, rnd) };
 }
 
 export class GameAudio {
@@ -43,7 +60,7 @@ export class GameAudio {
   setSituation(s: Situation, power: number, rumble = 0) {
     // The flash is given as time left; the score needs the moment on its own clock, minus the delay of the speakers.
     const c = this.ctx, late = c ? c.outputLatency || c.baseLatency || 0 : 0;
-    this.situation = c && s.flash ? { ...s, flash: { period: s.flash.period, at: c.currentTime + s.flash.at - late } } : s; this.power = power;
+    this.situation = c && (s.flash || s.landing) ? { ...s, flash: s.flash && { period: s.flash.period, at: c.currentTime + s.flash.at - late }, landing: s.landing && { ...s.landing, at: c.currentTime + s.landing.at - late } } : s; this.power = power;
     if (this.ctx && this.mix) this.mix.effects.update(this.ctx.currentTime, this.power * this.gate, s.warp * this.gate, s.wormhole * this.gate, rumble * this.gate);
   }
   volumes(music: number, fx: number) { this.vol = { music, fx }; this.apply(0.08); }
@@ -55,5 +72,5 @@ export class GameAudio {
     for (const n of [this.mix.music, this.mix.wet]) n.gain.setTargetAtTime(this.vol.music ** 1.6 * this.duck, t, tc);
     for (const n of [this.mix.fx, this.mix.wetFx]) n.gain.setTargetAtTime(this.vol.fx ** 1.6, t, tc);
   }
-  cue(c: Cue, strength = 1) { if (this.ctx && this.mix && this.ctx.state === 'running') this.mix.effects.play(c, undefined, strength); }
+  cue(c: Cue, strength = 1) { if (this.ctx && this.mix && this.ctx.state === 'running') this.mix.effects.play(c, undefined, strength, this.mix.conductor.voice); }
 }

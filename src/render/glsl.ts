@@ -6,6 +6,8 @@ export const SHARED = {
   uTime: { value: 0 },
   /** Angular size of one pixel, radians. */
   uPix: { value: 0.001 },
+  /** Shift of the samples along a ray, 0..1: pictures that are drawn several times and averaged. */
+  uShift: { value: 0 },
 };
 
 export const COMMON = /* glsl */ `
@@ -15,13 +17,14 @@ precision highp sampler3D;
 uniform sampler3D uNoise;
 uniform float uTime;
 uniform float uPix;
+uniform float uShift;
 #define PI 3.14159265
 #define sat(x) clamp(x, 0.0, 1.0)
 // Two octaves of tiling noise in x (about -1..1) and its gradient in yzw. One lattice cell per unit.
 vec4 nz(vec3 p) { return texture(uNoise, p * 0.125); }
 float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 // Interleaved gradient noise: hides banding of coarse ray marching.
-float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))) + uShift); }
 // Ray and sphere at the origin: distances to both intersections, x > y when missed. Stable for far cameras.
 vec2 sphere(vec3 ro, vec3 rd, float r) {
   float b = dot(ro, rd);

@@ -6,13 +6,15 @@ import type { CameraPose } from './renderer';
 /** Frame of an orbit from which the player looks around: along the orbit and down at the object. */
 const orbitBase = (o: OrbitState): Quat => qLook(norm(add(mul(cross(o.n, o.u), 0.72), mul(o.u, -0.70))), o.u);
 
+/** Place of the camera behind the ship, ship lengths: a little above and to the left, so that the ship stands at the lower right and leaves the middle of the screen to what lies ahead. */
+export const SEAT: V3 = [-0.36, 0.45, 1.72];
 /** Camera circling the ship. In flight the mouse turns only the camera; the ship follows it on thrust. */
 export class CameraRig {
   q: Quat = [0, 0, 0, 1];
   private pending: [number, number] = [0, 0];
   private yaw = 0; private pitch = 0;
   private orbit: OrbitState | null = null;
-  private fov = 60; private pull = 0; private dist = 1.5;
+  private fov = 60; private pull = 0; private dist = 1;
   /** Seconds since the mouse was last moved. */
   private idle = 9;
 
@@ -57,9 +59,10 @@ export class CameraRig {
       this.q = qTurnToward(this.q, sim.fwd, Math.min(0.8, ang * 1.1) * dt);
     }
     this.pull += (warp - this.pull) * damp(2, dt);
-    this.dist += ((orbit ? 1.6 : 1.5) - this.dist) * damp(2, dt);
+    this.dist += ((orbit ? 1.06 : 1) - this.dist) * damp(2, dt);
     this.fov += (60 + 17 * warp - this.fov) * damp(2.5, dt);
-    const off: V3 = qRot(this.q, [0, 0.30 + 0.02 * this.pull, this.dist + 0.35 * this.pull]);
+    // In a warp the ship moves closer to the line of flight.
+    const d = this.dist, off: V3 = qRot(this.q, [SEAT[0] * d * (1 - 0.45 * this.pull), SEAT[1] * d, SEAT[2] * d + 0.35 * this.pull]);
     return { q: this.q, off, shipQ: sim.q, fov: this.fov };
   }
 }

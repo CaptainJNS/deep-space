@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { quadMaterial, quadMesh } from './glsl';
 
 const LEVELS = 6;
+/** The ship is drawn apart from everything else and laid over the picture here. */
+const SHIP = /* glsl */ `uniform sampler2D uShip; uniform vec4 uShipRect; uniform float uShipOn;
+  vec4 ship(vec2 uv) { vec2 q = (uv - uShipRect.xy) / uShipRect.zw; return uShipOn < 0.5 || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0 ? vec4(0.0) : texture2D(uShip, q); }
+`;
 /** Bloom, warp blur, tone mapping. */
 export class Post {
   private scene = new THREE.Scene();
@@ -10,19 +14,20 @@ export class Post {
   private chain: THREE.WebGLRenderTarget[] = [];
   private down: THREE.ShaderMaterial; private up: THREE.ShaderMaterial;
   readonly final: THREE.ShaderMaterial;
+  readonly ship = { uShip: { value: null as THREE.Texture | null }, uShipRect: { value: new THREE.Vector4(0, 0, 1, 1) }, uShipOn: { value: 0 } };
   set bloom(v: number) { this.final.uniforms.uGlow.value = v; }
   constructor(private gl: THREE.WebGLRenderer) {
     this.scene.add(this.quad);
     for (let i = 0; i < LEVELS; i++) this.chain.push(new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false }));
-    this.down = quadMaterial(/* glsl */ `uniform sampler2D uSrc; uniform vec2 uTx; uniform float uFirst;
-      vec3 s(vec2 o) { vec3 c = texture2D(uSrc, vUv + o * uTx).rgb; c = min(max(c, 0.0), vec3(24.0)); return uFirst > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.25) : c; }
+    this.down = quadMaterial(SHIP + /* glsl */ `uniform sampler2D uSrc; uniform vec2 uTx; uniform float uFirst;
+      vec3 s(vec2 o) { vec3 c = texture2D(uSrc, vUv + o * uTx).rgb; if (uFirst > 0.5) { vec4 h = ship(vUv + o * uTx); c = c * (1.0 - h.a) + h.rgb; } c = min(max(c, 0.0), vec3(24.0)); return uFirst > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.25) : c; }
       void main() { vec3 c = s(vec2(0.0)) * 0.125 + (s(vec2(-1.0, -1.0)) + s(vec2(1.0, -1.0)) + s(vec2(-1.0, 1.0)) + s(vec2(1.0))) * 0.125
         + (s(vec2(-2.0, 0.0)) + s(vec2(2.0, 0.0)) + s(vec2(0.0, -2.0)) + s(vec2(0.0, 2.0))) * 0.0625 + (s(vec2(-2.0, -2.0)) + s(vec2(2.0, -2.0)) + s(vec2(-2.0, 2.0)) + s(vec2(2.0))) * 0.03125;
-        gl_FragColor = vec4(c, 1.0); }`, { uSrc: { value: null }, uTx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
+        gl_FragColor = vec4(c, 1.0); }`, { uSrc: { value: null }, uTx: { value: new THREE.Vector2() }, uFirst: { value: 0 }, ...this.ship });
     this.up = quadMaterial(/* glsl */ `uniform sampler2D uSrc; uniform vec2 uTx; uniform float uW; vec3 s(float x, float y) { return texture2D(uSrc, vUv + vec2(x, y) * uTx).rgb; }
       void main() { gl_FragColor = vec4((s(0.,0.) * 4. + (s(-1.,0.) + s(1.,0.) + s(0.,-1.) + s(0.,1.)) * 2. + s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) / 16.0 * uW, 1.0); }`,
       { uSrc: { value: null }, uTx: { value: new THREE.Vector2() }, uW: { value: 1 } }, 'add');
-    this.final = quadMaterial(/* glsl */ `
+    this.final = quadMaterial(SHIP + /* glsl */ `
       uniform sampler2D uSrc, uBloom; uniform float uWarp, uExposure, uFade, uAspect, uGrain, uGlow; uniform vec2 uFocus; uniform vec3 uFadeCol;
       vec3 aces(vec3 x) { x *= 0.72; return sat((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)); }
       void main() {
@@ -34,7 +39,7 @@ export class Post {
             c += vec3(texture2D(uSrc, u - d * k * 0.10).r, texture2D(uSrc, u).g, texture2D(uSrc, u + d * k * 0.10).b) * q; w += q; }
           c /= w;
         } else c = texture2D(uSrc, vUv).rgb;
-        c = min(max(c, 0.0), vec3(60.0));
+        vec4 h = ship(vUv); c = min(max(c, 0.0), vec3(60.0)) * (1.0 - h.a) + min(max(h.rgb, 0.0), vec3(60.0));
         vec3 b = texture2D(uBloom, vUv).rgb;
         c = c + b * 0.085 * uGlow;
         c *= uExposure;
@@ -45,7 +50,7 @@ export class Post {
         c = pow(c, vec3(1.0 / 2.2));
         c += (dither(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * (uGrain + 1.0 / 255.0);
         gl_FragColor = vec4(c, 1.0);
-      }`, { uSrc: { value: null }, uBloom: { value: this.chain[0].texture }, uWarp: { value: 0 }, uExposure: { value: 1 }, uFade: { value: 0 }, uFadeCol: { value: new THREE.Vector3() }, uAspect: { value: 1 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uGrain: { value: 0.02 }, uGlow: { value: 1 } });
+      }`, { uSrc: { value: null }, uBloom: { value: this.chain[0].texture }, uWarp: { value: 0 }, uExposure: { value: 1 }, uFade: { value: 0 }, uFadeCol: { value: new THREE.Vector3() }, uAspect: { value: 1 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uGrain: { value: 0.02 }, uGlow: { value: 1 }, ...this.ship });
   }
   get materials() { return [this.down, this.up, this.final]; }
   resize(w: number, h: number) {

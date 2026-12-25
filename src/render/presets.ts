@@ -1,26 +1,42 @@
 export type PresetName = 'low' | 'medium' | 'high' | 'ultra';
 export interface Preset {
   /** Pixel ratio cap and the lowest scale dynamic resolution may use. */
-  pixelRatio: number; minScale: number; msaa: number;
-  /** Volumetric pass: resolution divisor and steps. */
-  volDiv: number; volSteps: number; galSteps: number;
+  pixelRatio: number; minScale: number;
+  /** Smoothing of edges, only where there are triangles: ship, asteroids, megastructures. Pixel ratio of the ship, which dynamic resolution leaves alone. */
+  msaa: number; shipRatio: number;
+  /** Volumetric pass of a fast flight: resolution divisor and steps. Otherwise it is kept in a cube: side of a face and tiles drawn per frame. */
+  volDiv: number; volSteps: number; galSteps: number; volCube: number; volRate: number;
   octaves: number; atm: number; planetQ: number; planetMap: number;
   holeSteps: number; skyCube: number; stars: number; bloom: boolean; belt: number;
 }
 export const PRESETS: Record<PresetName, Preset> = {
-  low: { pixelRatio: 0.8, minScale: 0.6, msaa: 0, volDiv: 5, volSteps: 22, galSteps: 26, octaves: 4, atm: 8, planetQ: 0, planetMap: 128, holeSteps: 100, skyCube: 512, stars: 0.35, bloom: true, belt: 5000 },
-  medium: { pixelRatio: 1, minScale: 0.65, msaa: 2, volDiv: 4, volSteps: 34, galSteps: 38, octaves: 6, atm: 9, planetQ: 1, planetMap: 256, holeSteps: 140, skyCube: 768, stars: 0.7, bloom: true, belt: 9000 },
-  high: { pixelRatio: 1.5, minScale: 0.65, msaa: 4, volDiv: 3, volSteps: 52, galSteps: 52, octaves: 7, atm: 12, planetQ: 2, planetMap: 256, holeSteps: 190, skyCube: 1024, stars: 1, bloom: true, belt: 14000 },
-  ultra: { pixelRatio: 2, minScale: 0.7, msaa: 4, volDiv: 2, volSteps: 80, galSteps: 80, octaves: 8, atm: 18, planetQ: 2, planetMap: 512, holeSteps: 280, skyCube: 1536, stars: 1.4, bloom: true, belt: 22000 },
+  low: { pixelRatio: 0.8, minScale: 0.6, msaa: 2, shipRatio: 1, volDiv: 4.5, volSteps: 24, galSteps: 26, volCube: 512, volRate: 1, octaves: 4, atm: 8, planetQ: 0, planetMap: 128, holeSteps: 100, skyCube: 512, stars: 0.35, bloom: true, belt: 5000 },
+  medium: { pixelRatio: 1, minScale: 0.65, msaa: 4, shipRatio: 1.25, volDiv: 3.5, volSteps: 34, galSteps: 38, volCube: 768, volRate: 2, octaves: 6, atm: 9, planetQ: 1, planetMap: 256, holeSteps: 140, skyCube: 768, stars: 0.7, bloom: true, belt: 9000 },
+  high: { pixelRatio: 1.5, minScale: 0.65, msaa: 4, shipRatio: 1.75, volDiv: 2.6, volSteps: 52, galSteps: 52, volCube: 1024, volRate: 3, octaves: 7, atm: 12, planetQ: 2, planetMap: 256, holeSteps: 190, skyCube: 1024, stars: 1, bloom: true, belt: 14000 },
+  ultra: { pixelRatio: 2, minScale: 0.7, msaa: 4, shipRatio: 2, volDiv: 3, volSteps: 72, galSteps: 72, volCube: 1536, volRate: 4, octaves: 8, atm: 18, planetQ: 2, planetMap: 512, holeSteps: 280, skyCube: 1536, stars: 1.4, bloom: true, belt: 22000 },
 };
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
+
+/** A frame of a calm scene may take this long, ms: heavy ones cost up to twice as much and still have to fit into 60 per second. */
+export const ROOM = 7;
+/** The highest preset that fits. It walks up or down from a guess, because every step costs time; where it starts does not change the answer. Without `up` heavier ones are not tried. */
+export async function bestPreset(from: PresetName, cost: (p: PresetName) => Promise<number>, room = ROOM, up = true): Promise<PresetName> {
+  let i = PRESET_NAMES.indexOf(from), ms = await cost(from);
+  // The next preset always costs at least a third more: where there is no room for that, it is not even tried.
+  if (ms <= room) while (up && i < PRESET_NAMES.length - 1 && ms * 1.3 <= room) { ms = await cost(PRESET_NAMES[i + 1]); if (ms > room) break; i++; }
+  else while (i > 0) { i--; if ((await cost(PRESET_NAMES[i])) <= room) break; }
+  return PRESET_NAMES[i];
+}
+/** Frames come late although they are cheap: the browser holds them back, not the graphics card. Both in ms. */
+export const isCapped = (interval: number, cost: number) => cost < Math.min(12, interval * 0.5);
+export const median = (a: readonly number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 
 /** First guess from the graphics adapter; measured frame times refine it. */
 export function guessPreset(gl: WebGL2RenderingContext): PresetName {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
   const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
   if (/swiftshader|llvmpipe|software|basic render/.test(name)) return 'low';
-  if (/rtx [2-9]0[6-9]0|rtx [345]0|rx [679][6-9]00|m[1-9] (pro|max|ultra)/.test(name)) return 'high';
+  if (/rtx [2-9]0[6-9]0|rtx [345]0|rx [679][6-9]00|m[1-9] (pro|max|ultra)|apple m[3-9]/.test(name)) return 'high';
   if (/apple m[1-9]|rtx|gtx 1[06]|rx [567]\d{2,3}|arc/.test(name)) return 'medium';
   if (/intel|uhd|iris|mali|adreno|vega/.test(name)) return 'low';
   return 'medium';

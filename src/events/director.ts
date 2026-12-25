@@ -12,6 +12,8 @@ import { anchorAt, visitorPlace, visitorPlan, type Visitor } from './aliens';
 export const SHARES: Record<EventKind, number> = { aliens: 0.45, comet: 0.10, impact: 0.25, nova: 0.20 };
 /** Minutes of flight between two events: anything from the first to the second, 35 on average. */
 const GAP = [22, 48];
+/** The first one of a new journey comes early, minutes of flight, and is always harmless: the player learns that the world is alive. */
+export const FIRST = [4, 6]; const NEWCOMER = 15;
 /** Visitors are not worth sending while the ship races faster than this, km/s. */
 const SLOW = 2500;
 /** What the onboard computer points at. */
@@ -32,13 +34,14 @@ export class Director {
   private sys = ''; private here = 0; private held = 0; private retry = 0;
   /** 0..1: the safe distance grows slowly, so that the ship leaves without a jolt. */
   private ramp = 0;
-  constructor(private sim: Sim, public rnd: () => number = Math.random) { this.due = this.wait(); }
+  constructor(private sim: Sim, public rnd: () => number = Math.random) { this.due = this.first(); }
   private wait() { return 60 * (GAP[0] + (GAP[1] - GAP[0]) * this.rnd()); }
+  private first() { return this.sim.playTime + 60 * (FIRST[0] + (FIRST[1] - FIRST[0]) * this.rnd()); }
   /** After a new game or a loaded one. */
   reset(due?: number) {
     const now = this.sim.playTime;
     this.pending = null; this.zones = []; this.shield = { level: 0, heat: 0, glare: 0 }; this.up = false; this.here = 0; this.retry = 0;
-    this.due = due === undefined || due > now + GAP[1] * 60 ? now + this.wait() : due;
+    this.due = due === undefined && now < 60 && !this.sim.cat.events.length ? this.first() : due === undefined || due > now + GAP[1] * 60 ? now + this.wait() : due;
   }
 
   /** Events of a system that are under way or over, the coming one included. */
@@ -60,7 +63,7 @@ export class Director {
   }
   /** The kinds keep to their shares: what has been rare so far becomes more likely. */
   private choose(sys: System): EventKind | null {
-    const log = this.sim.cat.events, n = log.length, all = (Object.keys(SHARES) as EventKind[]).filter((k) => this.possible(k, sys));
+    const log = this.sim.cat.events, n = log.length, gentle = !n && this.sim.playTime < NEWCOMER * 60, all = (Object.keys(SHARES) as EventKind[]).filter((k) => (!gentle || !isDisaster(k)) && this.possible(k, sys));
     const w = all.map((k) => SHARES[k] * Math.exp(clamp(1.1 * (SHARES[k] * (n + 1) - log.filter((r) => r.kind === k).length), -3, 3)));
     let x = this.rnd() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < all.length; i++) { x -= w[i]; if (x <= 0) return all[i]; }
     return all[all.length - 1] ?? null;
