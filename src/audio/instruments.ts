@@ -1,3 +1,5 @@
+import { clamp } from '../core/math';
+import { brassAt, LEVEL, timpaniNote, type Held, type Instrument, type Sampler } from './sampler';
 import type { Drum, Voice } from './themes';
 
 /** Building blocks. Every start and stop is ramped, so nothing can click. */
@@ -60,17 +62,24 @@ export function ensemble(ctx: BaseAudioContext, to: AudioNode, depth = 0.0026): 
   });
   return input;
 }
-/** Sustained chord of several voices whose pitches glide. */
+/** A chord played by recordings: which section takes a note, and where the sound goes. */
+export interface Players { samples: Sampler; who: (note: number) => Instrument; to: AudioNode; level: number }
+/** Sustained chord of several voices whose pitches glide. With `players` recordings take over as soon as they are there: their chords cross-fade. */
 export class Pad {
   readonly out: GainNode;
   readonly tone: BiquadFilterNode;
   private oscs: { o: OscillatorNode; det: number }[][] = [];
   private sleeper: Sleeper; private notes: number[] = [];
-  constructor(ctx: BaseAudioContext, voices: number, make: (o: OscillatorNode, layer: number) => { det: number; level: number }, layers: number, cut: number, to: AudioNode) {
+  /** The oscillators leave the graph a while after the recordings took over. */
+  private synth: GainNode; private since = -1; private held: (Held | null)[] = []; private heldOut: GainNode; private warm: BiquadFilterNode;
+  constructor(ctx: BaseAudioContext, private voices: number, make: (o: OscillatorNode, layer: number) => { det: number; level: number }, layers: number, cut: number, to: AudioNode, private players?: Players) {
     this.out = gain(ctx, 0); this.sleeper = new Sleeper(this.out, to);
     this.tone = filter(ctx, 'lowpass', cut, 0.4, this.out);
+    this.synth = gain(ctx, 1, this.tone);
+    // A real section needs no ensemble effect around it: recordings have their own way out.
+    this.heldOut = gain(ctx, 0, players?.to); this.warm = filter(ctx, 'lowpass', cut * 2 + 900, 0.3, this.heldOut);
     for (let v = 0; v < voices; v++) {
-      const pan = ctx.createStereoPanner(); pan.pan.value = voices > 1 ? ((v / (voices - 1)) * 2 - 1) * 0.55 : 0; pan.connect(this.tone);
+      const pan = ctx.createStereoPanner(); pan.pan.value = voices > 1 ? ((v / (voices - 1)) * 2 - 1) * 0.55 : 0; pan.connect(this.synth);
       const set: { o: OscillatorNode; det: number }[] = [];
       for (let l = 0; l < layers; l++) {
         const o = ctx.createOscillator(), { det, level } = make(o, l);
@@ -81,10 +90,32 @@ export class Pad {
   }
   chord(notes: number[], at: number, glide: number) {
     this.notes = notes; if (!this.sleeper.awake) return;
+    if (this.sample(notes, at, glide)) return;
     this.oscs.forEach((set, i) => { const f = mtof(notes[i % notes.length]); set.forEach(({ o }) => o.frequency.setTargetAtTime(f, at, glide)); });
   }
-  level(v: number, at: number, tc: number) { if (this.sleeper.level(v, at, tc) && this.notes.length) this.chord(this.notes, at, 0.01); }
-  bright(f: number, at: number, tc: number) { if (this.sleeper.awake) this.tone.frequency.setTargetAtTime(f, at, tc); }
+  private sample(notes: number[], at: number, glide: number): boolean {
+    const P = this.players;
+    if (!P || !notes.every((n) => P.samples.zone(P.who(n), n))) return false;
+    const fade = clamp(glide * 3, 0.3, 1.6), n = this.voices;
+    if (this.since < 0) { this.since = at; this.synth.gain.setTargetAtTime(0, at, fade / 3); }
+    for (let i = 0; i < n; i++) {
+      const note = notes[i % notes.length], was = this.held[i];
+      // A tone that stays is not struck again.
+      if (was?.note === note) continue;
+      // The old note leaves a little after the new one begins: no gap, no slide.
+      was?.release(at + fade * 0.25, fade);
+      this.held[i] = P.samples.hold(P.who(note), note, at, fade, P.level / n, n > 1 ? ((i / (n - 1)) * 2 - 1) * 0.55 : 0, this.warm);
+    }
+    return true;
+  }
+  level(v: number, at: number, tc: number) {
+    const awake = this.sleeper.awake, back = this.sleeper.level(v, at, tc);
+    if (this.sleeper.awake) this.heldOut.gain.setTargetAtTime(v, at, tc);
+    else if (awake) { this.held.forEach((h) => h?.release(at, 0.3)); this.held = []; }
+    if (this.since >= 0 && this.since < Infinity && at > this.since + 3) { this.synth.disconnect(); this.since = Infinity; }
+    if (back && this.notes.length) this.chord(this.notes, at, 0.01);
+  }
+  bright(f: number, at: number, tc: number) { if (this.sleeper.awake) { this.tone.frequency.setTargetAtTime(f, at, tc); this.warm.frequency.setTargetAtTime(f * 2 + 900, at, tc); } }
 }
 
 export interface PluckOpt { type: OscillatorType; wave?: PeriodicWave; dur: number; level: number; cut: number; sweep: number; q?: number; attack?: number; pan?: number; detune?: number }
@@ -150,7 +181,8 @@ export class Orchestra {
   readonly noise: AudioBuffer;
   /** Everything sent here is distorted: drums and, apart from them, notes. */
   private dirt: WaveShaperNode; private grit: WaveShaperNode;
-  constructor(private ctx: BaseAudioContext, private rnd: () => number, dirtTo: AudioNode, gritTo: AudioNode = dirtTo) {
+  /** `lead` is the bus with the ensemble effect, `plain` its twin without one: recordings go there. */
+  constructor(private ctx: BaseAudioContext, private rnd: () => number, dirtTo: AudioNode, gritTo: AudioNode = dirtTo, private samples?: Sampler, private lead?: AudioNode, private plain?: AudioNode) {
     this.waves = {
       piano: wave(ctx, [1, 0.55, 0.28, 0.2, 0.12, 0.08, 0.04, 0.03, 0.02]), organ: wave(ctx, [1, 0.62, 0.42, 0.34, 0.08, 0.2, 0.02, 0.22, 0, 0.05, 0, 0.09, 0, 0, 0, 0.07]),
     };
@@ -191,6 +223,7 @@ export class Orchestra {
   }
   play(v: Voice, note: number, at: number, o: SungOpt, to: AudioNode) {
     const { ctx, waves } = this, { level: L, dur, pan } = o, low = Math.max(0.4, Math.min(1.6, (84 - note) / 24));
+    if (this.samples?.voice(v, note, at, o, to === this.lead ? this.plain! : to)) return;
     switch (v) {
       case 'piano': {
         const d = 1.2 + 2.6 * low;
@@ -250,7 +283,7 @@ export class Orchestra {
     switch (d) {
       case 'kick': boom(ctx, at, 160, 46, 0.46, 0.5 * L, to); h(0.02, 0.10, 'bandpass', 1900, 0.8, 0.003); break;
       case 'taiko': boom(ctx, at, 110, 41, 1.7, 0.56 * L, to); boom(ctx, at, 190, 84, 0.5, 0.2 * L, to); h(0.16, 0.24, 'lowpass', 900, 0.8, 0.003); h(0.03, 0.12, 'bandpass', 2300, 0.8); break;
-      case 'timpani': boom(ctx, at, 112, 74, 1.3, 0.34 * L, to); h(0.05, 0.05, 'lowpass', 700, 0.8, 0.004); break;
+      case 'timpani': if (this.samples?.shot('timpani', timpaniNote(this.samples.root), at, LEVEL.timpani * L, pan, to)) break; boom(ctx, at, 112, 74, 1.3, 0.34 * L, to); h(0.05, 0.05, 'lowpass', 700, 0.8, 0.004); break;
       case 'tom': boom(ctx, at, 190, 96, 0.5, 0.23 * L, to); h(0.05, 0.06, 'bandpass', 700, 1); break;
       case 'tick': h(0.026, 0.30, 'bandpass', 3400, 2.6, 0.004); break;
       case 'shaker': h(0.07, 0.16, 'bandpass', 3600, 1.1, 0.02); break;
@@ -276,10 +309,16 @@ export class Orchestra {
   }
   /** Deep brass that tears open and closes again: root, fifth and octave of trombones, half of them crushed, above a clean floor. */
   braam(root: number, at: number, dur: number, level: number, to: AudioNode) {
-    const { ctx } = this, g = gain(ctx, 0, to), f = filter(ctx, 'lowpass', 110, 1.1), end = at + dur * 1.9, crush = gain(ctx, 0.35, this.dirt); f.connect(g); f.connect(crush); crush.gain.setTargetAtTime(0, at + dur * 0.5, dur * 0.2);
+    const { ctx, samples } = this, g = gain(ctx, 0, to), f = filter(ctx, 'lowpass', 110, 1.1), end = at + dur * 1.9, crush = gain(ctx, 0.35, this.dirt); f.connect(g); f.connect(crush); crush.gain.setTargetAtTime(0, at + dur * 0.5, dur * 0.2);
     f.frequency.setValueAtTime(110, at); f.frequency.exponentialRampToValueAtTime(1500, at + 0.16); f.frequency.setTargetAtTime(170, at + 0.22, dur * 0.3);
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.07); g.gain.setTargetAtTime(0, at + dur * 0.45, dur * 0.28);
-    for (const [k, det, lv] of [[0, -11, 0.3], [0, 9, 0.3], [7, 4, 0.14], [12, -8, 0.24], [12, 12, 0.24], [24, 3, 0.08]]) { const s = ctx.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(mtof(root + k) * 0.965, at); s.frequency.setTargetAtTime(mtof(root + k), at, 0.06); s.detune.value = det; s.connect(gain(ctx, lv * level / Math.max(level, 0.2), f)); s.start(at); s.stop(end); }
+    // Recordings of a tuba and loud trombones through the same envelope and filter; the sweep ends brighter, they are darker than saws.
+    const players: [number, Instrument, number][] = [[0, 'tuba', 0.6], [7, 'trombonesLoud', 0.3], [12, 'trombonesLoud', 0.5], [24, brassAt(root + 24), 0.15]];
+    const recorded = !!samples && players.every(([k, who]) => samples.zone(who, root + k));
+    if (recorded) {
+      f.frequency.setValueAtTime(250, at); f.frequency.exponentialRampToValueAtTime(2800, at + 0.16); f.frequency.setTargetAtTime(360, at + 0.22, dur * 0.3);
+      for (const [k, who, lv] of players) samples.note(who, root + k, at, { dur: dur * 1.2, level: LEVEL.braam * lv * level / Math.max(level, 0.2), attack: 0.02, release: dur * 0.3 }, f);
+    } else for (const [k, det, lv] of [[0, -11, 0.3], [0, 9, 0.3], [7, 4, 0.14], [12, -8, 0.24], [12, 12, 0.24], [24, 3, 0.08]]) { const s = ctx.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(mtof(root + k) * 0.965, at); s.frequency.setTargetAtTime(mtof(root + k), at, 0.06); s.detune.value = det; s.connect(gain(ctx, lv * level / Math.max(level, 0.2), f)); s.start(at); s.stop(end); }
     boom(ctx, at, mtof(root) * 1.6, mtof(root), dur, level * 1.1, to);
   }
   /** A cloud of tiny tones with round edges. */

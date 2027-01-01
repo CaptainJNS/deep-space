@@ -1,3 +1,4 @@
+import { loadSamples } from './bank';
 import { Conductor, type Outcome, type RoomMix } from './conductor';
 import { Effects, type Cue } from './effects';
 import { gain, impulse, stereo } from './instruments';
@@ -48,6 +49,8 @@ export class GameAudio {
     if (!this.ctx) {
       try { this.ctx = new AudioContext({ latencyHint: 'playback' }); } catch { return; }
       this.mix = buildMix(this.ctx);
+      // The synthesizers play until the recordings are decoded, and go on playing if they cannot be.
+      void loadSamples(this.ctx, this.mix.conductor.samples.bank);
       this.mix.master.gain.value = 0;
       this.mix.master.gain.setTargetAtTime(0.9, this.ctx.currentTime + 0.05, 1.2);
       this.apply(0.01);

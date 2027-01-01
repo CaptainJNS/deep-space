@@ -683,7 +683,7 @@ const GAIN: Partial<Record<Kind, [number, number][]>> = {
   neutron: [[0.572, 0.563]],
   redGiant: [[0.141, 1.66], [0.221, 1.63]],
   ocean: [[0.814, 0.678]],
-  blackHole: [[0.132, 2.7]],
+  blackHole: [[0.163, 2.72]],
   lava: [[0.233, 1.7], [0.149, 2.89]],
   moon: [[2.37, 0.475]],
   gasGiant: [[0.17, 1.62], [0.202, 2.05]],

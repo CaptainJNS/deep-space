@@ -129,6 +129,14 @@ def shot(x, seconds):
     return x
 
 
+def onset(x):
+    """Seconds after which the recording has reached half of its level."""
+    hop = int(0.02 * SR)
+    levels = [rms(x[i:i + hop]) for i in range(0, min(len(x), int(1.5 * SR)) - hop, hop)]
+    half = 0.5 * rms(x[int(0.8 * SR):int(1.4 * SR)])
+    return next((i * hop / SR for i, v in enumerate(levels) if v >= half), 0.0)
+
+
 def note_of(name, octave):
     """'F#3' or 'D#1_v2' as a MIDI note; the names of the source count octaves from another place."""
     name = name.split('_')[0]
@@ -164,7 +172,7 @@ def build(spec, only=()):
             if points:
                 a, b = (int(p * SR) for p in points)
                 seam = corr(back[a - 1024:a + 1024], back[b - 1024:b + 1024])
-            zones.append([file, round(midi, 3), *([round(p, 5) for p in points] if points else [])])
+            zones.append([file, round(midi, 3), *([round(onset(out), 3), *(round(p, 5) for p in points)] if points else [])])
             report.append((file, midi - expected, check, seam, len(out) / SR, (OUT / f'{file}.m4a').stat().st_size))
             print(f'{file:18} off {100 * (midi - expected):+5.0f} ct' + (f', coded {check:+4.1f} ct' if check is not None else '') +
                   (f', seam {seam:.3f}' if seam is not None else '') + f', {len(out) / SR:.2f} s, {report[-1][5] // 1024} KB', flush=True)

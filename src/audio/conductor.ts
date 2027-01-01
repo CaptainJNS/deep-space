@@ -2,6 +2,7 @@ import { clamp, mix, smooth } from '../core/math';
 import { boom, ensemble, Falling, filter, gain, hit, Orchestra, Pad, pluck } from './instruments';
 import { notesOf, PEAK, pitchOf, shiftsOf, signatureOf, TOP, vary, type MotifNote, type Signature } from './motif';
 import { CALM_SPACE, roomOf, WEIGHT, type Kind, type Situation } from './situation';
+import { brassAt, LEVEL, Sampler, stringsAt } from './sampler';
 import { CALLS, chordOf, THEMES, type Chord, type Drum, type PadName, type Rhythm, type Theme, type Voice } from './themes';
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
@@ -99,6 +100,8 @@ export class Conductor {
   private grow = 0;
   private haste = 0; private cheer: { what: Outcome; step: number } | null = null;
   // Sound
+  /** Recordings of the orchestra; empty until `loadSamples` fills the bank. */
+  readonly samples: Sampler;
   private band: Orchestra; private pads: Record<PadName, Pad>; private fall: Falling;
   private notes: GainNode; private lead: GainNode; private leadEcho: GainNode; private arp: GainNode; private drums: GainNode; private bass: GainNode; private soft: GainNode; private pulse: GainNode;
   private air: GainNode; private airTone: BiquadFilterNode; private wind: GainNode; private windTone: BiquadFilterNode[] = [];
@@ -119,7 +122,8 @@ export class Conductor {
     this.drums = gain(ctx, 1, this.notes); this.drums.connect(gain(ctx, 0.08, echo));
     this.bass = gain(ctx, 1, this.notes);
     this.soft = gain(ctx, 1, this.notes); this.soft.connect(gain(ctx, 0.5, echo)); this.soft.connect(gain(ctx, 0.8, wet));
-    const band = this.band = new Orchestra(ctx, rnd, this.drums, this.lead);
+    const samples = this.samples = new Sampler(ctx, rnd), plain = gain(ctx, 1, this.notes); plain.connect(this.leadEcho); plain.connect(gain(ctx, 0.45, wet));
+    const band = this.band = new Orchestra(ctx, rnd, this.drums, this.lead, samples, this.lead, plain);
     const organ = ctx.createPeriodicWave(new Float32Array([0, 1, 0.62, 0.42, 0.34, 0.08, 0.2, 0.02, 0.22, 0, 0.05, 0, 0.09, 0, 0, 0, 0.07]), new Float32Array(17));
     // Small speakers are silent below 60 Hz: the overtones let the ear complete the bass.
     const deep = ctx.createPeriodicWave(new Float32Array([0, 1, 0.3, 0.16, 0.06]), new Float32Array(5)), hum = ctx.createPeriodicWave(new Float32Array([0, 1, 0.85, 0.55, 0.36, 0.22, 0.12, 0.05]), new Float32Array(8));
@@ -128,8 +132,8 @@ export class Conductor {
     this.pads = {
       // Two ranks of 8 foot and a soft 16 foot below them
       organ: new Pad(ctx, 5, (o, l) => { if (l < 2) o.setPeriodicWave(organ); else o.type = 'sine'; return { det: [-4, 4, -1200][l], level: [0.46, 0.46, 0.3][l] }; }, 3, 900, wide),
-      strings: new Pad(ctx, 5, (o, l) => { o.type = 'sawtooth'; return { det: l ? 8 : -8, level: 0.42 }; }, 2, 900, wide),
-      brass: new Pad(ctx, 3, (o, l) => { o.type = 'sawtooth'; return { det: [-9, 1, 10][l], level: 0.42 }; }, 3, 180, wide),
+      strings: new Pad(ctx, 5, (o, l) => { o.type = 'sawtooth'; return { det: l ? 8 : -8, level: 0.42 }; }, 2, 900, wide, { samples, who: stringsAt, to: this.out, level: LEVEL.strings }),
+      brass: new Pad(ctx, 3, (o, l) => { o.type = 'sawtooth'; return { det: [-9, 1, 10][l], level: 0.42 }; }, 3, 180, wide, { samples, who: brassAt, to: this.out, level: LEVEL.brass }),
       cold: new Pad(ctx, 4, (o, l) => { o.type = l ? 'triangle' : 'sawtooth'; return { det: l ? 6 : -11, level: l ? 0.5 : 0.22 }; }, 2, 1200, this.pulse),
       // Saw and pulse, wide apart, slowly out of tune: the polysynth of a night drive
       analog: new Pad(ctx, 4, (o, l) => { o.type = l ? 'square' : 'sawtooth'; return { det: l ? -11 : 9, level: l ? 0.26 : 0.5 }; }, 2, 900, this.pulse),
@@ -372,7 +376,7 @@ export class Conductor {
   private harmony(at: number) {
     const T = this.cur;
     if (this.bridging) {
-      if (this.wait === 0) { this.chord = this.bridge.shift()!; this.note('bridge', this.chord.root, at, 'chord'); this.setVoices(at, 0.22); this.wait = this.gap; }
+      if (this.wait === 0) { this.chord = this.bridge.shift()!; this.note('bridge', this.chord.root, at, 'chord'); this.samples.root = this.chord.root; this.setVoices(at, 0.22); this.wait = this.gap; }
       // Before the end of a warp the last chord is held until it is resolved.
       if (--this.wait === 0 && !this.bridge.length) { if (this.goal?.ready && !this.goal.done) this.wait = 1; else this.restart = true; }
       return;
@@ -382,7 +386,7 @@ export class Conductor {
     if (this.pos === 0) this.plan();
     if (this.pos === 0 && this.pass === 0 && this.section === 2 && !T.fight) this.summit(at);
     if (this.pos % this.hold !== 0) return;
-    this.chord = chordOf((this.versed ? T.verse!.prog.split(' ') : this.wave ? T.progs[0].split(' ') : this.prog)[this.pos / this.hold], this.key); this.note('chord', this.chord.root, at, 'chord'); this.setVoices(at, 0.2 + 0.1 * T.stretch + 0.25 * this.calm);
+    this.chord = chordOf((this.versed ? T.verse!.prog.split(' ') : this.wave ? T.progs[0].split(' ') : this.prog)[this.pos / this.hold], this.key); this.note('chord', this.chord.root, at, 'chord'); this.samples.root = this.chord.root; this.setVoices(at, 0.2 + 0.1 * T.stretch + 0.25 * this.calm);
     if (T.braam && this.section === 2 && this.pos % (2 * T.stretch) === 0) { const k = T.gain * T.braam * smooth(0.35, 0.8, this.near) * (1 - 0.7 * this.calm); if (k > 0.02) { const root = 24 + this.chord.root + (this.chord.root < 4 ? 12 : 0); this.note('braam', root, at, 'bass'); this.band.braam(root, at, 1.5 * 15 / this.bpm * 16, 0.38 * k, this.drums); } }
     const close = T.gain * smooth(0.35, 0.8, this.near) * (1 - 0.5 * this.calm) * Math.max(0.35, this.layer.drums), heavy = this.pos % (T.every ?? 1) === 0 ? (T.hits ?? 0) * close : 0;
     if (heavy > 0.03) { this.drum('taiko', at, heavy, 0); if (T.hits! > 0.35) this.drum('crack', at, 0.4 * heavy, 0); boom(this.ctx, at, 72, 36, 2.4, 0.3 * heavy, this.drums); }
@@ -511,7 +515,11 @@ export class Conductor {
     const v = b === 'x' ? 1 : b === '8' ? 0.8 : b === '-' ? 0.4 : 0.7, cold = T.q > 0.5, n = root + (b === '^' ? 1 : b === 'v' ? -1 : b === '8' ? 12 : 0), L = v * level * (T.bassLevel ?? 1); this.note('bass', n, at, 'bass');
     // A clean octave below carries the weight, the saws carry the tone.
     if (T.verse || cold) pluck(this.ctx, n + (n < 31 ? 12 : 0), at, { type: 'sine', dur: cold ? len * 2 : 1.6, level: 0.12 * L, cut: 400, sweep: 1, attack: 0.012 }, this.bass);
-    if (!cold) { pluck(this.ctx, n + 12, at, { type: 'triangle', dur: 1.3, level: 0.13 * L, cut: 320, sweep: 2.6, q: 0.8, attack: 0.01 }, this.bass); return; }
+    if (!cold) {
+      // The contrabass, or the soft triangle that stood in for it
+      if (!this.samples.note('basses', n + 12, at, { dur: 0.9, level: LEVEL.bass * L, attack: 0.03, release: 0.4 }, this.bass)) pluck(this.ctx, n + 12, at, { type: 'triangle', dur: 1.3, level: 0.13 * L, cut: 320, sweep: 2.6, q: 0.8, attack: 0.01 }, this.bass);
+      return;
+    }
     for (const detune of [-7, 6]) pluck(this.ctx, n, at, { type: 'sawtooth', dur: len * 1.7, level: 0.095 * L, cut: 180 + 520 * this.energy, sweep: 3, q: 3, attack: 0.008, detune }, this.bass);
   }
   /** What is left of the last theme. It follows the chords of the new one, so the two never clash. */
