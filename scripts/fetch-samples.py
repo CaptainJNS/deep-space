@@ -22,7 +22,9 @@ def wanted(spec):
     """(repo key, path inside the repository) of every file of samples.json."""
     out = [(repo, path) for repo, path in spec['licenses']]
     for inst in spec['instruments'].values():
-        out += [(inst['repo'], f"{inst['dir']}/{inst['files'].replace('{}', n)}") for n in inst['notes'].split()]
+        for part in (inst, inst.get('under')):
+            if part:
+                out += [(inst['repo'], f"{part['dir']}/{part['files'].replace('{}', n)}") for n in part['notes'].split()]
     return list(dict.fromkeys(out))
 
 

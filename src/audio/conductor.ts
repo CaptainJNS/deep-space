@@ -131,7 +131,7 @@ export class Conductor {
     const mouth = (...formants: [number, number, number][]) => { const m = gain(ctx, 1); for (const [f, q, l] of formants) { const b = filter(ctx, 'bandpass', f, q, gain(ctx, l, this.out)); m.connect(b); } return m; };
     this.pads = {
       // Two ranks of 8 foot and a soft 16 foot below them
-      organ: new Pad(ctx, 5, (o, l) => { if (l < 2) o.setPeriodicWave(organ); else o.type = 'sine'; return { det: [-4, 4, -1200][l], level: [0.46, 0.46, 0.3][l] }; }, 3, 900, wide),
+      organ: new Pad(ctx, 5, (o, l) => { if (l < 2) o.setPeriodicWave(organ); else o.type = 'sine'; return { det: [-4, 4, -1200][l], level: [0.46, 0.46, 0.3][l] }; }, 3, 900, wide, { samples, who: () => 'organ', to: this.out, level: LEVEL.organPad }),
       strings: new Pad(ctx, 5, (o, l) => { o.type = 'sawtooth'; return { det: l ? 8 : -8, level: 0.42 }; }, 2, 900, wide, { samples, who: stringsAt, to: this.out, level: LEVEL.strings }),
       brass: new Pad(ctx, 3, (o, l) => { o.type = 'sawtooth'; return { det: [-9, 1, 10][l], level: 0.42 }; }, 3, 180, wide, { samples, who: brassAt, to: this.out, level: LEVEL.brass }),
       cold: new Pad(ctx, 4, (o, l) => { o.type = l ? 'triangle' : 'sawtooth'; return { det: l ? 6 : -11, level: l ? 0.5 : 0.22 }; }, 2, 1200, this.pulse),
@@ -542,7 +542,7 @@ export class Conductor {
   flourish(what: Outcome) { this.cheer = { what, step: -1 }; }
   private celebrate(at: number, len: number, tones: number[]) {
     const c = this.cheer; if (!c || (c.step < 0 && this.step % 4)) return; const i = ++c.step, { band } = this, loud = c.what === 'founded' ? 0.4 : 0.42;
-    const play = (v: Voice, k: number, steps: number, level: number, pan = 0, by = 0) => { const n = fold(tones[k % 5] + 12 * Math.floor(k / 5) + by); this.note(v, n, at, 'cheer'); band.play(v, n, at, { dur: steps * len, level: level * loud, pan, tone: 1 }, this.lead); };
+    const play = (v: Voice, k: number, steps: number, level: number, pan = 0, by = 0) => { const n = fold(tones[k % 5] + 12 * Math.floor(k / 5) + by); this.note(v, n, at, 'cheer'); band.play(v, n, at, { dur: steps * len, level: level * loud, pan, tone: 1, fanfare: c.what === 'founded' }, this.lead); };
     if (c.what === 'lost') {
       // Down the chord, and the floor gives way
       if (i === 0) { play('cello', 3, 4, 0.8, -0.2, -12); band.drum('far', at, 0.9, 0, this.soft); } if (i === 4) play('cello', 2, 4, 0.8, 0.1, -12); if (i === 8) { play('cello', 0, 14, 0.9, 0, -12); play('organ', 0, 12, 0.35); band.drum('far', at, 0.7, 0, this.soft); }
@@ -616,14 +616,15 @@ export class Conductor {
     for (const l of this.lines) for (const n of l.notes) if (n.at * l.stretch === pos && level > 0.02) {
       const note = this.pitch(n, l), dur = n.len * l.stretch * len;
       this.note(l.lead, note, at, l.part);
-      this.band.play(l.lead, note, at, { dur: dur * 0.94, level: level * l.level * (0.9 + this.rnd() * 0.2), pan: l.pan, tone: this.tone }, this.lead);
+      const fanfare = !!T.fight || this.kind === 'founding';
+      this.band.play(l.lead, note, at, { dur: dur * 0.94, level: level * l.level * (0.9 + this.rnd() * 0.2), pan: l.pan, tone: this.tone, solo: l.part === 'lead', fanfare }, this.lead);
       // At the peak a second voice follows on the nearest chord tone below.
       const duet = T.duet ?? (T.z > 0.5 ? 0.45 : 0);
       if (l.part === 'lead' && this.section === 2 && duet && n.len * l.stretch >= 4) {
         // Great themes double the melody an octave below, and an organ joins above for its last round.
-        if (T.double) for (const [lead, by, k] of [[T.double, -12, 0.6], ...((T.lift ? this.wave : this.pass > 1) && note + 12 <= TOP ? [['organ', 12, 0.3]] : [])] as [Voice, number, number][]) { this.note('second', note + by, at, 'second'); this.band.play(lead, note + by, at + 0.006, { dur: dur * 0.92, level: level * T.leadLevel * T.voice * k, pan: by < 0 ? 0.3 : -0.2, tone: 1 }, this.lead); }
+        if (T.double) for (const [lead, by, k] of [[T.double, -12, 0.6], ...((T.lift ? this.wave : this.pass > 1) && note + 12 <= TOP ? [['organ', 12, 0.3]] : [])] as [Voice, number, number][]) { this.note('second', note + by, at, 'second'); this.band.play(lead, note + by, at + 0.006, { dur: dur * 0.92, level: level * T.leadLevel * T.voice * k, pan: by < 0 ? 0.3 : -0.2, tone: 1, fanfare }, this.lead); }
         let low = note - 3; while (low > note - 9 && !this.chord.pcs.includes(mod(low, 12))) low--;
-        this.note('second', low, at, 'second'); this.band.play(T.duetLead ?? T.lead, low, at + 0.01, { dur: dur * 0.9, level: level * T.leadLevel * T.voice * duet, pan: -0.35, tone: this.tone }, this.lead);
+        this.note('second', low, at, 'second'); this.band.play(T.duetLead ?? T.lead, low, at + 0.01, { dur: dur * 0.9, level: level * T.leadLevel * T.voice * duet, pan: -0.35, tone: this.tone, fanfare }, this.lead);
       }
     }
   }

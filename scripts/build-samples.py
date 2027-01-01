@@ -137,6 +137,15 @@ def onset(x):
     return next((i * hop / SR for i, v in enumerate(levels) if v >= half), 0.0)
 
 
+def layer(x, y, gain):
+    """Two recordings as one, each brought to the same level first."""
+    n = min(len(x), len(y))
+    a, b = (1 / rms(v[SR:3 * SR]) for v in (x, y))
+    out = array.array('f', ((a * u + gain * b * v) for u, v in zip(x[:n], y[:n])))
+    peak = max(map(abs, out))
+    return array.array('f', (v / peak for v in out))
+
+
 def note_of(name, octave):
     """'F#3' or 'D#1_v2' as a MIDI note; the names of the source count octaves from another place."""
     name = name.split('_')[0]
@@ -154,8 +163,11 @@ def build(spec, only=()):
         zones = []
         for i, note in enumerate(inst['notes'].split()):
             source = RAW / inst['repo'] / inst['dir'] / inst['files'].replace('{}', note)
-            expected = inst['midi'][i] if 'midi' in inst else note_of(note, spec['nameOctave'])
+            expected = inst['midi'][i] if 'midi' in inst else note_of(note, inst.get('nameOctave', spec['nameOctave']))
             x = trim(decode(source), 0.02 if inst['kind'] == 'loop' else 0.01)
+            under = inst.get('under')
+            if under:
+                x = layer(x, trim(decode(RAW / inst['repo'] / under['dir'] / under['files'].replace('{}', under['notes'].split()[i])), 0.02), under['gain'])
             if inst['kind'] == 'loop':
                 out, points = loop(x)
             else:
@@ -164,7 +176,8 @@ def build(spec, only=()):
             encode(out, OUT / f'{file}.m4a')
             back = decode(OUT / f'{file}.m4a', filters='')
             midi, check = expected, None
-            if 'midi' not in inst:
+            # The pitch of a layered organ is the one of its key: its strongest partials are whole octaves above.
+            if 'midi' not in inst and not under:
                 at = int((points[0] if points else 0.08) * SR)
                 midi = pitch(x[at:at + SR], SR, expected)
                 check = 100 * (pitch(back[at:at + SR], SR, expected) - midi)

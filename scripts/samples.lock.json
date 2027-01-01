@@ -1,7 +1,191 @@
 {
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C3.wav": {
+  "sha256": "1524a5631561e898617154a2f1b6bdc6fbdacb383549255d78d14eb53b588f8b",
+  "size": 2180642
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C4.wav": {
+  "sha256": "9f3b80ef47d908b8acae4d6e7898a28e8179c3e090d6ee1ff4c326d35ea1d945",
+  "size": 2187714
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_C5.wav": {
+  "sha256": "abcfa8821cd0ff1279f427b71cfad6467d39b0a56481fda4f164880df8f6ddcc",
+  "size": 2135622
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_F#2.wav": {
+  "sha256": "0fccf2e5ad86e2ef4ea2475a69fdb4d6c2687e69f83a15d06cbae03e34ac5eee",
+  "size": 2197326
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_F#3.wav": {
+  "sha256": "5b0043d88777245103c73f04a5569b9e4e2cd143e21eeebdffd8b3684eec9df6",
+  "size": 2167714
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_F#4.wav": {
+  "sha256": "bc9f4e8f0f20484a7b8eb1e35c2800c3658b59a1d8d28a8fc2f88b0ab788e28d",
+  "size": 2119798
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_F#5.wav": {
+  "sha256": "02ad4cf4038e4934a6de35ce9e9a6928bb2191e2e23a7ceddce0a2e0f83be532",
+  "size": 2121458
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_C2_rr1.wav": {
+  "sha256": "5906348057006cfa5451a2cb3f02b8cd639d89f9ddf3cc98df3102f5c942cd5a",
+  "size": 2202602
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_C3_rr1.wav": {
+  "sha256": "55b246625c8a2fe71c271d2335ba6cc5f12d3cd48cc691aa047197b7f825084f",
+  "size": 2140890
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_C4_rr1.wav": {
+  "sha256": "14f3a97253046b883e9689d9fb5420b9eb69e7b65564e2396b5098f245b0cd10",
+  "size": 2143034
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#1_rr1.wav": {
+  "sha256": "0a85d53636f262c91730a808ef2c38ae0a8d2bd9fe1b39795526a77e062de29e",
+  "size": 2144350
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#2_rr1.wav": {
+  "sha256": "3afa6caad64d5ef3c527b8bc4c22b7a0c55bc5dfaa6701c8b2b98c53de5876ae",
+  "size": 2139942
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#3_rr1.wav": {
+  "sha256": "7ad4206bebfaffe36d3c506e55670abf4a5bed9c72d52a8eea44fe5a20c62b9a",
+  "size": 2163146
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_F#4_rr1.wav": {
+  "sha256": "e7e1996aaf564294f3c0476592b3055fc00e6e6d19348172ea604170a1b07076",
+  "size": 2127098
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_A2_mf1.wav": {
+  "sha256": "1df9f4d138ca3931fcb458bcdf01304cadf2e5f4eef67bbc17b0e42c0e60fce6",
+  "size": 2007670
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_B3_mf1.wav": {
+  "sha256": "f6f71be8c640822ef48a448b245585659acdfcc7ed5774e10f37be2fc02fcab4",
+  "size": 1981130
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_C3_mf3.wav": {
+  "sha256": "18e6222e8fc11a8106e8d7a875d208835eb5b45598f010b21c786b1482e09869",
+  "size": 1886028
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_C5_mf1.wav": {
+  "sha256": "7c8b862f6fd3f1442ed87537af976d84bda8c05a5b4900e8907d570b5202a517",
+  "size": 1237142
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_D2_mf1.wav": {
+  "sha256": "b9cbdc08e43fc0b28ac70246df991cb390f5cbd7f31519b3cc7f70d283b70566",
+  "size": 1741118
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_D4_mf1.wav": {
+  "sha256": "ebfde8aab4411019e37e3426f4dd88d6a52a38c2d0261d7f10ec63d8ff584dc7",
+  "size": 1921690
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_E3_mf1.wav": {
+  "sha256": "aafa9d41ec0f77da8f2891055af8b3f9557e0ba1f1df93d53ae6e1fda07afae5",
+  "size": 2461138
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_E5_mf1.wav": {
+  "sha256": "95dd9ddb0bd15bee7687906e00f25aafcaa43020cc9501f0e8b6cabf0e9a53ec",
+  "size": 1171586
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_F2_mf1.wav": {
+  "sha256": "d5c0fb42c176af334fd6f6d1b97858556619c51e177efb5b0c6c23bc19ce6dad",
+  "size": 3086590
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_F4_mf1.wav": {
+  "sha256": "db27ebbb37334c10e06f2ae63f4d9ff555e4d11704fcc6f0bcf503863867e577",
+  "size": 1913498
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Composite Chordophones/Concert Harp/KSHarp_G3_mf1.wav": {
+  "sha256": "62600eb1b37bc2829ca65351f7ca7e506c9ae472abd5bea0765a8b8fa7df2772",
+  "size": 1806874
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_A1_v2_rr1_Player.wav": {
+  "sha256": "3fb2818cbf799cebcd91798f949cacb01e287e12a33158c6520bf381c73f4689",
+  "size": 5217440
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_C2_v2_rr1_Player.wav": {
+  "sha256": "00838dbdbcb0dffd02529c38fa84bc514931634b485fc2ad6ecc62fe98d27a62",
+  "size": 4116252
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_C3_v2_rr1_Player.wav": {
+  "sha256": "fce33012fe900309abafd1a4d6d254d142b0cbf33834c7a72c2fd1ada4e746e1",
+  "size": 4283328
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_C4_v2_rr1_Player.wav": {
+  "sha256": "69845de40a38ed6501746520f9f385ae56200a4372faed48178e64a32a75e58c",
+  "size": 2613976
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_E2_v2_rr1_Player.wav": {
+  "sha256": "d6db864de30223e61c90c4d6c77c47590ae8683e3e821cf4cd781ebdc0c084a9",
+  "size": 3875488
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_E3_v2_rr1_Player.wav": {
+  "sha256": "51727d51e9174cd141ea202e25871a56fbd32f799d7f440d7bbeba0f1d29dc7c",
+  "size": 2694956
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_E4_v2_rr1_Player.wav": {
+  "sha256": "0b3357ea1c4313d196defebd8d1f02291889c6d1484f94652fa68b82768315c8",
+  "size": 2139416
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_G#2_v2_rr1_Player.wav": {
+  "sha256": "f3447b7e8a841de457cc77f68919c9d8005f7859201253f7a76982819c96d4f9",
+  "size": 3987640
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_G#3_v2_rr1_Player.wav": {
+  "sha256": "5d2c5634dbed1cbd2f760d756f045247089b2e2962184fa3fcf47cf9c8fd4277",
+  "size": 3272344
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Chordophones/Zithers/Grand Piano, Kawai/Sustains/GPiano_sus_G#4_v2_rr1_Player.wav": {
+  "sha256": "5a90fad68dbcd5610412bd23838c8c70b2fc1acd268980ae66773d595e9b1aa0",
+  "size": 1910796
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Gong 1/gong_mf.wav": {
+  "sha256": "7e520ad14acda55db7906984f7efc2430961419435d951f55c8cdd9cd7a71108",
+  "size": 5998418
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_A#3_pp_rr1.wav": {
+  "sha256": "72b7336f9746949ea586c6f37bd815ceffed0bddee82eb74c3e7c8b358153e99",
+  "size": 3153092
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_C3_pp_rr2.wav": {
+  "sha256": "40893f4dcccf3fa5f69b59c2b2eccfddfad4cea19bdf4909a7b2c4db0785e747",
+  "size": 2873558
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_C4_p_rr1.wav": {
+  "sha256": "c0f357155823646012c5d86628eedf122f162f813bfeed7337e72bf1a8d37c63",
+  "size": 5253332
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D3_pp_rr3.wav": {
+  "sha256": "639feac89ddab9ffed378a5daabdc823703107b5810e406bed733c8df7885921",
+  "size": 3059300
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_D4_p_rr1.wav": {
+  "sha256": "7cae9c07be76951f643ae92370c6af0735dfdd776508b2b0ae76ae7ea3ebcd9d",
+  "size": 3476516
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_E3_pp_rr1.wav": {
+  "sha256": "52cba7a19b646eeeae995cf3d2c1cefb5f32f0c0d4e74bbb570793a292a9db9e",
+  "size": 3119642
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_E4_pp_rr3.wav": {
+  "sha256": "76290e1510e969588f66547aaaff57ba8e629310362f2aa1890abad9c6b39516",
+  "size": 2833514
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_F#3_p_rr1.wav": {
+  "sha256": "15904e3394a9429d45ec6a145ec3b91399b70c4048ae7650130dcf1248dd0a1e",
+  "size": 2825180
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Idiophones/Struck Idiophones/Tubular Bells 1/chimes_G#3_p_rr2.wav": {
+  "sha256": "c4c27701346363b3f02db12560cdcb3471869e835e641619aac42da4449f37ea",
+  "size": 3321236
+ },
  "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/LICENSE": {
   "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
   "size": 7048
+ },
+ "vcsl@7f9e4b50cf48d03092cbcb8091c77bc67cd81409/Membranophones/Struck Membranophones/Bass Drum 2/bassdrum_hit_f.wav": {
+  "sha256": "e2f909d4986e2502b0653858c47bd10b0914c5893da770eae3034a9431e31439",
+  "size": 1933602
  },
  "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/F Horn/sus/MOHorn_sus_A#1_v2_1.wav": {
   "sha256": "1a65415731a0be8a1a51ce31f7989180fde674173821acceaceef0f3511d5f35",
@@ -78,6 +262,34 @@
  "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Tenor Trombone/sus/tenortbn_sus_F2_v3_1.wav": {
   "sha256": "675abd9954c0bb01bd6049cb7f5dcf908f627c673668ac9393226a09ba0fad2a",
   "size": 1107668
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_A#3_v1_rr1.wav": {
+  "sha256": "0a432ceeddcecea962e2e0ebb5c3e80be3d3f251d38c5d4ddc0df4089e97351b",
+  "size": 3398084
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_A4_v1_rr1.wav": {
+  "sha256": "f720df13ae0eef9889692283a4ea9033ef4d4826ded3f47dbe81a0dd2585a3cf",
+  "size": 2528080
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_C3_v1_rr1.wav": {
+  "sha256": "fc49adedf0922c42583145eedd7ba4707cf97a92fb446b73bf160003190efebe",
+  "size": 2677040
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_D#3_v1_rr1.wav": {
+  "sha256": "360a5b80fcb79e0ebe95b993eaaf031a47c1a5fbf9a235eb2c359ceb9796765d",
+  "size": 2757848
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_D4_v1_rr1.wav": {
+  "sha256": "fa4a3f77ead22cb58afdaa1732b9b6c8ec6033708ae339df6446a56c1b7cc8e9",
+  "size": 2878200
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_F4_v1_rr1.wav": {
+  "sha256": "81954b71f23a9ebe3ea02c7c9c6cfb68a3904a965bc916bc27f061e643604992",
+  "size": 2442252
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Trumpet/sus/Sum_SHTrumpet_sus_G3_v1_rr1.wav": {
+  "sha256": "949446498df4e1402f00023c91bd45c3b9a793ce8076a871b800e76ce144d4fa",
+  "size": 3010072
  },
  "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Brass/Tuba/sus/Tuba3_sus_A#0_v3_rr1_Mid.wav": {
   "sha256": "13617e024fcfc70d3b93430909d96e2a2c551505eb8c0a94b0de63b2612bc74d",
@@ -211,6 +423,30 @@
   "sha256": "ee6701e62ce18dbf4c20f758e8e164e4334ea0078157df0a7b5afa75be6f36a3",
   "size": 1710912
  },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C4_f.wav": {
+  "sha256": "4169605b51a72454f11bc2c34efc66c1d9993fd2b7d5f097a025ef9d3a2dbdfa",
+  "size": 2334170
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_C5_f.wav": {
+  "sha256": "af72f852ef2892233699851dacf5f8d97d446822d8eb4ce9e0ec27d5a721b118",
+  "size": 2497990
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E4_f.wav": {
+  "sha256": "418512905f3294a23cf999f0587bf8e04d60192fe317ea8c80c150a85670eda2",
+  "size": 2416566
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_E5_f.wav": {
+  "sha256": "5c278e263fd59650190fc58294945cd291906eb1abd8293f728a96a878d1d478",
+  "size": 2365174
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G4_f.wav": {
+  "sha256": "14e3ea3d5172722d4d2686bae5da3d603800a7a474fa295d98275a9410913822",
+  "size": 2366050
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_G5_f.wav": {
+  "sha256": "b5bb27541d6187e6eeb20baf50625ca35fc9d44c7f113936a9369bc7ce490a68",
+  "size": 2222106
+ },
  "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Viola Section/spic/Violas_spic_A3_v2_rr1.wav": {
   "sha256": "f6baadc442ac3ae31076ff746ed2415f347e7260600ef05069ce7894cb147884",
   "size": 213020
@@ -294,5 +530,9 @@
  "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/Strings/Violin Section/susVib/VlnEns_susVib_G4_v2.wav": {
   "sha256": "a1d6d5a0397541692e2f88a0cd9820eabe90407784ee631aa3bfa74772637a65",
   "size": 2150136
+ },
+ "vsco@52ceb8232052f43e60090dbdccc6eff7d0252ac2/VSCO 1 Percussion/varMetal/Cymbals/susp/susp_hit_softmall_ff.wav": {
+  "sha256": "9e3d1d825eee682af457a444ab7a92d9f72bb0d7e7853d2abf730eff47ece3a6",
+  "size": 4729204
  }
 }

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { brassAt, LEVEL, timpaniNote, type Held, type Instrument, type Sampler } from './sampler';
+import { brassAt, LEVEL, timpaniNote, type Held, type Instrument, type Role, type Sampler } from './sampler';
 import type { Drum, Voice } from './themes';
 
 /** Building blocks. Every start and stop is ramped, so nothing can click. */
@@ -165,7 +165,7 @@ export function gust(ctx: BaseAudioContext, buf: AudioBuffer, at: number, f0: nu
 
 const wave = (ctx: BaseAudioContext, partials: number[]) => ctx.createPeriodicWave(new Float32Array([0, ...partials]), new Float32Array(partials.length + 1));
 /** `tone` closes the organ, 0..1. */
-export interface SungOpt { dur: number; level: number; pan?: number; tone?: number }
+export interface SungOpt extends Role { dur: number; level: number; pan?: number; tone?: number }
 /** Formants of a sung "ah" and "oo". */
 const VOWEL: [number, number, number][][] = [[[720, 6, 1], [1180, 8, 0.55], [2650, 9, 0.22]], [[330, 5, 1], [820, 8, 0.3], [2400, 9, 0.08]]];
 /** Amplitude of a sung note: harmonics that meet a formant ring louder. Dividing by it keeps a melody even. */
@@ -282,7 +282,7 @@ export class Orchestra {
     const { ctx, noise, rnd } = this, off = rnd() * 2, h = (dur: number, level: number, type: BiquadFilterType, f: number, q: number, attack = 0.002, dst = to) => hit(ctx, noise, at, { dur, level: level * L, type, f, q, attack, pan }, dst, off);
     switch (d) {
       case 'kick': boom(ctx, at, 160, 46, 0.46, 0.5 * L, to); h(0.02, 0.10, 'bandpass', 1900, 0.8, 0.003); break;
-      case 'taiko': boom(ctx, at, 110, 41, 1.7, 0.56 * L, to); boom(ctx, at, 190, 84, 0.5, 0.2 * L, to); h(0.16, 0.24, 'lowpass', 900, 0.8, 0.003); h(0.03, 0.12, 'bandpass', 2300, 0.8); break;
+      case 'taiko': if (this.samples?.shot('bassDrum', 60, at, LEVEL.taiko * L, pan, to)) break; boom(ctx, at, 110, 41, 1.7, 0.56 * L, to); boom(ctx, at, 190, 84, 0.5, 0.2 * L, to); h(0.16, 0.24, 'lowpass', 900, 0.8, 0.003); h(0.03, 0.12, 'bandpass', 2300, 0.8); break;
       case 'timpani': if (this.samples?.shot('timpani', timpaniNote(this.samples.root), at, LEVEL.timpani * L, pan, to)) break; boom(ctx, at, 112, 74, 1.3, 0.34 * L, to); h(0.05, 0.05, 'lowpass', 700, 0.8, 0.004); break;
       case 'tom': boom(ctx, at, 190, 96, 0.5, 0.23 * L, to); h(0.05, 0.06, 'bandpass', 700, 1); break;
       case 'tick': h(0.026, 0.30, 'bandpass', 3400, 2.6, 0.004); break;
@@ -298,12 +298,15 @@ export class Orchestra {
       }
       case 'clap': for (const d of [0, 0.011, 0.024]) hit(ctx, noise, at + d, { dur: d ? 0.13 : 0.02, level: 0.26 * L, type: 'bandpass', f: 1250, q: 1.3, pan }, to, off); break;
       // A great cymbal: long, wide, without a hard edge
-      case 'crash': h(3.2, 0.34, 'highpass', 3600, 0.4, 0.004); h(1.4, 0.12, 'bandpass', 2100, 0.5, 0.006); break;
+      case 'crash': if (this.samples?.shot('cymbal', 60, at, LEVEL.crash * L, pan, to)) break; h(3.2, 0.34, 'highpass', 3600, 0.4, 0.004); h(1.4, 0.12, 'bandpass', 2100, 0.5, 0.006); break;
       case 'hat': h(0.035, 0.2, 'highpass', 5200, 0.6, 0.002); break;
       case 'metal': this.ring(62, at, [[1, 1, 0.5], [1.47, 0.8, 0.42], [2.09, 0.6, 0.35], [2.56, 0.45, 0.3], [3.39, 0.25, 0.2]], 0.06 * L, 0.005, pan, to); h(0.1, 0.06, 'bandpass', 2800, 0.9, 0.004); break;
       case 'clank': this.ring(50, at, [[1, 1, 0.6], [1.68, 0.8, 0.5], [2.71, 0.6, 0.35], [4.12, 0.4, 0.2]], 0.09 * L, 0.006, pan, to); h(0.04, 0.16, 'bandpass', 1300, 2.5, 0.005); break;
       // A stroke somewhere behind the horizon: no attack, much room
-      case 'far': boom(ctx, at, 88, 46, 2.6, 0.36 * L, to); boom(ctx, at + 0.02, 176, 92, 1.6, 0.13 * L, to); h(0.5, 0.10, 'lowpass', 260, 0.7, 0.05); break;
+      case 'far':
+        // A great drum behind the horizon and a gong that answers it softly
+        if (this.samples?.zone('gong', 60) && this.samples.shot('bassDrum', 60, at, 0.6 * LEVEL.far * L, pan, to)) { this.samples.shot('gong', 60, at, LEVEL.gong * L, pan, to); break; }
+        boom(ctx, at, 88, 46, 2.6, 0.36 * L, to); boom(ctx, at + 0.02, 176, 92, 1.6, 0.13 * L, to); h(0.5, 0.10, 'lowpass', 260, 0.7, 0.05); break;
       case 'crack': boom(ctx, at, 150, 58, 0.34, 0.20 * L, this.dirt); h(0.09, 0.22, 'bandpass', 850, 0.9, 0.006, this.dirt); break;
     }
   }

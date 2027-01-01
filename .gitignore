@@ -21,3 +21,4 @@ service-account*.json
 
 # sources of the audio samples, see scripts/fetch-samples.py
 .studioigor/samples-raw/
+__pycache__/

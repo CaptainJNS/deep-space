@@ -58,7 +58,7 @@ npm run build    # type check, translation check, then dist/index.html
 | `src/autopilot`, `src/portals`, `src/navigation` | route following, wormholes, map and route search |
 | `src/career` | Colonization: colonies, quests, ships, trade, unions, fights, cargo; every number to tune is in `balance.ts` |
 | `src/save` | binary format, save code, autosave, links to places (`link.ts`), pictures of the atlas (`album.ts`) |
-| `src/audio` | `themes.ts` (themes of objects, ruins and events), conductor, motifs, instruments, ship sounds |
+| `src/audio` | `themes.ts` (themes of objects, ruins and events), conductor, motifs, instruments, ship sounds; `sampler.ts` and `samples/` play the recordings of the orchestra (see [CREDITS.md](CREDITS.md)) |
 | `src/bodies`, `src/render` | shaders for each object type, ships (`ships.ts`), camera, background, post-processing, presets, shader queue (`shaders.ts`), work in portions (`portions.ts`), video memory budget (`vram.ts`), even frame rate (`pace.ts`) |
 | `src/ui`, `src/i18n`, `src/input` | interface, languages, keys |
 | `src/worker` | background generation of terrain, star fields, galaxy textures and the triangles of megastructures |

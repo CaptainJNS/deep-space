@@ -6,6 +6,9 @@ const FILES = import.meta.glob<string>('./samples/*.m4a', { eager: true, query: 
 
 const bytes = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
 
+/** The rate the recordings are decoded at. */
+export const SAMPLE_RATE = 32000;
+
 /** Decodes one instrument after another into `bank`. One that cannot be decoded stays with its synthesizer. */
 export async function loadSamples(ctx: BaseAudioContext, bank: Bank): Promise<void> {
   for (const [name, list] of Object.entries(manifest) as [Instrument, (string | number)[][]][]) {

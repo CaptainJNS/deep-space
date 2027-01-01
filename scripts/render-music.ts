@@ -1,7 +1,7 @@
 // The page side of render-music.mjs: plays the music of the game itself, without the game, and measures it.
 // The measure of loudness and balance is the one of `_engine/game.ts` in deep-space-audio-samples, which gave GAIN so far.
 import { buildMix } from '../src/audio/audio';
-import { loadSamples } from '../src/audio/bank';
+import { loadSamples, SAMPLE_RATE } from '../src/audio/bank';
 import { signatureOf } from '../src/audio/motif';
 import type { Bank } from '../src/audio/sampler';
 import { CALM_SPACE, type Kind, type Situation } from '../src/audio/situation';
@@ -11,7 +11,10 @@ import { Rng } from '../src/core/rng';
 /** Typical size of each kind as situation() in game.ts computes it from the radius. */
 const SIZE: Record<string, number> = { void: 0, sunlike: 0.61, redDwarf: 0.5, redGiant: 0.86, supergiant: 1, blueStar: 0.74, whiteDwarf: 0.25, neutron: 0, pulsar: 0, blackHole: 0.8, superHole: 0.9, quasar: 1, earthlike: 0.24, ocean: 0.26, ice: 0.2, lava: 0.22, desert: 0.2, gasGiant: 0.43, iceGiant: 0.35, rocky: 0.17, moon: 0.1, belt: 0.6, comet: 0, nebula: 1, planetaryNebula: 1, remnant: 1, cluster: 1, globular: 1, galaxy: 1, dyson: 0.9, swarm: 0.9, ringworld: 0.9, engine: 0.7, station: 0.2, gate: 0.2, wormhole: 0.3 };
 /** Loudness at the peak next to the object, LUFS. Vast things are a little louder, small quiet ones a little softer; empty space stays behind. */
-const LOUD: Partial<Record<Kind, number>> = { void: -19.5, galaxy: -15.6, blackHole: -15.6, superHole: -15.6, quasar: -15.6, supergiant: -15.7, moon: -16.7, rocky: -16.5, redDwarf: -16.5, station: -16.5 };
+const LOUD: Partial<Record<Kind, number>> = { void: -19.5, galaxy: -15.6, blackHole: -15.6, superHole: -15.6, quasar: -15.6, supergiant: -15.7, moon: -16.7, rocky: -16.5, redDwarf: -16.5, station: -16.5,
+  // Works of the builders that nobody uses are meant to sound far away: the loudness they had before the recordings.
+  dysonRuin: -23.4, swarmRuin: -23.5, ringworldRuin: -24.4, engineRuin: -23.5, stationRuin: -26.7, gateRuin: -24.9,
+  dysonFrame: -19.8, swarmFrame: -21.1, ringworldFrame: -20.1, engineFrame: -19.5, stationFrame: -20.7, gateFrame: -20.8 };
 /** How far the melody stands above everything else, dB: orchestral, synthetic and quiet themes. */
 const range = (t: { z: number; q: number }) => (t.q >= 0.8 ? [1, 4] : t.z >= 0.65 ? [2, 5] : [4, 9]);
 
@@ -21,7 +24,7 @@ function seedOf(k: Kind, take: number) { for (let s = 1; ; s++) { const g = sign
 
 let recordings: Promise<Bank> | null = null;
 /** Decoded once and shared by all renders. */
-const bank = () => (recordings ??= (async () => { const b: Bank = {}; await loadSamples(new OfflineAudioContext(1, 1, 44100), b); return b; })());
+const bank = () => (recordings ??= (async () => { const b: Bank = {}; await loadSamples(new OfflineAudioContext(1, 1, SAMPLE_RATE), b); return b; })());
 
 type Stem = 'all' | 'lead' | 'rest';
 interface Options { seconds?: number; rate?: number; stem?: Stem; section?: number; rng?: number; limiter?: boolean; samples?: boolean; /** Instruments left to the synthesizers. */ without?: string[] }
@@ -78,11 +81,15 @@ async function calibrate(kind: Kind, take: number, samples = true) {
 /** One part alone, by synthesizer and by recordings: how much louder the recordings must be to match, as a factor. */
 async function match() {
   const chord = (name: string, notes: number[], cut: number) => (c: any) => { const p = c.pads[name]; p.chord(notes, 0, 0.01); p.level(0.15, 0, 0.05); p.bright(cut, 0, 0.05); };
-  const line = (v: string, notes: number[], dur: number) => (c: any) => notes.forEach((n, i) => c.band.play(v, n, 0.1 + i * dur, { dur: dur * 0.94, level: 0.6 }, c.lead));
+  const line = (v: string, notes: number[], dur: number, role: object = {}) => (c: any) => notes.forEach((n, i) => c.band.play(v, n, 0.1 + i * dur, { dur: dur * 0.94, level: 0.6, tone: 0.8, ...role }, c.lead));
+  const strokes = (d: string) => (c: any) => { for (let i = 0; i < 3; i++) c.band.drum(d, 0.1 + i * 1.2, 0.6, 0, c.drums); };
   // A theme whose bass is the soft triangle alone
   const soft = Object.values(THEMES).flat().find((t) => !t.verse && t.q <= 0.5)!;
   const parts: Record<string, (c: any) => void> = {
     violin: line('violin', [69, 72, 76, 79], 1), cello: line('cello', [50, 55, 60, 64], 1), horn: line('horn', [50, 57, 62, 65], 1), short: line('short', [50, 57, 62, 69, 74, 50, 57, 62, 69, 74, 50, 57], 0.25),
+    solo: line('violin', [69, 72, 76, 79], 1, { solo: true }), trumpet: line('horn', [65, 69, 72, 77], 1, { fanfare: true }), organ: line('organ', [62, 67, 71, 74], 1),
+    piano: line('piano', [60, 64, 67, 72], 1), harp: line('harp', [50, 57, 62, 65, 69, 74, 50, 57], 0.4), bell: line('bell', [60, 64, 67, 72], 1),
+    organPad: chord('organ', [50, 57, 62, 65, 69], 2500), taiko: strokes('taiko'), crash: strokes('crash'), far: strokes('far'),
     timpani: (c) => { for (let i = 0; i < 4; i++) c.band.drum('timpani', 0.1 + i, 0.6, 0, c.drums); },
     strings: chord('strings', [62, 65, 69, 74, 77], 3000), brass: chord('brass', [38, 45, 50], 1200),
     braam: (c) => c.band.braam(38, 0.1, 2.5, 0.3, c.drums),
@@ -113,7 +120,7 @@ async function record(kind: Kind, take: number, o: Options) {
 }
 /** Loudness of the theme by synthesizer, with recordings, and with one group of recordings left out at a time: which part is too loud. */
 async function parts(kind: Kind, take: number) {
-  const groups: Record<string, string[] | null> = { synth: null, all: [], strings: ['violins', 'violas', 'cellos'], short: ['violinsShort', 'violasShort', 'cellosShort'], basses: ['basses'], brass: ['horns', 'trombones', 'tuba'], braam: ['trombonesLoud'], timpani: ['timpani'] };
+  const groups: Record<string, string[] | null> = { synth: null, all: [], strings: ['violins', 'violas', 'cellos'], short: ['violinsShort', 'violasShort', 'cellosShort'], basses: ['basses'], brass: ['horns', 'trombones', 'tuba'], braam: ['trombonesLoud'], timpani: ['timpani'], organ: ['organ'], gong: ['gong'], bassDrum: ['bassDrum'], cymbal: ['cymbal'], percussion: ['gong', 'bassDrum', 'cymbal'] };
   const out: Record<string, number> = {};
   for (const [name, without] of Object.entries(groups)) {
     const b = await play(kind, take, { seconds: 16, limiter: false, samples: !!without, without: without ?? [] });

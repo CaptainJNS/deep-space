@@ -5,7 +5,7 @@ import manifest from '../src/audio/samples/manifest.json';
 // What goes wrong here is not heard at once: a seam once in three seconds, a synthesizer in one register, silence in a browser without AAC.
 const zones = Object.fromEntries(Object.entries(manifest).map(([name, list]) => [name, (list as (string | number)[][]).map(([file, midi, onset, start, end]) => ({ file: file as string, midi: midi as number, onset: onset as number, start: start as number, end: end as number }))])) as Record<Instrument, { file: string; midi: number; onset?: number; start?: number; end?: number }[]>;
 const FILES = Object.keys(import.meta.glob('../src/audio/samples/*.m4a'));
-const SHORT: Instrument[] = ['violinsShort', 'violasShort', 'cellosShort', 'timpani'];
+const SHORT: Instrument[] = ['violinsShort', 'violasShort', 'cellosShort', 'timpani', 'piano', 'harp', 'bells', 'bassDrum', 'cymbal', 'gong'];
 
 describe('recordings', () => {
   it('have their files, and held notes a loop behind the attack', () => {
@@ -20,6 +20,8 @@ describe('recordings', () => {
     const asks: [string, number, number, (n: number) => Instrument | null][] = [
       ['violin', 60, 82, (n) => playerOf('violin', n)], ['cello', 36, 74, (n) => playerOf('cello', n)], ['horn', 46, 82, (n) => playerOf('horn', n)], ['short', 40, 80, (n) => playerOf('short', n)],
       ['strings', 52, 80, stringsAt], ['brass', 38, 64, brassAt], ['contrabass', 38, 52, () => 'basses'], ['tuba in the braam', 28, 39, () => 'tuba'], ['trombones in the braam', 35, 51, () => 'trombonesLoud'], ['timpani', 42, 53, () => 'timpani'],
+      ['solo violin', 65, 82, (n) => playerOf('violin', n, { solo: true })], ['trumpet', 62, 82, (n) => playerOf('horn', n, { fanfare: true })],
+      ['organ', 41, 82, () => 'organ'], ['piano', 44, 80, () => 'piano'], ['harp', 40, 76, () => 'harp'], ['bells', 53, 76, () => 'bells'],
     ];
     for (const [what, low, high, who] of asks) for (let n = low; n <= high; n++) {
       const z = pick(zones[who(n)!], n);
@@ -35,7 +37,7 @@ describe('recordings', () => {
   it('leave everything to the synthesizers while they are not decoded', () => {
     // No node may be made: the context is not touched at all.
     const s = new Sampler({} as BaseAudioContext, () => 0), to = {} as AudioNode;
-    for (const v of ['violin', 'cello', 'horn', 'short', 'organ', 'glass'] as const) expect(s.voice(v, 64, 0, { dur: 1, level: 1 }, to), v).toBe(false);
+    for (const v of ['violin', 'cello', 'horn', 'short', 'organ', 'piano', 'harp', 'bell', 'glass'] as const) expect(s.voice(v, 64, 0, { dur: 1, level: 1 }, to), v).toBe(false);
     expect(s.note('basses', 40, 0, { dur: 1, level: 1, attack: 0.1, release: 0.2 }, to)).toBe(false);
     expect(s.shot('timpani', 45, 0, 1, 0, to)).toBe(false);
     expect(s.hold('violins', 72, 0, 1, 1, 0, to)).toBeNull();
