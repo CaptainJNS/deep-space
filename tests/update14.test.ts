@@ -160,6 +160,7 @@ describe('a link to a place', () => {
     const d = (await placeIn(new URL(url).hash))!; expect(d.kind).toBe('short'); expect(d.visited).toHaveLength(0); expect(d.journal).toHaveLength(0);
     const b = game(6); b.sim.visited.set('0/r0#4', 7); b.sim.playTime = 123; apply(b, d); expect(b.sim.loc.body).toBe('6'); expect([...b.sim.visited.keys()]).toEqual(['0/r0#4']); expect(b.sim.playTime).toBe(123);
     expect(linkOf('DS2-x', { protocol: 'file:', origin: 'null', pathname: '/x.html' })).toMatch(/^https:\/\/.+#DS2-x$/);
+    expect(linkOf('DS2-x', { protocol: 'https:', origin: 'https://html-classic.itch.zone', pathname: '/html/1/index.html' })).toBe('https://captainjns.github.io/deep-space/#DS2-x');
   });
   it('refuses somebody else\'s progress, rubbish and very long addresses', async () => {
     expect(await placeIn('#' + await encodeCode(capture(game(5), new StableTracker(), 'full')))).toBeNull();
