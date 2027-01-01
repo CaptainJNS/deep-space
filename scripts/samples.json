@@ -1,0 +1,22 @@
+{
+  "repos": {
+    "vsco": { "repo": "sgossner/VSCO-2-CE", "commit": "52ceb8232052f43e60090dbdccc6eff7d0252ac2" },
+    "vcsl": { "repo": "sgossner/VCSL", "commit": "7f9e4b50cf48d03092cbcb8091c77bc67cd81409" }
+  },
+  "nameOctave": 1,
+  "licenses": [["vsco", "LICENSE"], ["vcsl", "LICENSE"]],
+  "instruments": {
+    "violins": { "kind": "loop", "repo": "vsco", "dir": "Strings/Violin Section/susVib", "files": "VlnEns_susVib_{}_v2.wav", "notes": "D3 F#3 A3 C4 E4 G4" },
+    "violas": { "kind": "loop", "repo": "vsco", "dir": "Strings/Viola Section/susvib", "files": "ViolaEns_susvib_{}_v2_1.wav", "notes": "G2 B2 D3 F3 A3" },
+    "cellos": { "kind": "loop", "repo": "vsco", "dir": "Strings/Cello Section/susvib", "files": "susvib_{}_v3_1.wav", "notes": "E1 G1 B1 D2 F2 A2 C3 E3 G3 B3" },
+    "basses": { "kind": "loop", "repo": "vsco", "dir": "Strings/Solo Contrabass/SusVib", "files": "BKCtbss_SusVib_{}_v3_rr1.wav", "notes": "F#0 A#0 D1 F#1 A1 C#2" },
+    "violinsShort": { "kind": "shot", "seconds": 0.9, "repo": "vsco", "dir": "Strings/Violin Section/Spic", "files": "VlnEns_Spic_{}_v2_rr1.wav", "notes": "F#3 A3 C4 E4 G4" },
+    "violasShort": { "kind": "shot", "seconds": 0.9, "repo": "vsco", "dir": "Strings/Viola Section/spic", "files": "Violas_spic_{}_v2_rr1.wav", "notes": "G2 B2 D3 F3 A3" },
+    "cellosShort": { "kind": "shot", "seconds": 0.9, "repo": "vsco", "dir": "Strings/Cello Section/spic", "files": "spic_{}_v2_RR1.wav", "notes": "E1 G1 B1 D2 F2 A2 C3" },
+    "horns": { "kind": "loop", "repo": "vsco", "dir": "Brass/F Horn/sus", "files": "MOHorn_sus_{}_1.wav", "notes": "D#1_v2 G1_v2 A#1_v2 D2_v2 F2_v2 A2_v2 C3_v2 D4_v1 F4_v1" },
+    "trombones": { "kind": "loop", "repo": "vsco", "dir": "Brass/Tenor Trombone/sus", "files": "tenortbn_sus_{}_v2_1.wav", "notes": "D#1 A#1 D2 F2 C3 D#3" },
+    "trombonesLoud": { "kind": "loop", "repo": "vsco", "dir": "Brass/Tenor Trombone/sus", "files": "tenortbn_sus_{}_v3_1.wav", "notes": "D#1 A#1 F2 C3" },
+    "tuba": { "kind": "loop", "repo": "vsco", "dir": "Brass/Tuba/sus", "files": "Tuba3_sus_{}_v3_rr1_Mid.wav", "notes": "A#0 D#1 F1 A#1" },
+    "timpani": { "kind": "shot", "seconds": 2.8, "repo": "vsco", "dir": "Percussion/Timpani", "files": "Timpani{}_v3_rr1_Sum.wav", "notes": "1_Hit 2_Hit 3_Hit 4_Hit 5_Hit", "midi": [41.4, 46.8, 49.5, 52.4, 54.6] }
+  }
+}
